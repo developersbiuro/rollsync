@@ -152,7 +152,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 .idcard .head .htxt { min-width: 0; }
 .idcard .head .t1 { font-weight: 800; font-size: 4.4cqw; letter-spacing: .01em; line-height: 1.15; white-space: nowrap; }
 .idcard .head .t2 { font-size: 3.4cqw; color: #dbe2ff; margin-top: .4cqw; line-height: 1.15; white-space: nowrap; }
-.idcard .body { position: relative; flex: 1 1 auto; display: flex; align-items: stretch; gap: 2cqw; padding: 2.6cqw; }
+.idcard .body { position: relative; flex: 1 1 auto; display: flex; align-items: stretch; gap: 1.6cqw; padding: 2.4cqw; min-width: 0; }
 .idcard .wm {
   /* Faint emblem ghost centred on the card body, like the real card. */
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -160,7 +160,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 }
 .idcard .phcol { flex: 0 0 auto; position: relative; display: flex; }
 .idcard .photo {
-  width: 23.5cqw; height: 100%; background: #8ecdf5; overflow: hidden; border: 1px solid #b6c2cc; border-radius: 1.8cqw;
+  width: 22.5cqw; height: 100%; background: #8ecdf5; overflow: hidden; border: 1px solid #b6c2cc; border-radius: 1.8cqw;
   display: flex; align-items: center; justify-content: center;
   font-family: Georgia, 'Times New Roman', serif; font-size: 8cqw; font-weight: 700; color: #182a7d;
 }
@@ -173,13 +173,13 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
      lines breathe like the real card's classic Times stack. */
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1.6cqw;
 }
-.idcard .info .nm { font-size: 4.7cqw; font-weight: 600; line-height: 1.15; white-space: nowrap; }
-.idcard .info .nm-long { font-size: 4.2cqw; }
-.idcard .info .nm-xl { font-size: 3.6cqw; }
-.idcard .info .v { font-size: 4.7cqw; font-weight: 600; line-height: 1.15; white-space: nowrap; }
-.idcard .qr { flex: 0 0 auto; width: 25cqw; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7cqw; }
-.idcard .qr img { width: 25cqw; height: 25cqw; }
-.idcard .qr .issuance { color: #475569; font-weight: 600; font-size: 2.1cqw; letter-spacing: 0; line-height: 1.15; white-space: nowrap; }
+.idcard .info .nm { font-size: 4.3cqw; font-weight: 600; line-height: 1.15; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.idcard .info .nm-long { font-size: 3.7cqw; }
+.idcard .info .nm-xl { font-size: 3.2cqw; }
+.idcard .info .v { font-size: 4.3cqw; font-weight: 600; line-height: 1.15; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.idcard .qr { flex: 0 0 auto; width: 24cqw; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7cqw; min-width: 0; }
+.idcard .qr img { width: 24cqw; height: 24cqw; }
+.idcard .qr .issuance { color: #475569; font-weight: 600; font-size: 1.8cqw; letter-spacing: 0; line-height: 1.15; white-space: nowrap; max-width: 100%; }
 .idcard .qr .cardstatus { color: #b91c1c; font-weight: 800; font-size: 2.9cqw; letter-spacing: .05em; line-height: 1.15; white-space: nowrap; }
 .idcard .foot { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 2cqw; padding: 0 3cqw 2.2cqw; }
 .idcard .foot .auth { color: #1e7d32; font-weight: 700; font-size: 3.4cqw; white-space: nowrap; }
