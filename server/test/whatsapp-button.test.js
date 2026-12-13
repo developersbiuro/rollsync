@@ -30,7 +30,7 @@ test('whatsapp-button: Pakistani number normalization', async () => {
   assert.equal(decodeURIComponent(link.split('?text=')[1]), 'attendance 60% hai\n— Sir');
 });
 
-test('whatsapp-button: prefilled Roman Urdu messages', async () => {
+test('whatsapp-button: prefilled English messages', async () => {
   const { shortageMessage, contactMessage, leaveMessage } = await load();
   const shortage = shortageMessage({ studentName: 'Ali Raza', percentage: 62.5, threshold: 75, sender: 'Prof. Khalid' });
   assert.match(shortage, /Ali Raza/);
@@ -41,10 +41,10 @@ test('whatsapp-button: prefilled Roman Urdu messages', async () => {
   assert.match(contact, /Ali Raza/);
   assert.match(contact, /Ayesha Khan/);
   const approved = leaveMessage({ studentName: 'Ali Raza', status: 'Approved', fromDate: '2026-12-14', toDate: '2026-12-16', sender: 'Prof. Khalid' });
-  assert.match(approved, /approve ho gayi/);
+  assert.match(approved, /has been approved/);
   assert.match(approved, /2026-12-14/);
   const rejected = leaveMessage({ studentName: 'Ali Raza', status: 'Rejected', fromDate: '2026-12-14', toDate: '2026-12-16', sender: '' });
-  assert.match(rejected, /approve nahi ho saki/);
+  assert.match(rejected, /could not be approved/);
   // No sensitive fields ever ride along.
   for (const m of [shortage, contact, approved, rejected]) {
     assert.doesNotMatch(m, /GC Roll|password|code/i);

@@ -1424,10 +1424,10 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
-    version: '1.0.2',
+    version: '1.0.3',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'One-tap auto-update: tap Update Now or the update notification and RollSync updates itself.',
+  notes: 'Fixes the blank screen on slow connections: branded loading screen with automatic retry. Tap Update Now and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
