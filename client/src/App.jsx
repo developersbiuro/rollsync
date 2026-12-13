@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import Login from './components/Login.jsx';
+import AppVersionLine, { isInstalledApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
 const DownloadPage = lazy(() => import('./components/DownloadPage.jsx'));
 /* Perf: portals are code-split — the login/first paint no longer
@@ -276,10 +277,12 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
-          <a className="side-download" href="/download">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
-            <span>Download RollSync App</span>
-          </a>
+          {!isInstalledApp() && (
+            <a className="side-download" href="/download">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
+              <span>Download RollSync App</span>
+            </a>
+          )}
           <div className="side-photo">
             <img src={COLLEGE_BUILDING} alt="" />
             <span className="cap">{I.pin(14)} GGC Samanabad, Faisalabad</span>
@@ -356,6 +359,7 @@ export default function App() {
             <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} />
           )}
           </Suspense>
+          <AppVersionLine />
         </div>
       </div>
     </div>

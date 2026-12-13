@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isInstalledApp } from './AppVersionLine.jsx';
 
 /* Install App banner + offline/update notices (PWA).
    - Android + desktop Chrome/Edge: real install prompt
@@ -82,7 +83,7 @@ export default function InstallPrompt() {
     setTimeout(() => { if (!reloaded) window.location.reload(); }, 1500);
   }
 
-  const showInstall = !installed && !dismissed && (promptEvent || isIos());
+  const showInstall = !isInstalledApp() && !installed && !dismissed && (promptEvent || isIos());
 
   return (
     <>

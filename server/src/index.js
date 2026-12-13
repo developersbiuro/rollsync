@@ -1419,15 +1419,15 @@ app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date:
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 3,
-    versionName: '1.0.2',
+    versionCode: 4,
+    versionName: '1.0.3',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
-    version: '1.0.1',
+    version: '1.0.2',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Update alerts: the app now tells you when a new RollSync version is available.',
+  notes: 'One-tap auto-update: tap Update Now or the update notification and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
