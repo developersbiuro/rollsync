@@ -632,7 +632,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                   {photoBusy ? 'Uploading…' : 'Upload Photo'}
                 </button>
                 {myPhoto && !photoPick && (
-                  <button type="button" className="btn ghost" disabled={photoBusy} onClick={removePhoto}>Photo Remove Karen</button>
+                  <button type="button" className="btn ghost" disabled={photoBusy} onClick={removePhoto}>Remove Photo</button>
                 )}
               </div>
             </div>

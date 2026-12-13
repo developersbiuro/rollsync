@@ -125,7 +125,7 @@ function PhotoCropper({ file, onDone, onCancel }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.6)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="card" style={{ maxWidth: 360, width: '100%', textAlign: 'center' }}>
-        <h3 style={{ marginTop: 0 }}>Photo Crop Karen (ID Card Size)</h3>
+        <h3 style={{ marginTop: 0 }}>Crop Photo (ID Card Size)</h3>
         <p className="muted" style={{ margin: '0 0 10px' }}>The photo has been auto-cropped to ID card size — drag or zoom to adjust it as you like.</p>
         <div
           data-testid="photo-crop-frame"
@@ -153,7 +153,7 @@ function PhotoCropper({ file, onDone, onCancel }) {
             onChange={(e) => { const z = Number(e.target.value); setZoom(z); setOff((o) => clamp(o, z)); }} />
         </div>
         <div className="row" style={{ marginTop: 14, justifyContent: 'center' }}>
-          <button type="button" className="btn amber" onClick={apply} disabled={!nat}>Crop Kar Ke Lagayen</button>
+          <button type="button" className="btn amber" onClick={apply} disabled={!nat}>Crop and Apply</button>
           <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
         </div>
       </div>

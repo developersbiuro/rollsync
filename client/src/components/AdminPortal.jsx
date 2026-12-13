@@ -768,8 +768,8 @@ function DemoDataCard({ refresh }) {
    when this card is configured (API key saved) AND switched on. The
    API key is write-only: the server never sends it back, this card
    only ever learns whether one is saved. */
-const WA_SHORTAGE_TEMPLATE_TEXT = 'Assalam-o-Alaikum {{1}}, aap ki attendance {{2}}% hai, jo college ki required {{3}}% se kam hai. Baraye meharbani apni hazri behtar karein, warna aap defaulter list me aa sakte hain. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
-const WA_WARNING_TEMPLATE_TEXT = 'URGENT — Attendance Warning: {{1}}, aap ki attendance sirf {{2}}% reh gayi hai (required: {{3}}%). Ye khatarnak hadd hai. Fauran apni hazri durust karein aur teacher se rabta karein. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
+const WA_SHORTAGE_TEMPLATE_TEXT = 'Hello {{1}}, your attendance is {{2}}%, which is below the college requirement of {{3}}%. Please improve your attendance, otherwise you may be placed on the defaulter list. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
+const WA_WARNING_TEMPLATE_TEXT = 'URGENT — Attendance Warning: {{1}}, your attendance has fallen to only {{2}}% (required: {{3}}%). This is a critical level. Please correct your attendance immediately and contact your teacher. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
 function WhatsAppAlertsCard() {
   const [enabled, setEnabled] = useState(false);
   const [configured, setConfigured] = useState(false);

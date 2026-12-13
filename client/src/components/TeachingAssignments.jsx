@@ -312,7 +312,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
           {!editingId && (
             <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <b>Mode:</b>
-              <button type="button" className={`btn small ${mode === 'assign' ? '' : 'ghost'}`} onClick={() => setMode('assign')}>Sirf Assign</button>
+              <button type="button" className={`btn small ${mode === 'assign' ? '' : 'ghost'}`} onClick={() => setMode('assign')}>Assign Only</button>
               <button type="button" className={`btn small ${mode === 'schedule' ? '' : 'ghost'}`} onClick={() => setMode('schedule')}>Assign &amp; Schedule (with timetable)</button>
             </div>
           )}

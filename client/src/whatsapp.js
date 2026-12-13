@@ -1,4 +1,4 @@
-/* "WhatsApp par bhejein" — official wa.me click-to-chat only.
+/* "Send on WhatsApp" — official wa.me click-to-chat only.
    Owner decision (2026-12-11): no templates, no automation. Whoever
    is logged in (Admin / HOD / Teacher) taps the button, THEIR OWN
    WhatsApp opens with the message prefilled, and they press Send —
@@ -58,24 +58,24 @@ const sign = (sender) => (sender ? `\n— ${sender}, Govt. Graduate College Sama
 export function shortageMessage({ studentName, percentage, threshold, sender }) {
   const pct = percentage != null ? `${percentage}%` : '';
   const req = threshold != null ? `${threshold}%` : '75%';
-  return `Assalam-o-Alaikum ${studentName || ''}, aap ki attendance ${pct} hai, jo college ki required ${req} se kam hai. Baraye meharbani apni hazri behtar karein, warna aap defaulter list me aa sakte hain.${sign(sender)}`;
+  return `Hello ${studentName || ''}, your attendance is ${pct}, which is below the college requirement of ${req}. Please improve your attendance, otherwise you may be placed on the defaulter list.${sign(sender)}`;
 }
 
 /* Generic contact message. */
 export function contactMessage({ studentName, sender }) {
-  return `Assalam-o-Alaikum ${studentName || ''}, main college se rabta kar raha hun. Baraye meharbani is message ka jawab dein.${sign(sender)}`;
+  return `Hello ${studentName || ''}, I am contacting you from the college. Please reply to this message.${sign(sender)}`;
 }
 
 /* Leave decision message (Leave Requests). */
 export function leaveMessage({ studentName, status, fromDate, toDate, sender }) {
-  const period = fromDate && toDate ? ` (${fromDate} se ${toDate})` : '';
+  const period = fromDate && toDate ? ` (${fromDate} to ${toDate})` : '';
   if (status === 'Approved') {
-    return `Assalam-o-Alaikum ${studentName || ''}, aap ki leave application${period} approve ho gayi hai.${sign(sender)}`;
+    return `Hello ${studentName || ''}, your leave application${period} has been approved.${sign(sender)}`;
   }
   if (status === 'Rejected') {
-    return `Assalam-o-Alaikum ${studentName || ''}, aap ki leave application${period} approve nahi ho saki. Tafseel ke liye college aa kar rabta karein.${sign(sender)}`;
+    return `Hello ${studentName || ''}, your leave application${period} could not be approved. Please visit the college for details.${sign(sender)}`;
   }
-  return `Assalam-o-Alaikum ${studentName || ''}, aap ki leave application${period} ke baray me rabta kar raha hun.${sign(sender)}`;
+  return `Hello ${studentName || ''}, I am contacting you about your leave application${period}.${sign(sender)}`;
 }
 
 /* Attendance report message (Student Summary / Detailed rows at or
@@ -83,11 +83,11 @@ export function leaveMessage({ studentName, status, fromDate, toDate, sender }) 
 export function attendanceMessage({ studentName, percentage, threshold, sender }) {
   const pct = percentage != null ? `${percentage}%` : '';
   const req = threshold != null ? `${threshold}%` : '75%';
-  return `Assalam-o-Alaikum ${studentName || ''}, aap ki attendance is waqt ${pct} hai. College ki required attendance ${req} hai — baraye meharbani apni hazri isi tarah barqarar rakhein.${sign(sender)}`;
+  return `Hello ${studentName || ''}, your attendance is currently ${pct}. The college requirement is ${req} — please keep up your attendance.${sign(sender)}`;
 }
 
 /* Absent-today message (Daily report): subject + date named. */
 export function absentMessage({ studentName, subject, date, sender }) {
   const what = subject ? ` (${subject}${date ? `, ${date}` : ''})` : '';
-  return `Assalam-o-Alaikum ${studentName || ''}, aaj aap lecture${what} me absent mark hue hain. Baraye meharbani wajah bata dein aur aindah hazri ka khayal rakhein.${sign(sender)}`;
+  return `Hello ${studentName || ''}, you were marked absent in today's lecture${what}. Please share the reason and take care of your attendance in future.${sign(sender)}`;
 }

@@ -1345,7 +1345,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
       <PromoteClassPanel data={data} refresh={refresh} isAdmin={isAdmin} teacher={teacher} />
       {isSuperAdmin && deleteRequests.some((r) => r.status === 'Pending') && (
         <div style={{ background: '#fff7e6', border: '1px solid #f0d9a0', borderRadius: 10, padding: 12, margin: '14px 0' }}>
-          <b>Student Delete Requests — Approval Chahiye ({deleteRequests.filter((r) => r.status === 'Pending').length})</b>
+          <b>Student Delete Requests — Approval Needed ({deleteRequests.filter((r) => r.status === 'Pending').length})</b>
           {deleteRequests.filter((r) => r.status === 'Pending').map((r) => (
             <div key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
               <span><b>{r.studentName}</b> (College Roll {r.collegeRoll}) — requested by {r.requestedByName}{r.reason ? `: "${r.reason}"` : ''}</span>
@@ -1415,7 +1415,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
                 <input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Registered twice by mistake" /></div>
             )}
             <div className="row" style={{ marginTop: 14 }}>
-              <button type="button" className="btn red" onClick={confirmDelete}>{isSuperAdmin ? 'Haan, Delete Kar Dein' : 'Request Bhejein'}</button>
+              <button type="button" className="btn red" onClick={confirmDelete}>{isSuperAdmin ? 'Yes, Delete' : 'Send Request'}</button>
               <button type="button" className="btn ghost" onClick={() => setDeleting(null)}>Cancel</button>
             </div>
           </div>

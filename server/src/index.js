@@ -888,7 +888,7 @@ async function issueMfaOtp(a, purpose, emailOverride) {
     to: email,
     subject: 'RollSync OTP code',
     text: [
-      `Assalam-o-Alaikum ${a.name || ''},`,
+      `Hello ${a.name || ''},`,
       '',
       `Your RollSync one-time code is: ${code}`,
       '',
@@ -1410,6 +1410,30 @@ async function maybeWarnLowAttendance(studentId) {
 const demoResetEnabled = () => !process.env.MONGO_URI || process.env.ALLOW_DEMO_RESET === '1';
 
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date: todayStr(), db: store.useMongo() ? 'mongo' : 'demo', demoReset: demoResetEnabled() }));
+
+/* App update alert (owner request 2026-12-13): the Android APK and the
+   Windows desktop app check this public endpoint on launch and show an
+   "Update Available" dialog when their installed version is older.
+   RELEASE RULE: bump these values in the SAME push that ships a new
+   APK (client/apkAsset.js) / desktop build, so installed apps alert.
+   Android compares versionCode; desktop compares version (x.y.z). */
+const APP_RELEASE = {
+  android: {
+    versionCode: 3,
+    versionName: '1.0.2',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
+  },
+  desktop: {
+    version: '1.0.1',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
+  },
+  notes: 'Update alerts: the app now tells you when a new RollSync version is available.',
+};
+
+app.get('/api/app/version', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ...APP_RELEASE });
+});
 
 /* Every login awaits issueSession() BEFORE responding: the session
    write to the sessions collection must be durable first, otherwise
