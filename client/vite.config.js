@@ -29,9 +29,9 @@ function rollsyncPwa() {
       /* Favicon (owner-supplied glossy teal R emblem, 2026-12-11).
          Versioned file names bust the old browser favicon cache;
          favicon.ico covers browsers that request it by default. */
-      emit('favicon-v4-16.png', Buffer.from(FAVICONS.png16, 'base64'));
-      emit('favicon-v4-32.png', Buffer.from(FAVICONS.png32, 'base64'));
-      emit('favicon-v4-48.png', Buffer.from(FAVICONS.png48, 'base64'));
+      emit('favicon-v5-16.png', Buffer.from(FAVICONS.png16, 'base64'));
+      emit('favicon-v5-32.png', Buffer.from(FAVICONS.png32, 'base64'));
+      emit('favicon-v5-48.png', Buffer.from(FAVICONS.png48, 'base64'));
       emit('favicon.ico', Buffer.from(FAVICONS.ico, 'base64'));
       /* Android APK (signed, com.rollsync.app) — served at /RollSync.apk
          so the /download page button downloads it directly. */
