@@ -689,7 +689,7 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
 }
 
-const CSV_FIELDS = ['name', 'collegeRoll', 'gcRoll', 'phone', 'department', 'session', 'shift'];
+const CSV_FIELDS = ['name', 'collegeRoll', 'gcRoll', 'phone', 'email', 'department', 'session', 'shift'];
 const CSV_OPTIONAL = ['program', 'semester', 'group']; // optional columns — program defaults to BS-IT, semester to 7th, group names the class group
 
 /* Bulk import with PREVIEW: rows are parsed and validated on screen first —
@@ -713,7 +713,7 @@ export function CsvImport({ data, refresh, onDone }) {
     reader.onload = () => {
       try {
         const rows = parseCsv(String(reader.result || ''));
-        if (rows.length < 2) { setErr('That CSV has no data rows. The first row must be the header: name, collegeRoll, gcRoll, phone, department, session, shift (program and semester are optional)'); return; }
+        if (rows.length < 2) { setErr('That CSV has no data rows. The first row must be the header: name, collegeRoll, gcRoll, phone, email, department, session, shift (program and semester are optional)'); return; }
         const header = rows[0].map((h) => String(h).toLowerCase().replace(/[^a-z]/g, ''));
         const colFor = (f) => header.findIndex((h) => h === f.toLowerCase() || h.includes(f.toLowerCase()));
         const idx = {};
@@ -735,6 +735,7 @@ export function CsvImport({ data, refresh, onDone }) {
           let error = '';
           if (values.phone && isValidPkMobile(values.phone)) values.phone = canonicalPkPhone(values.phone);
           if (missing.length) error = `Missing: ${missing.join(', ')}`;
+          else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) error = `Invalid email "${values.email}"`;
           else if (!isValidPkMobile(values.phone)) error = `Invalid phone "${values.phone}" — enter it in 03XX-XXXXXXX format`;
           else if (existing.has(values.collegeRoll)) error = `College Roll ${values.collegeRoll} is already registered`;
           else if (seenInFile.has(values.collegeRoll)) error = `College Roll ${values.collegeRoll} is repeated in this file`;
@@ -804,7 +805,7 @@ export function CsvImport({ data, refresh, onDone }) {
   return (
     <div style={{ marginTop: 22, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <h3>Import Students from CSV</h3>
-      <p className="muted">CSV columns: <b>name, collegeRoll, gcRoll, phone, department, session, shift</b> (first row = header). Optional <b>program</b> (e.g. BS-IT, ADP-CS — defaults to {DEFAULT_PROGRAM}), <b>semester</b> (1st–8th — defaults to 7th) and <b>group</b> (class group name, e.g. 1-3) columns are also accepted. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
+      <p className="muted">CSV columns: <b>name, collegeRoll, gcRoll, phone, email, department, session, shift</b> (first row = header). Optional <b>program</b> (e.g. BS-IT, ADP-CS — defaults to {DEFAULT_PROGRAM}), <b>semester</b> (1st–8th — defaults to 7th) and <b>group</b> (class group name, e.g. 1-3) columns are also accepted. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ gap: 8 }}>
         <label className="btn ghost" style={{ textAlign: 'center', margin: 0, display: 'inline-block' }}>
@@ -831,10 +832,10 @@ export function CsvImport({ data, refresh, onDone }) {
         <div style={{ marginTop: 12 }}>
           <p><b>{readyCount}</b> row(s) ready to import, <b>{badCount}</b> row(s) with errors (these will be skipped).</p>
           <div style={{ maxHeight: 320, overflow: 'auto' }}>
-            <table><thead><tr><th>Row</th><th>Name</th><th>College Roll</th><th>GC Roll</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Group</th><th>Status</th></tr></thead>
+            <table><thead><tr><th>Row</th><th>Name</th><th>College Roll</th><th>GC Roll</th><th>Email</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Group</th><th>Status</th></tr></thead>
               <tbody>{preview.map((p) => (
                 <tr key={p.row} style={p.ok ? {} : { background: '#fef2f2' }}>
-                  <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll}</td>
+                  <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll}</td><td>{p.values.email}</td>
                   <td>{p.values.department}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td><td>{p.values.group || '—'}</td>
                   <td>{p.ok ? <span className="chip present">Ready</span> : <span className="chip absent">{p.error}</span>}</td>
                 </tr>))}
@@ -860,7 +861,7 @@ export function CsvImport({ data, refresh, onDone }) {
 function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = true }) {
   const [form, setForm] = useState({
     name: student.name || '', collegeRoll: student.collegeRoll || '', gcRoll: student.gcRoll || '',
-    phone: formatPkPhone(student.phone), department: student.department || '', program: student.program || DEFAULT_PROGRAM,
+    phone: formatPkPhone(student.phone), email: student.email || '', department: student.department || '', program: student.program || DEFAULT_PROGRAM,
     semester: student.semester || '7th', session: student.session || '', shift: student.shift || '',
     groupId: student.groupId || '',
     active: student.active !== false,
@@ -921,6 +922,7 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
           <div><label>College Roll No</label><input value={form.collegeRoll} onChange={(e) => set('collegeRoll', e.target.value)} required /></div>
           <div><label>GC Roll No</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} required /></div>
           <div><label>Phone Number</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} required /></div>
+          <div><label>Email Address</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. student@example.com" required /></div>
         </div>
         <div className="row">
           <ListDropdown label="Department" value={form.department} onChange={onDeptChange} options={deptOptions} />
@@ -1097,7 +1099,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
   const shownStudents = serverStudents || data.students.filter((s) => {
     const q = filter.trim().toLowerCase();
     if (!q) return true;
-    return [s.name, s.collegeRoll, s.gcRoll, s.phone, s.department, s.program, s.session]
+    return [s.name, s.collegeRoll, s.gcRoll, s.phone, s.email, s.department, s.program, s.session]
       .some((v) => String(v || '').toLowerCase().includes(q));
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -1216,6 +1218,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <div><label>College Roll No</label><input value={form.collegeRoll} onChange={(e) => set('collegeRoll', e.target.value)} required /></div>
             <div><label>GC Roll No</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} required /></div>
             <div><label>Phone Number</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} required /></div>
+            <div><label>Email Address</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. student@example.com" required /></div>
           </div>
         )}
         {kind === 'teacher' && (
@@ -1224,7 +1227,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <div><label>Teacher ID</label><input value={form.teacherId} onChange={(e) => set('teacherId', e.target.value)} placeholder="e.g. T-104" required /></div>
             <div><label>Password — at least 8 characters, letter + number (teacher sets his own at first login)</label><input value={form.password} onChange={(e) => set('password', e.target.value)} required /></div>
             <div><label>Employee ID (optional)</label><input value={form.employeeId} onChange={(e) => set('employeeId', e.target.value)} /></div>
-            <div><label>Email (optional)</label><input value={form.email} onChange={(e) => set('email', e.target.value)} /></div>
+            <div><label>Email Address (password-reset OTP)</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. teacher@example.com" required /></div>
             <div><label>Phone (optional)</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} /></div>
             <div><label>Designation (optional)</label><input value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="e.g. Lecturer" /></div>
             <div><label>Qualification (optional)</label><input value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder="e.g. MS Computer Science" /></div>
@@ -2244,16 +2247,44 @@ export function MyAssignmentsCard({ teacher }) {
 
 /* Teacher's own account page: profile summary + change password. */
 export function MyAccount({ teacher, onPasswordChanged = null }) {
+  const [email, setEmail] = useState(teacher.email || '');
+  const [eMsg, setEMsg] = useState('');
+  const [eErr, setEErr] = useState('');
+  const [eBusy, setEBusy] = useState(false);
+  async function saveEmail(e) {
+    e.preventDefault();
+    setEMsg(''); setEErr(''); setEBusy(true);
+    try {
+      await api.put('/api/teacher/profile', { email: email.trim() });
+      setEMsg('Email address saved — password-reset OTP codes will be sent here.');
+    } catch (ex) { setEErr(ex.message); }
+    finally { setEBusy(false); }
+  }
   return (
     <div>
       <div className="card">
         <h3>My Account <HelpButton guide="account" /></h3>
+        {!teacher.email && <div className="error">Please add your email address — it is required, and your password-reset OTP code is sent there if you forget your password.</div>}
+        {eMsg && <div className="success">{eMsg}</div>}
+        {eErr && <div className="error">{eErr}</div>}
         <table><tbody>
           <tr><td style={{ width: 180 }}><b>Name</b></td><td>{teacher.name}</td></tr>
           <tr><td><b>Teacher ID</b></td><td>{teacher.teacherId}</td></tr>
+          <tr><td><b>Email</b></td><td>{teacher.email || 'Not added yet'}</td></tr>
           <tr><td><b>Home Department</b></td><td>{teacher.department}</td></tr>
           <tr><td><b>Shift</b></td><td>{teacher.shift}</td></tr>
         </tbody></table>
+        <form onSubmit={saveEmail}>
+          <div className="row" style={{ alignItems: 'end', marginTop: 10 }}>
+            <div style={{ maxWidth: 320 }}>
+              <label>Email Address</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="e.g. teacher@example.com" required />
+            </div>
+            <div style={{ flex: '0 0 auto' }}>
+              <button className="btn amber" disabled={eBusy}>{eBusy ? 'Saving…' : 'Save Email'}</button>
+            </div>
+          </div>
+        </form>
       </div>
       <MyAssignmentsCard teacher={teacher} />
       <ChangePassword onChanged={onPasswordChanged} />

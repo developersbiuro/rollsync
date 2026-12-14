@@ -39,7 +39,7 @@ before(async () => {
   const admin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } });
   await req('POST', '/api/admin/reset-demo', { token: admin.json.token });
   tokens.admin = (await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } })).json.token;
-  tokens.teacher = (await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } })).json.token;
+  tokens.teacher = (await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } })).json.token;
   tokens.student = (await req('POST', '/api/auth/student-login', { body: { collegeRoll: '232838', password: '113536' } })).json.token;
 });
 after(() => server.close());

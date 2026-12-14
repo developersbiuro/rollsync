@@ -172,16 +172,17 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
 
   /* Phase 7 (G-05): Profile tab — editable phone + feedback. */
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [pMsg, setPMsg] = useState('');
   const [pErr, setPErr] = useState('');
   const [pBusy, setPBusy] = useState(false);
-  useEffect(() => { if (sum) setPhone(formatPkPhone(sum.student.phone)); }, [sum && sum.student && sum.student.phone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sum) { setPhone(formatPkPhone(sum.student.phone)); setEmail(sum.student.email || ''); } }, [sum && sum.student && sum.student.phone, sum && sum.student && sum.student.email]); // eslint-disable-line react-hooks/exhaustive-deps
   async function savePhone(e) {
     e.preventDefault();
     setPMsg(''); setPErr(''); setPBusy(true);
     try {
-      await api.put('/api/student/profile', { phone: phone.trim() });
-      setPMsg('Phone number updated.');
+      await api.put('/api/student/profile', { phone: phone.trim(), email: email.trim() });
+      setPMsg('Profile updated.');
       load();
     } catch (ex) { setPErr(ex.message); }
     finally { setPBusy(false); }
@@ -604,9 +605,11 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               <tr><td><b>Semester</b></td><td>{sum.student.semester ? `${sum.student.semester} Semester` : '—'}</td></tr>
               <tr><td><b>Session</b></td><td>{sum.student.session}</td></tr>
               <tr><td><b>Shift</b></td><td>{sum.student.shift}</td></tr>
+              <tr><td><b>Email</b></td><td>{sum.student.email || 'Not added yet'}</td></tr>
               <tr><td><b>Status</b></td><td>{sum.student.active === false ? 'Inactive (deactivated)' : 'Active'}</td></tr>
             </tbody></table>
-            <p className="muted" style={{ marginTop: 8 }}>These details are kept by the college office — if any of them is wrong, please contact the office. You can update your phone number yourself below.</p>
+            <p className="muted" style={{ marginTop: 8 }}>These details are kept by the college office — if any of them is wrong, please contact the office. You can update your phone number and email address yourself below.</p>
+            {!sum.student.email && <div className="error">Please add your email address below — it is required for every student.</div>}
             {pMsg && <div className="success">{pMsg}</div>}
             {pErr && <div className="error">{pErr}</div>}
             <form onSubmit={savePhone}>
@@ -615,8 +618,12 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                   <label>Phone Number</label>
                   <PhoneInput value={phone} onChange={setPhone} required />
                 </div>
+                <div style={{ maxWidth: 320 }}>
+                  <label>Email Address</label>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="e.g. student@example.com" required />
+                </div>
                 <div style={{ flex: '0 0 auto' }}>
-                  <button className="btn amber" disabled={pBusy}>{pBusy ? 'Saving…' : 'Save Phone'}</button>
+                  <button className="btn amber" disabled={pBusy}>{pBusy ? 'Saving…' : 'Save Profile'}</button>
                 </div>
               </div>
             </form>

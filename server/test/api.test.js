@@ -76,7 +76,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening' };
+const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening', email: 'student@example.com' };
 /* Versioned QR (2026-12-12): fetch the student's CURRENT QR payload. */
 async function qrFor(roll) {
   const b = await req('GET', '/api/bootstrap', { token: tokens.admin });
@@ -110,7 +110,7 @@ test('permissions: tokens required, headers not trusted, roles enforced', async 
   assert.equal((await req('POST', '/api/teachers', { token: tokens.t101, body: {} })).status, 403);
   assert.equal((await req('POST', '/api/students/ST-2/deactivate', { token: tokens.t101, body: {} })).status, 403);
   // Wrong password → 401; correct demo logins all work (checked in resetAll)
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'wrong' } })).status, 401);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'wrong' } })).status, 401);
   // Bootstrap scoping: teacher must NOT receive GC Roll numbers; admin must.
   const tBoot = await req('GET', '/api/bootstrap', { token: tokens.t101 });
   assert.equal(tBoot.status, 200);
@@ -146,7 +146,7 @@ test('public routes: health + all logins reachable with NO token; gate intact el
   const a = await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } });
   assert.equal(a.status, 200, 'admin login (hyphen) without token');
   assert.ok(a.json.token, 'admin login returns a token');
-  const t = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+  const t = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
   assert.equal(t.status, 200, 'teacher login (hyphen) without token');
   assert.ok(t.json.token, 'teacher login returns a token');
   const s = await req('POST', '/api/auth/student-login', { body: { collegeRoll: '232838', password: '113536' } });
@@ -156,7 +156,7 @@ test('public routes: health + all logins reachable with NO token; gate intact el
   // All three logins, NO token, slash spelling (registered aliases).
   for (const [path, body] of [
     ['/api/auth/admin/login', { adminId: 'admin', password: 'Admin#123' }],
-    ['/api/auth/teacher/login', { teacherId: 'T-101', password: 'Ayesha#101' }],
+    ['/api/auth/teacher/login', { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' }],
     ['/api/auth/student/login', { collegeRoll: '232838', password: '113536' }],
   ]) {
     const r = await req('POST', path, { body });
@@ -195,7 +195,7 @@ test('public routes: health + all logins reachable with NO token; gate intact el
     const va = await vReq('POST', '/api/auth/admin/login', { adminId: 'admin', password: 'Admin#123' });
     assert.equal(va.status, 200, 'admin login (slash) via Vercel entry');
     assert.ok(va.json.token);
-    const vt = await vReq('POST', '/api/auth/teacher-login', { teacherId: 'T-101', password: 'Ayesha#101' });
+    const vt = await vReq('POST', '/api/auth/teacher-login', { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' });
     assert.equal(vt.status, 200, 'teacher login (hyphen) via Vercel entry');
     assert.ok(vt.json.token);
     const vs = await vReq('POST', '/api/auth/student-login', { collegeRoll: '232838', password: '113536' });
@@ -239,7 +239,7 @@ test('calculation: Late counts, approved leave excluded + converted, unmarked co
   // Register a test student in the IT / 2023-2027 / Evening scope.
   const reg = await req('POST', '/api/students', {
     token: tokens.t101,
-    body: { name: 'Test Student', collegeRoll: '900001', gcRoll: '900101', phone: '0300-0000001', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Test Student', collegeRoll: '900001', gcRoll: '900101', phone: '0300-0000001', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.json));
   const sid = reg.json.student.id;
@@ -345,7 +345,7 @@ test('reports query: department + subject + status + roll filters combine', asyn
   await resetAll();
   const reg = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: 'Filter Student', collegeRoll: '900002', gcRoll: '900102', phone: '0300-0000002', ...SCOPE, semester: '3rd' },
+    body: { name: 'Filter Student', collegeRoll: '900002', gcRoll: '900102', phone: '0300-0000002', email: 'student@example.com', ...SCOPE, semester: '3rd' },
   });
   const sid = reg.json.student.id;
   const mark = (date, subject, status) => req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject, date, studentId: sid, status } });
@@ -381,12 +381,12 @@ test('exports: BOM, Urdu names, formula guard, numeric %, counts match preview a
   // Urdu-named student + a formula-looking name, same scope.
   const urdu = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: 'علی رضا', collegeRoll: '900003', gcRoll: '900103', phone: '0300-0000003', ...SCOPE, semester: '7th' },
+    body: { name: 'علی رضا', collegeRoll: '900003', gcRoll: '900103', phone: '0300-0000003', email: 'student@example.com', ...SCOPE, semester: '7th' },
   });
   assert.equal(urdu.status, 200, JSON.stringify(urdu.json));
   const evil = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: '=2+5+cmd', collegeRoll: '900004', gcRoll: '900104', phone: '0300-0000004', ...SCOPE, semester: '7th' },
+    body: { name: '=2+5+cmd', collegeRoll: '900004', gcRoll: '900104', phone: '0300-0000004', email: 'student@example.com', ...SCOPE, semester: '7th' },
   });
   assert.equal(evil.status, 200);
   await req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject: SUBJ, date: '2026-04-01', studentId: urdu.json.student.id, status: 'Present' } });
@@ -453,7 +453,7 @@ test('regression: register/import/scan/correction/deactivate/reissue/leave/reset
   // CSV bulk import (staff) with semester column
   const bulk = await req('POST', '/api/students/bulk', {
     token: tokens.t101,
-    body: { students: [{ name: 'Bulk One', collegeRoll: '900010', gcRoll: '900110', phone: '0300-0000010', ...SCOPE, semester: '2nd' }] },
+    body: { students: [{ name: 'Bulk One', collegeRoll: '900010', gcRoll: '900110', phone: '0300-0000010', email: 'student@example.com', ...SCOPE, semester: '2nd' }] },
   });
   assert.equal(bulk.json.imported, 1);
   assert.equal(bulk.json.results[0].student.semester, '2nd');
@@ -541,14 +541,14 @@ test('migration: legacy plaintext document logs in after load-time migration', a
     const a = await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } });
     assert.equal(a.status, 200, 'admin login against migrated legacy document');
     assert.ok(a.json.token, 'admin login issues a token');
-    const t = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+    const t = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
     assert.equal(t.status, 200, 'teacher login against migrated legacy document');
     assert.ok(t.json.token, 'teacher login issues a token');
     // …the issued token must actually authorize…
     assert.equal((await req('GET', '/api/bootstrap', { token: a.json.token })).status, 200);
     // …and wrong passwords must still fail.
     assert.equal((await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'wrong' } })).status, 401);
-    assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'wrong' } })).status, 401);
+    assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'wrong' } })).status, 401);
   } finally {
     // Restore the standard seed + sessions for any later tests.
     store.reset();
@@ -563,7 +563,7 @@ test('change password: teacher self-service, validation, other sessions invalida
     req('POST', '/api/auth/change-password', { token, body: { currentPassword, newPassword } });
 
   // A second live session for the same teacher (e.g. left open elsewhere).
-  const other = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'Bilal#102' } });
+  const other = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', email: 'teacher@example.com', password: 'Bilal#102' } });
   assert.equal(other.status, 200);
   const otherToken = other.json.token;
   const t102 = await loginTeacher('T-102', 'Bilal#102');
@@ -585,8 +585,8 @@ test('change password: teacher self-service, validation, other sessions invalida
   assert.equal((await req('GET', '/api/bootstrap', { token: t102 })).status, 200, 'current session must stay valid');
   assert.equal((await req('GET', '/api/bootstrap', { token: otherToken })).status, 401, 'other sessions must be invalidated');
   // Old password no longer logs in; the new one does.
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'Bilal#102' } })).status, 401);
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'NewPass#102' } })).status, 200);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', email: 'teacher@example.com', password: 'Bilal#102' } })).status, 401);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', email: 'teacher@example.com', password: 'NewPass#102' } })).status, 200);
 
   // Student token: since Phase 2 students have real passwords — the
   // seed student changes his (113536 → NewPass#123), the old password
@@ -609,8 +609,8 @@ test('change password: teacher self-service, validation, other sessions invalida
   // T-102's password and the teacher's self-chosen one stops working.
   const reset = await req('POST', '/api/teachers/T-102/reset-password', { token: tokens.admin, body: { password: 'Bilal#102' } });
   assert.equal(reset.status, 200, JSON.stringify(reset.json));
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'NewPass#102' } })).status, 401);
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'Bilal#102' } })).status, 200);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', email: 'teacher@example.com', password: 'NewPass#102' } })).status, 401);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', email: 'teacher@example.com', password: 'Bilal#102' } })).status, 200);
 
   // Restore the demo state: tokens.admin is still a valid session (it made
   // the admin's own change), so use it to reset the seed — after that the
@@ -742,8 +742,8 @@ test('sessions live outside the main document: stale whole-document overwrite ca
     // (4a) Change-password invalidation against the sessions store:
     // two teacher sessions; changing the password via one kills the
     // other and keeps the caller's.
-    const t1 = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', password: 'Fatima#103' } });
-    const t2 = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', password: 'Fatima#103' } });
+    const t1 = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', email: 'teacher@example.com', password: 'Fatima#103' } });
+    const t2 = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', email: 'teacher@example.com', password: 'Fatima#103' } });
     assert.equal(t1.status, 200); assert.equal(t2.status, 200);
     const changed = await req('POST', '/api/auth/change-password', { token: t1.json.token, body: { currentPassword: 'Fatima#103', newPassword: 'Fatima#999' } });
     assert.equal(changed.status, 200, JSON.stringify(changed.json));
@@ -844,7 +844,7 @@ test('init gate: logins wait for store.ready; mongo-expected sessions never fall
     // empty (no silent fallback write, no phantom token).
     const boom = async () => { throw new Error('mongo sessions backend forced to throw (test)'); };
     sessions._setBackendForTest({ create: boom, get: boom, remove: boom, removeForUser: boom, clear: boom, prune: boom });
-    const failedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+    const failedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
     assert.equal(failedLogin.status, 500, `login must surface the session-store failure, got ${failedLogin.status}: ${JSON.stringify(failedLogin.json)}`);
     assert.ok(!failedLogin.json.token, 'a failed session create must not yield a token');
     assert.equal(sessions._memorySizeForTest(), 0, 'failed Mongo session create must NOT write to the memory Map');
@@ -872,7 +872,7 @@ test('phase2 student auth: activation → password login → staff reset code �
   // Register a fresh student (admin) — starts UNACTIVATED.
   const reg = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: 'Phase2 Student', collegeRoll: '900201', gcRoll: '900301', phone: '0300-0000201', ...SCOPE, semester: '5th' },
+    body: { name: 'Phase2 Student', collegeRoll: '900201', gcRoll: '900301', phone: '0300-0000201', email: 'student@example.com', ...SCOPE, semester: '5th' },
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.json));
   const sid = reg.json.student.id;
@@ -938,21 +938,21 @@ test('phase2 rate limiting: repeated failures lock the account (429) — logins,
   // A throwaway teacher so the demo teachers' counters stay clean.
   const mk = await req('POST', '/api/teachers', {
     token: tokens.admin,
-    body: { name: 'Throttle Teacher', teacherId: 'T-199', department: 'English', shift: 'Morning', password: 'Throttle#199' },
+    body: { name: 'Throttle Teacher', teacherId: 'T-199', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'Throttle#199' },
   });
   assert.equal(mk.status, 200, JSON.stringify(mk.json));
   for (let i = 0; i < 10; i++) {
-    assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-199', password: 'wrong' } })).status, 401, `failure ${i + 1} is a plain 401`);
+    assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-199', email: 'teacher@example.com', password: 'wrong' } })).status, 401, `failure ${i + 1} is a plain 401`);
   }
-  const locked = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-199', password: 'Throttle#199' } });
+  const locked = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-199', email: 'teacher@example.com', password: 'Throttle#199' } });
   assert.equal(locked.status, 429, 'even the CORRECT password is refused while locked out');
   assert.match(locked.json.error, /too many/i);
   // Other accounts are unaffected by T-199's lockout.
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } })).status, 200);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } })).status, 200);
 
   // Student policy is tighter (5 failures): 5 wrong → the correct
   // password gets a 429.
-  await req('POST', '/api/students', { token: tokens.admin, body: { name: 'Throttle Student', collegeRoll: '900202', gcRoll: '900302', phone: '0300-0000202', ...SCOPE } });
+  await req('POST', '/api/students', { token: tokens.admin, body: { name: 'Throttle Student', collegeRoll: '900202', gcRoll: '900302', phone: '0300-0000202', email: 'student@example.com', ...SCOPE } });
   await activateStudent('900202', '900302', 'Throttle#202');
   for (let i = 0; i < 5; i++) {
     assert.equal((await req('POST', '/api/auth/student-login', { body: { collegeRoll: '900202', password: 'wrong' } })).status, 401);
@@ -961,7 +961,7 @@ test('phase2 rate limiting: repeated failures lock the account (429) — logins,
 
   // Activation is throttled too (GC Roll guessing): 5 wrong GC Rolls
   // lock activation for that roll — the correct proof then gets 429.
-  await req('POST', '/api/students', { token: tokens.admin, body: { name: 'Throttle Student 2', collegeRoll: '900203', gcRoll: '900303', phone: '0300-0000203', ...SCOPE } });
+  await req('POST', '/api/students', { token: tokens.admin, body: { name: 'Throttle Student 2', collegeRoll: '900203', gcRoll: '900303', phone: '0300-0000203', email: 'student@example.com', ...SCOPE } });
   for (let i = 0; i < 5; i++) {
     assert.equal((await req('POST', '/api/auth/student-activate', { body: { collegeRoll: '900203', gcRoll: '000000', newPassword: 'Throttle#203' } })).status, 401);
   }
@@ -974,7 +974,7 @@ test('phase2 teacher scoping: assignments + permission toggles enforced on every
   const mk = await req('POST', '/api/teachers', {
     token: tokens.admin,
     body: {
-      name: 'Scoped Teacher', teacherId: 'T-201', department: 'Information Technology', shift: 'Evening', password: 'Scoped#201',
+      name: 'Scoped Teacher', teacherId: 'T-201', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Scoped#201',
       assignments: [{ department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift, subjects: [SUBJ] }],
     },
   });
@@ -997,8 +997,8 @@ test('phase2 teacher scoping: assignments + permission toggles enforced on every
   assert.equal((await req('POST', '/api/attendance/mark', { token: t201, body: { ...SCOPE, subject: 'Database Systems', date: '2026-06-01', studentId: tokens.studentId, status: 'Present' } })).status, 403);
   assert.equal((await req('POST', '/api/attendance/scan', { token: t201, body: { ...SCOPE, subject: 'Database Systems', date: '2026-06-01', roll: '232838' } })).status, 403);
   // Registration: into the assigned class works; into another class 403.
-  assert.equal((await req('POST', '/api/students', { token: t201, body: { name: 'Scoped In', collegeRoll: '900211', gcRoll: '900311', phone: '0300-0000211', ...SCOPE } })).status, 200);
-  assert.equal((await req('POST', '/api/students', { token: t201, body: { name: 'Scoped Out', collegeRoll: '900212', gcRoll: '900312', phone: '0300-0000212', department: 'Computer Science', session: '2022-2026', shift: 'Morning' } })).status, 403);
+  assert.equal((await req('POST', '/api/students', { token: t201, body: { name: 'Scoped In', collegeRoll: '900211', gcRoll: '900311', phone: '0300-0000211', email: 'student@example.com', ...SCOPE } })).status, 200);
+  assert.equal((await req('POST', '/api/students', { token: t201, body: { name: 'Scoped Out', collegeRoll: '900212', gcRoll: '900312', phone: '0300-0000212', email: 'student@example.com', department: 'Computer Science', session: '2022-2026', shift: 'Morning' } })).status, 403);
   // Bootstrap: T-201 sees only his assigned class's students.
   const boot = await req('GET', '/api/bootstrap', { token: t201 });
   assert.ok(boot.json.students.length > 0);
@@ -1030,13 +1030,13 @@ test('phase2 teacher scoping: assignments + permission toggles enforced on every
   assert.equal((await req('POST', `/api/leaves/${csLeave.json.leave.id}/decision`, { token: tokens.admin, body: { status: 'Approved' } })).status, 200);
   assert.equal((await req('POST', `/api/leaves/${csLeave.json.leave.id}/decision`, { token: tokens.admin, body: { status: 'Rejected' } })).status, 409, 'double decision must conflict');
   // A teacher still cannot create teacher accounts.
-  assert.equal((await req('POST', '/api/teachers', { token: t201, body: { name: 'X', teacherId: 'T-999', department: 'English', shift: 'Morning', password: 'Whatever#1' } })).status, 403);
+  assert.equal((await req('POST', '/api/teachers', { token: t201, body: { name: 'X', teacherId: 'T-999', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'Whatever#1' } })).status, 403);
 
   // Toggles: T-202 is assigned to the same class but every toggle off.
   const mk2 = await req('POST', '/api/teachers', {
     token: tokens.admin,
     body: {
-      name: 'Toggle Teacher', teacherId: 'T-202', department: 'Information Technology', shift: 'Evening', password: 'Toggle#202',
+      name: 'Toggle Teacher', teacherId: 'T-202', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Toggle#202',
       assignments: [{ department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift, subjects: [] }],
       permissions: { canRegisterStudents: false, canImportStudents: false, canReissueCards: false, canApproveLeaves: false, canViewReports: false },
     },
@@ -1045,7 +1045,7 @@ test('phase2 teacher scoping: assignments + permission toggles enforced on every
   const t202 = await loginTeacher('T-202', 'Toggle#202');
   /* Phase 7 (S8): first-login password change, as for T-201 above. */
   assert.equal((await req('POST', '/api/auth/change-password', { token: t202, body: { currentPassword: 'Toggle#202', newPassword: 'Toggle#202-new' } })).status, 200);
-  assert.equal((await req('POST', '/api/students', { token: t202, body: { name: 'No Reg', collegeRoll: '900213', gcRoll: '900313', phone: '0300-0000213', ...SCOPE } })).status, 403);
+  assert.equal((await req('POST', '/api/students', { token: t202, body: { name: 'No Reg', collegeRoll: '900213', gcRoll: '900313', phone: '0300-0000213', email: 'student@example.com', ...SCOPE } })).status, 403);
   assert.equal((await req('POST', '/api/students/bulk', { token: t202, body: { students: [] } })).status, 403);
   assert.equal((await req('POST', `/api/students/${tokens.studentId}/reissue-card`, { token: t202, body: {} })).status, 403);
   assert.equal((await req('GET', '/api/reports/query', { token: t202 })).status, 403);
@@ -1097,10 +1097,10 @@ test('phase2 destructive routes + teacher lifecycle: guarded student delete (his
   assert.equal(off.status, 200, JSON.stringify(off.json));
   assert.equal(off.json.teacher.active, false);
   assert.equal((await req('GET', '/api/bootstrap', { token: t103 })).status, 401, 'deactivation must revoke the teacher session');
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', password: 'Fatima#103' } })).status, 403);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', email: 'teacher@example.com', password: 'Fatima#103' } })).status, 403);
   const on = await req('PUT', '/api/teachers/T-103', { token: tokens.admin, body: { active: true } });
   assert.equal(on.json.teacher.active, true);
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', password: 'Fatima#103' } })).status, 200);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-103', email: 'teacher@example.com', password: 'Fatima#103' } })).status, 200);
   assert.equal((await req('PUT', '/api/teachers/T-103', { token: tokens.t101, body: { active: false } })).status, 403);
   // The audit log recorded the lifecycle events.
   const audit = await req('GET', '/api/audit', { token: tokens.admin });
@@ -1294,7 +1294,7 @@ test('phase3 unique index: 10 parallel duplicate marks produce exactly one recor
   await resetAll();
   recordsLayer._setBackendForTest(makeFakeRecordsBackend());
   try {
-    const body = { ...SCOPE, subject: SUBJ, teacherId: 'T-101', date: '2026-01-15', studentId: 'ST-2', status: 'Present' };
+    const body = { ...SCOPE, subject: SUBJ, teacherId: 'T-101', email: 'teacher@example.com', date: '2026-01-15', studentId: 'ST-2', status: 'Present' };
     const results = await Promise.all(
       Array.from({ length: 10 }, () => req('POST', '/api/attendance/mark', { token: tokens.t101, body }))
     );
@@ -1339,7 +1339,7 @@ test('phase3 student edit: 403/404/409/400 guards, audit entry, attendance histo
   assert.equal((await req('PUT', '/api/students/ST-2', { token: tokens.admin, body: { name: '  ' } })).status, 400);
 
   // A real edit: phone + semester.
-  const edit = await req('PUT', '/api/students/ST-2', { token: tokens.admin, body: { phone: '0300-9999999', semester: '6th' } });
+  const edit = await req('PUT', '/api/students/ST-2', { token: tokens.admin, body: { phone: '0300-9999999', email: 'student@example.com', semester: '6th' } });
   assert.equal(edit.status, 200, JSON.stringify(edit.json));
   assert.equal(edit.json.changed, true);
   assert.equal(edit.json.student.phone, '0300-9999999');
@@ -1467,7 +1467,7 @@ const p4plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 const p4dayName = () => new Date().toLocaleDateString('en-US', { timeZone: 'Asia/Karachi', weekday: 'long' });
 const TT_BASE = () => ({
   department: 'Information Technology', programme: 'BS-IT', session: '2023-2027',
-  semester: '7th', shift: 'Evening', subject: 'Programming Fundamentals', teacherId: 'T-101',
+  semester: '7th', shift: 'Evening', subject: 'Programming Fundamentals', teacherId: 'T-101', email: 'teacher@example.com',
   day: p4dayName(), startTime: '09:00', endTime: '10:00', room: 'Lab 1',
   effectiveFrom: p4today(), effectiveTo: p4plus(40),
 });
@@ -1496,7 +1496,7 @@ test('phase4 timetable: conflict matrix (teacher/class/duplicate 409, invalid 40
   // Class conflict: same class scope + semester, overlapping time, other teacher → 409
   const cClash = await req('POST', '/api/timetable', {
     token: tokens.admin,
-    body: { ...base, subject: 'Database Systems', teacherId: 'T-103', startTime: '09:15', endTime: '09:45' },
+    body: { ...base, subject: 'Database Systems', teacherId: 'T-103', email: 'teacher@example.com', startTime: '09:15', endTime: '09:45' },
   });
   assert.equal(cClash.status, 409, JSON.stringify(cClash.json));
   assert.match(cClash.json.error, /Class conflict/);
@@ -1507,12 +1507,12 @@ test('phase4 timetable: conflict matrix (teacher/class/duplicate 409, invalid 40
   assert.equal((await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', startTime: '13:00', endTime: '13:00' } })).status, 400);
   assert.equal((await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', startTime: '13:00', endTime: '14:00', effectiveFrom: p4plus(10), effectiveTo: p4plus(5) } })).status, 400);
   assert.equal((await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', semester: '9th', startTime: '13:00', endTime: '14:00' } })).status, 400);
-  assert.equal((await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', teacherId: 'T-999', startTime: '13:00', endTime: '14:00' } })).status, 400);
+  assert.equal((await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', teacherId: 'T-999', email: 'teacher@example.com', startTime: '13:00', endTime: '14:00' } })).status, 400);
   // Inactive teacher → 400
-  const nt = await req('POST', '/api/teachers', { token: tokens.admin, body: { name: 'Temp Teacher', teacherId: 'T-900', password: 'Temp#900', department: 'Information Technology', shift: 'Evening' } });
+  const nt = await req('POST', '/api/teachers', { token: tokens.admin, body: { name: 'Temp Teacher', teacherId: 'T-900', email: 'teacher@example.com', password: 'Temp#900', department: 'Information Technology', shift: 'Evening' } });
   assert.equal(nt.status, 200, JSON.stringify(nt.json));
   assert.equal((await req('PUT', '/api/teachers/T-900', { token: tokens.admin, body: { active: false } })).status, 200);
-  const inactT = await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', teacherId: 'T-900', startTime: '13:00', endTime: '14:00' } });
+  const inactT = await req('POST', '/api/timetable', { token: tokens.admin, body: { ...base, subject: 'Web Engineering', teacherId: 'T-900', email: 'teacher@example.com', startTime: '13:00', endTime: '14:00' } });
   assert.equal(inactT.status, 400, JSON.stringify(inactT.json));
   assert.match(inactT.json.error, /deactivated/);
   // Inactive subject → 400
@@ -1574,7 +1574,7 @@ test('phase4 lifecycle: Scheduled → Open → Closed → correction → reopen,
   const lec = mine.json.lectures.find((l) => l.date === p4today() && l.timetableId === created.json.entry.id);
   assert.ok(lec, 'today\u2019s generated lecture is in My Lectures');
   assert.equal(lec.status, 'Scheduled');
-  const markBody = (extra = {}) => ({ ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', date: p4today(), lectureId: lec.id, ...extra });
+  const markBody = (extra = {}) => ({ ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', email: 'teacher@example.com', date: p4today(), lectureId: lec.id, ...extra });
   // Marking while Scheduled → 409 (manual + scan)
   const early = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: markBody({ studentId: 'ST-1', status: 'Present' }) });
   assert.equal(early.status, 409, JSON.stringify(early.json));
@@ -1654,7 +1654,7 @@ test('phase4 cancel: reason required, admin only, cancelled lecture leaves the d
   assert.ok(lec);
   // Open + mark Absent → the held lecture enters the student's denominator
   assert.equal((await req('POST', `/api/lectures/${lec.id}/open`, { token: tokens.t101, body: {} })).status, 200);
-  const mk = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', date: p4today(), lectureId: lec.id, studentId: 'ST-1', status: 'Absent' } });
+  const mk = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', email: 'teacher@example.com', date: p4today(), lectureId: lec.id, studentId: 'ST-1', status: 'Absent' } });
   assert.equal(mk.status, 200, JSON.stringify(mk.json));
   const sum1 = await req('GET', '/api/student/ST-1/summary', { token: tokens.admin });
   assert.equal(sum1.json.overall.total, baseEligible + 1, 'held lecture counts before cancellation');
@@ -1669,7 +1669,7 @@ test('phase4 cancel: reason required, admin only, cancelled lecture leaves the d
   assert.equal(sum2.json.overall.total, baseEligible);
   assert.equal(sum2.json.overall.percentage, basePct);
   // Marking a cancelled lecture → 409
-  const mk2 = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', date: p4today(), lectureId: lec.id, studentId: 'ST-2', status: 'Present' } });
+  const mk2 = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: { ...SCOPE, subject: 'Programming Fundamentals', teacherId: 'T-101', email: 'teacher@example.com', date: p4today(), lectureId: lec.id, studentId: 'ST-2', status: 'Present' } });
   assert.equal(mk2.status, 409);
   assert.match(mk2.json.error, /cancelled/);
   // A Closed (historical) lecture cannot be cancelled
@@ -1697,7 +1697,7 @@ test('phase4 ad-hoc lectures: canCreateLectures toggle gates instant creation on
     ? { ...a, subjects: [...new Set([...(a.subjects || []), 'Web Engineering', 'Artificial Intelligence'])] }
     : a);
   assert.equal((await req('PUT', '/api/teachers/T-101', { token: tokens.admin, body: { assignments } })).status, 200);
-  const instantBody = (subject) => ({ ...SCOPE, subject, teacherId: 'T-101', date: p4today(), studentId: 'ST-1', status: 'Present' });
+  const instantBody = (subject) => ({ ...SCOPE, subject, teacherId: 'T-101', email: 'teacher@example.com', date: p4today(), studentId: 'ST-1', status: 'Present' });
   // Toggle ON (default): marking with no existing lecture creates an Open instant lecture
   const m1 = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: instantBody('Web Engineering') });
   assert.equal(m1.status, 200, JSON.stringify(m1.json));
@@ -1807,7 +1807,7 @@ test('phase5 leave override: Admin-only, reason mandatory, history kept, effects
   await resetAll();
   const reg = await req('POST', '/api/students', {
     token: tokens.t101,
-    body: { name: 'Override Student', collegeRoll: '900011', gcRoll: '900111', phone: '0300-0000011', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Override Student', collegeRoll: '900011', gcRoll: '900111', phone: '0300-0000011', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.json));
   const sid = reg.json.student.id;
@@ -1881,7 +1881,7 @@ test('phase5 policy toggles: Late and approved-leave policies move summary AND r
   await resetAll();
   const reg = await req('POST', '/api/students', {
     token: tokens.t101,
-    body: { name: 'Policy Student', collegeRoll: '900021', gcRoll: '900121', phone: '0300-0000021', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Policy Student', collegeRoll: '900021', gcRoll: '900121', phone: '0300-0000021', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.json));
   const sid = reg.json.student.id;
@@ -2012,7 +2012,7 @@ test('phase5 low-attendance warning: fires once, never stacks within 7 days', as
   await resetAll();
   const reg = await req('POST', '/api/students', {
     token: tokens.t101,
-    body: { name: 'Warning Student', collegeRoll: '900031', gcRoll: '900131', phone: '0300-0000031', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Warning Student', collegeRoll: '900031', gcRoll: '900131', phone: '0300-0000031', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(reg.status, 200, JSON.stringify(reg.json));
   const sid = reg.json.student.id;
@@ -2062,7 +2062,7 @@ test('phase5 disputes: student files against his own record only; accept applies
   // Another student has no record in this lecture → he cannot dispute it.
   const reg2 = await req('POST', '/api/students', {
     token: tokens.t101,
-    body: { name: 'Other Student', collegeRoll: '900041', gcRoll: '900141', phone: '0300-0000041', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Other Student', collegeRoll: '900041', gcRoll: '900141', phone: '0300-0000041', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(reg2.status, 200);
   await activateStudent('900041', '900141', '900141');
@@ -2112,7 +2112,7 @@ test('phase5 generation notification: tomorrow\u2019s generated lectures notify 
   const tomorrowDay = new Date(`${tomorrow}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
   const entry = {
     department: 'Information Technology', programme: 'BS-IT', session: '2023-2027',
-    semester: '7th', shift: 'Evening', subject: 'Programming Fundamentals', teacherId: 'T-101',
+    semester: '7th', shift: 'Evening', subject: 'Programming Fundamentals', teacherId: 'T-101', email: 'teacher@example.com',
     day: tomorrowDay, startTime: '15:00', endTime: '16:00', room: 'Lab 9',
     effectiveFrom: tomorrow, effectiveTo: p4plus(40),
   };
@@ -2167,7 +2167,7 @@ async function auditEntries(token, type) {
 test('phase6 audit coverage: logins (success + failed), logout, student create, import audited; audit is append-only', async () => {
   await resetAll();
   // Failed login (teacher, wrong password) → login-failed, identifier kept, password NEVER in the entry
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'WrongPass#1' } })).status, 401);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'WrongPass#1' } })).status, 401);
   const failed = await auditEntries(tokens.admin, 'login-failed');
   assert.ok(failed.some((a) => a.actorRole === 'teacher' && a.actorId === 'T-101'), 'failed teacher login audited');
   assert.ok(!JSON.stringify(failed).includes('WrongPass#1'), 'audit must never contain a password');
@@ -2189,7 +2189,7 @@ test('phase6 audit coverage: logins (success + failed), logout, student create, 
   // Student creation → student-create (with the first card issue recorded)
   const created = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: 'Audit Trail Student', collegeRoll: '239101', gcRoll: '113901', phone: '0300-9999999', department: SCOPE.department, program: 'BS-IT', semester: '1st', session: SCOPE.session, shift: SCOPE.shift },
+    body: { name: 'Audit Trail Student', collegeRoll: '239101', gcRoll: '113901', phone: '0300-9999999', email: 'student@example.com', department: SCOPE.department, program: 'BS-IT', semester: '1st', session: SCOPE.session, shift: SCOPE.shift },
   });
   assert.equal(created.status, 200, JSON.stringify(created.json));
   const creates = await auditEntries(tokens.admin, 'student-create');
@@ -2197,7 +2197,7 @@ test('phase6 audit coverage: logins (success + failed), logout, student create, 
   // CSV import → student-import summary entry
   const imp = await req('POST', '/api/students/bulk', {
     token: tokens.admin,
-    body: { students: [{ name: 'Import Audit Student', collegeRoll: '239102', gcRoll: '113902', phone: '0300-8888888', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift }] },
+    body: { students: [{ name: 'Import Audit Student', collegeRoll: '239102', gcRoll: '113902', phone: '0300-8888888', email: 'student@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift }] },
   });
   assert.equal(imp.status, 200);
   assert.equal(imp.json.imported, 1);
@@ -2219,15 +2219,15 @@ test('phase6 csv import: template download, exact imported/duplicate/failed coun
   assert.equal(tpl.status, 200);
   assert.match(tpl.headers.get('content-disposition') || '', /rollsync-student-import-template\.csv/);
   const tplLines = tpl.text.replace(/^\uFEFF/, '').split('\r\n');
-  assert.equal(tplLines[0], 'name,collegeRoll,gcRoll,phone,department,program,semester,session,shift,group');
+  assert.equal(tplLines[0], 'name,collegeRoll,gcRoll,phone,email,department,program,semester,session,shift,group');
   assert.equal(tplLines.length, 3, 'header + 2 example rows');
   assert.equal((await req('GET', '/api/students/import-template', { token: tokens.student })).status, 403);
   // Mixed file: 1 valid, 1 duplicate of an existing student, 1 repeat inside the file, 1 missing a field
   const rows = [
-    { name: 'Csv Count One', collegeRoll: '239201', gcRoll: '113921', phone: '0300-1111111', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Dup Existing', collegeRoll: '232838', gcRoll: '113536', phone: '0300-2222222', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Dup In File', collegeRoll: '239201', gcRoll: '113921', phone: '0300-3333333', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Missing Phone', collegeRoll: '239202', gcRoll: '113922', phone: '', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Count One', collegeRoll: '239201', gcRoll: '113921', phone: '0300-1111111', email: 'student@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Dup Existing', collegeRoll: '232838', gcRoll: '113536', phone: '0300-2222222', email: 'student@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Dup In File', collegeRoll: '239201', gcRoll: '113921', phone: '0300-3333333', email: 'student@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Missing Phone', collegeRoll: '239202', gcRoll: '113922', phone: '', email: 'student@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
   ];
   const r = await req('POST', '/api/students/bulk', { token: tokens.admin, body: { students: rows } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -2322,7 +2322,7 @@ test('phase6 add-ons: cascading rules, class promotion, subject teachers, grid d
   await resetAll();
   let ADM = { token: tokens.admin };
   const stu = (over) => ({
-    name: 'Cascade Probe', collegeRoll: '239901', gcRoll: '119901', phone: '0300-0000001',
+    name: 'Cascade Probe', collegeRoll: '239901', gcRoll: '119901', phone: '0300-0000001', email: 'student@example.com',
     department: SCOPE.department, program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift, ...over,
   });
 
@@ -2356,7 +2356,7 @@ test('phase6 add-ons: cascading rules, class promotion, subject teachers, grid d
   const okCs = await req('POST', '/api/students', { ...ADM, body: stu({ collegeRoll: '239902', gcRoll: '119902', department: 'Computer Science', program: 'BS-CS', semester: '7th' }) });
   assert.equal(okCs.status, 200, JSON.stringify(okCs.json));
   // Bulk import: a mismatched row is rejected per-row with the cascade reason
-  const bulk = await req('POST', '/api/students/bulk', { ...ADM, body: { students: [{ name: 'Bulk Mismatch', collegeRoll: '239903', gcRoll: '119903', phone: '0300-0000003', department: 'Computer Science', program: 'BS-IT', semester: '2nd', session: SCOPE.session, shift: SCOPE.shift }] } });
+  const bulk = await req('POST', '/api/students/bulk', { ...ADM, body: { students: [{ name: 'Bulk Mismatch', collegeRoll: '239903', gcRoll: '119903', phone: '0300-0000003', email: 'student@example.com', department: 'Computer Science', program: 'BS-IT', semester: '2nd', session: SCOPE.session, shift: SCOPE.shift }] } });
   assert.equal(bulk.status, 200);
   assert.equal(bulk.json.imported, 0);
   assert.match(bulk.json.results[0].error, /belongs to the Information Technology department/);
@@ -2370,7 +2370,7 @@ test('phase6 add-ons: cascading rules, class promotion, subject teachers, grid d
 
   /* --- Cascade: a legacy record stays editable, a changed combo is gated --- */
   const store = require('../src/store');
-  const legacy = { id: 'ST-LEGACY-P6', name: 'Legacy Combo', collegeRoll: '239950', gcRoll: '119950', phone: '0300-0000050', department: 'Computer Science', program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift, active: true, cardVersion: 1, authStatus: 'unactivated', passwordHash: null };
+  const legacy = { id: 'ST-LEGACY-P6', name: 'Legacy Combo', collegeRoll: '239950', gcRoll: '119950', phone: '0300-0000050', email: 'student@example.com', department: 'Computer Science', program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift, active: true, cardVersion: 1, authStatus: 'unactivated', passwordHash: null };
   store.getDB().students.push(legacy);
   const legacyTouch = await req('PUT', '/api/students/ST-LEGACY-P6', { ...ADM, body: { phone: '0300-0000051' } });
   assert.equal(legacyTouch.status, 200, `legacy record must stay editable: ${JSON.stringify(legacyTouch.json)}`);
@@ -2442,13 +2442,13 @@ test('phase6 add-ons: cascading rules, class promotion, subject teachers, grid d
   /* --- Timetable grid data: a brand-new teacher's entries, isolated --- */
   await resetAll();
   ADM = { token: tokens.admin }; // resetAll wiped the sessions — re-capture
-  const mkT = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Grid Teacher', teacherId: 'T-300', department: SCOPE.department, shift: 'Evening', password: 'Grid#300' } });
+  const mkT = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Grid Teacher', teacherId: 'T-300', email: 'teacher@example.com', department: SCOPE.department, shift: 'Evening', password: 'Grid#300' } });
   assert.equal(mkT.status, 200, JSON.stringify(mkT.json));
-  const e1 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-300', day: 'Monday', startTime: '08:00', endTime: '09:00' } });
+  const e1 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-300', email: 'teacher@example.com', day: 'Monday', startTime: '08:00', endTime: '09:00' } });
   assert.equal(e1.status, 200, JSON.stringify(e1.json));
-  const e2 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-300', day: 'Wednesday', startTime: '11:00', endTime: '12:00', subject: 'Data Structures' } });
+  const e2 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-300', email: 'teacher@example.com', day: 'Wednesday', startTime: '11:00', endTime: '12:00', subject: 'Data Structures' } });
   assert.equal(e2.status, 200, JSON.stringify(e2.json));
-  const e3 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-101', day: 'Friday', startTime: '14:00', endTime: '15:00', subject: 'Database Systems' } });
+  const e3 = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), teacherId: 'T-101', email: 'teacher@example.com', day: 'Friday', startTime: '14:00', endTime: '15:00', subject: 'Database Systems' } });
   assert.equal(e3.status, 200, JSON.stringify(e3.json));
   const grid = await req('GET', '/api/timetable?teacherId=T-300', ADM);
   assert.equal(grid.status, 200);
@@ -2537,7 +2537,7 @@ test('phase7 cascade strict: S25 mapping + one-time migration + S26 relationship
   const noDept = await req('POST', '/api/academic/programmes', { ...ADM, body: { name: 'BS Unassigned Probe', department: '' } });
   assert.equal(noDept.status, 200, JSON.stringify(noDept.json));
   assert.equal(noDept.json.record.department, null, 'explicit empty department stays representable via Academic Structure');
-  const stuBase = { name: 'Strict Probe', collegeRoll: '249001', gcRoll: '129001', phone: '0300-0001001', session: SCOPE.session, shift: SCOPE.shift, semester: '3rd' };
+  const stuBase = { name: 'Strict Probe', collegeRoll: '249001', gcRoll: '129001', phone: '0300-0001001', email: 'student@example.com', session: SCOPE.session, shift: SCOPE.shift, semester: '3rd' };
   const useNull = await req('POST', '/api/students', { ...ADM, body: { ...stuBase, department: 'Commerce', program: 'BS Unassigned Probe' } });
   assert.equal(useNull.status, 400);
   assert.match(useNull.json.error, /has no department assigned/);
@@ -2563,7 +2563,7 @@ test('phase7 cascade strict: S25 mapping + one-time migration + S26 relationship
   const badAssign = await req('POST', '/api/teachers', {
     ...ADM,
     body: {
-      name: 'Assign Probe', teacherId: 'T-499', department: SCOPE.department, shift: 'Evening', password: 'Assign#499',
+      name: 'Assign Probe', teacherId: 'T-499', email: 'teacher@example.com', department: SCOPE.department, shift: 'Evening', password: 'Assign#499',
       assignments: [{ department: 'No Such Department', session: SCOPE.session, shift: SCOPE.shift, subjects: [] }],
     },
   });
@@ -2578,7 +2578,7 @@ test('phase7 reassign: single + bulk + future-counts; ineligible refused; histor
   const mkT = await req('POST', '/api/teachers', {
     ...ADM,
     body: {
-      name: 'Reassign Target', teacherId: 'T-400', department: SCOPE.department, shift: SCOPE.shift, password: 'Target#400',
+      name: 'Reassign Target', teacherId: 'T-400', email: 'teacher@example.com', department: SCOPE.department, shift: SCOPE.shift, password: 'Target#400',
       assignments: [{ ...SCOPE, subjects: [SUBJ] }],
     },
   });
@@ -2644,11 +2644,11 @@ test('phase7 teacher flags: canExportReports migration + export 403; mustChangeP
   assert.equal(docB.teachers[0].mustChangePassword, false, 'existing teachers are NOT force-flagged');
 
   /* New teacher: export toggle defaults false; mustChangePassword set */
-  const mk = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Flag Teacher', teacherId: 'T-401', department: SCOPE.department, shift: 'Evening', password: 'Teach#401' } });
+  const mk = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Flag Teacher', teacherId: 'T-401', email: 'teacher@example.com', department: SCOPE.department, shift: 'Evening', password: 'Teach#401' } });
   assert.equal(mk.status, 200, JSON.stringify(mk.json));
   assert.equal(mk.json.teacher.permissions.canExportReports, false, 'new teacher export toggle defaults false');
   assert.equal(mk.json.teacher.mustChangePassword, true, 'create sets mustChangePassword');
-  const login = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-401', password: 'Teach#401' } });
+  const login = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-401', email: 'teacher@example.com', password: 'Teach#401' } });
   assert.equal(login.status, 200);
   assert.equal(login.json.teacher.mustChangePassword, true, 'login payload carries the flag');
   const t401 = login.json.token;
@@ -2668,7 +2668,7 @@ test('phase7 teacher flags: canExportReports migration + export 403; mustChangeP
   assert.equal((await req('GET', '/api/exports/preview?type=summary', { token: t401 })).status, 200, 'export allowed once the toggle is on');
   /* Admin reset sets the flag again */
   assert.equal((await req('POST', '/api/teachers/T-101/reset-password', { ...ADM, body: { password: 'Reset#101' } })).status, 200);
-  const relogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Reset#101' } });
+  const relogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Reset#101' } });
   assert.equal(relogin.json.teacher.mustChangePassword, true, 'Admin reset sets mustChangePassword');
   await resetAll();
 });
@@ -2723,7 +2723,7 @@ test('phase7 room conflict: same room + day + overlapping time is a 409 naming t
     ...ADM,
     body: {
       department: 'Computer Science', programme: 'BS-CS', session: '2022-2026', semester: '7th', shift: 'Morning',
-      subject: 'Data Structures', teacherId: 'T-102', day: 'Monday', startTime: '09:30', endTime: '10:30', room: 'Room X',
+      subject: 'Data Structures', teacherId: 'T-102', email: 'teacher@example.com', day: 'Monday', startTime: '09:30', endTime: '10:30', room: 'Room X',
       effectiveFrom: p4today(), effectiveTo: p4plus(20),
     },
   });
@@ -2734,7 +2734,7 @@ test('phase7 room conflict: same room + day + overlapping time is a 409 naming t
     ...ADM,
     body: {
       department: 'Computer Science', programme: 'BS-CS', session: '2022-2026', semester: '7th', shift: 'Morning',
-      subject: 'Data Structures', teacherId: 'T-102', day: 'Monday', startTime: '09:30', endTime: '10:30', room: 'Room Y',
+      subject: 'Data Structures', teacherId: 'T-102', email: 'teacher@example.com', day: 'Monday', startTime: '09:30', endTime: '10:30', room: 'Room Y',
       effectiveFrom: p4today(), effectiveTo: p4plus(20),
     },
   });
@@ -2747,7 +2747,7 @@ test('phase7 semester snapshot: reports attribute rows to the LECTURE semester a
   const ADM = { token: tokens.admin };
   const stu = await req('POST', '/api/students', {
     ...ADM,
-    body: { name: 'Semester Probe', collegeRoll: '249101', gcRoll: '129101', phone: '0300-0001101', ...SCOPE, program: 'BS-IT', semester: '3rd' },
+    body: { name: 'Semester Probe', collegeRoll: '249101', gcRoll: '129101', phone: '0300-0001101', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '3rd' },
   });
   assert.equal(stu.status, 200, JSON.stringify(stu.json));
   const sid = stu.json.student.id;
@@ -2781,7 +2781,7 @@ test('phase7 method: scan/mark records carry method + markedAt; legacy records r
   await resetAll();
   const ADM = { token: tokens.admin };
   const mkStu = async (roll, gc) => {
-    const r = await req('POST', '/api/students', { ...ADM, body: { name: `Method ${roll}`, collegeRoll: roll, gcRoll: gc, phone: '0300-0001200', ...SCOPE, program: 'BS-IT', semester: '7th' } });
+    const r = await req('POST', '/api/students', { ...ADM, body: { name: `Method ${roll}`, collegeRoll: roll, gcRoll: gc, phone: '0300-0001200', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '7th' } });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     return r.json.student;
   };
@@ -2941,7 +2941,7 @@ test('phase7 enrollment + card history: register, edit, promotion, reissue reaso
   await resetAll();
   const ADM = { token: tokens.admin };
   const mk = async (roll, over = {}) => {
-    const r = await req('POST', '/api/students', { ...ADM, body: { name: `History ${roll}`, collegeRoll: roll, gcRoll: `13${roll}`, phone: '0300-0001300', ...SCOPE, program: 'BS-IT', semester: '7th', ...over } });
+    const r = await req('POST', '/api/students', { ...ADM, body: { name: `History ${roll}`, collegeRoll: roll, gcRoll: `13${roll}`, phone: '0300-0001300', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '7th', ...over } });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     return r.json.student;
   };
@@ -2992,7 +2992,7 @@ test('phase7 cascade strict + relationships: complete seeding, unassigned progra
   await resetAll();
   const ADM = { token: tokens.admin };
   const stu = (over) => ({
-    name: 'Strict Probe', collegeRoll: '239971', gcRoll: '119971', phone: '0300-0000071',
+    name: 'Strict Probe', collegeRoll: '239971', gcRoll: '119971', phone: '0300-0000071', email: 'student@example.com',
     department: 'Commerce', program: 'ADP Commerce', semester: '2nd', session: SCOPE.session, shift: SCOPE.shift, ...over,
   });
 
@@ -3036,7 +3036,7 @@ test('phase7 cascade strict + relationships: complete seeding, unassigned progra
   const ghostSession = await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), session: '1999-2003' } });
   assert.equal(ghostSession.status, 400, JSON.stringify(ghostSession.json));
   assert.match(ghostSession.json.error, /not an existing active session/);
-  const ghostAssign = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Ghost Assign', teacherId: 'T-399', department: 'Information Technology', shift: 'Evening', password: 'Ghost#399', assignments: [{ department: 'No Such Department', session: '2023-2027', shift: 'Evening', subjects: [] }] } });
+  const ghostAssign = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Ghost Assign', teacherId: 'T-399', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Ghost#399', assignments: [{ department: 'No Such Department', session: '2023-2027', shift: 'Evening', subjects: [] }] } });
   assert.equal(ghostAssign.status, 400, 'an assignment cannot name a department that does not exist');
   assert.match(ghostAssign.json.error, /does not exist/);
 
@@ -3096,7 +3096,7 @@ test('phase8 whatsapp alerts: tiers, cadence, recovery, config gates, failure sa
      are exactly the marks this test makes. A dedicated teacher holds
      that scope; he is created by the Admin and clears his forced
      first-login password change before marking. */
-  const FSCOPE = { department: 'Information Technology', session: '2024-2028', shift: 'Morning' };
+  const FSCOPE = { department: 'Information Technology', session: '2024-2028', shift: 'Morning', email: 'student@example.com' };
   let t901 = null;
   const register = async (roll, gc, phone) => {
     const reg = await req('POST', '/api/students', {
@@ -3118,7 +3118,7 @@ test('phase8 whatsapp alerts: tiers, cadence, recovery, config gates, failure sa
     const tCreate = await req('POST', '/api/teachers', {
       token: tokens.admin,
       body: {
-        name: 'Phase8 Teacher', teacherId: 'T-901', department: 'Information Technology', shift: 'Morning',
+        name: 'Phase8 Teacher', teacherId: 'T-901', email: 'teacher@example.com', department: 'Information Technology', shift: 'Morning',
         password: 'Teach#901', assignments: [{ ...FSCOPE, subjects: [SUBJ] }],
       },
     });
@@ -3265,14 +3265,14 @@ test('phase8 hods: create → login → full rights; management superadmin-only;
   const loginAs = async (loginId, password) => req('POST', '/api/auth/admin-login', { body: { adminId: loginId, password } });
 
   /* --- creation validation + role forcing ------------------------- */
-  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'X', loginId: 'hod-x', department: 'No Such Dept', password: 'Hod#1234' } })).status, 400, 'an unknown home department is refused');
-  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'X', loginId: 'hod-x', department: 'Information Technology', password: 'short' } })).status, 400, 'a short password is refused');
-  const created = await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Test One', loginId: 'hod-it', department: 'Information Technology', password: 'Hod#1234', role: 'superadmin' } });
+  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'X', loginId: 'hod-x', email: 'hod@example.com', department: 'No Such Dept', password: 'Hod#1234' } })).status, 400, 'an unknown home department is refused');
+  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'X', loginId: 'hod-x', email: 'hod@example.com', department: 'Information Technology', password: 'short' } })).status, 400, 'a short password is refused');
+  const created = await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Test One', loginId: 'hod-it', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234', role: 'superadmin' } });
   assert.equal(created.status, 200, JSON.stringify(created.json));
   assert.equal(created.json.admin.role, 'hod', 'the role is forced to hod — a create body can never mint another superadmin');
   assert.equal(created.json.admin.mustChangePassword, true, 'a created HOD must set his own password at first login');
   assert.ok(!('password' in created.json.admin) && !('resetCodeHash' in created.json.admin), 'no secret material in the create response');
-  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'Dup', loginId: 'hod-it', department: 'Information Technology', password: 'Hod#1234' } })).status, 400, 'a duplicate loginId is refused');
+  assert.equal((await req('POST', '/api/admins', { ...ADM, body: { name: 'Dup', loginId: 'hod-it', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } })).status, 400, 'a duplicate loginId is refused');
 
   const list = await req('GET', '/api/admins', ADM);
   assert.equal(list.status, 200);
@@ -3291,12 +3291,12 @@ test('phase8 hods: create → login → full rights; management superadmin-only;
   assert.equal(gated.json.mustChangePassword, true);
   assert.equal((await req('POST', '/api/auth/change-password', { ...hod, body: { currentPassword: 'Hod#1234', newPassword: 'Hod#5678' } })).status, 200, 'the HOD clears the flag with a self-service change');
   assert.equal((await req('GET', '/api/reports/query', hod)).status, 200, 'the HOD reads college-wide reports like the Super Admin');
-  const stuByHod = await req('POST', '/api/students', { ...hod, body: { name: 'HOD Made Student', collegeRoll: '900091', gcRoll: '900191', phone: '0300-6666666', ...SCOPE, program: 'BS-IT', semester: '5th' } });
+  const stuByHod = await req('POST', '/api/students', { ...hod, body: { name: 'HOD Made Student', collegeRoll: '900091', gcRoll: '900191', phone: '0300-6666666', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' } });
   assert.equal(stuByHod.status, 200, `the HOD manages students like the Super Admin: ${JSON.stringify(stuByHod.json)}`);
 
   /* --- admin-account management is Super-Admin-only --------------- */
   assert.equal((await req('GET', '/api/admins', hod)).status, 403, 'an HOD cannot list admin accounts');
-  assert.equal((await req('POST', '/api/admins', { ...hod, body: { name: 'Y', loginId: 'hod-y', department: 'Information Technology', password: 'Hod#1234' } })).status, 403, 'an HOD cannot create admin accounts');
+  assert.equal((await req('POST', '/api/admins', { ...hod, body: { name: 'Y', loginId: 'hod-y', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } })).status, 403, 'an HOD cannot create admin accounts');
   assert.equal((await req('POST', '/api/admins/hod-it/deactivate', { ...hod, body: {} })).status, 403, 'an HOD cannot deactivate even himself');
   assert.equal((await req('GET', '/api/admin-reset-requests', hod)).status, 403, 'an HOD cannot see reset requests');
 
@@ -3348,7 +3348,7 @@ test('phase8 admin reset flow: request → approve → redeem; reject, expiry, r
   const requestReset = (loginId) => req('POST', '/api/auth/admin-reset-request', { body: { loginId } });
   const redeem = (loginId, code, newPassword) => req('POST', '/api/auth/admin-reset-redeem', { body: { loginId, code, newPassword } });
 
-  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Reset', loginId: 'hod-reset', department: 'Information Technology', password: 'Hod#1234' } });
+  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Reset', loginId: 'hod-reset', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } });
   const l1 = await loginAs('hod-reset', 'Hod#1234');
   assert.equal(l1.status, 200, JSON.stringify(l1.json));
   const hodTok = { token: l1.json.token };
@@ -3422,7 +3422,7 @@ test('phase8 admin reset flow: request → approve → redeem; reject, expiry, r
   assert.match(expired.json.error, /expired/i, 'an expired code is refused as expired');
 
   /* --- rate limits on both public endpoints ---------------------------- */
-  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Throttle', loginId: 'hod-throttle', department: 'Information Technology', password: 'Hod#1234' } });
+  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Throttle', loginId: 'hod-throttle', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } });
   let lastReq = null;
   for (let i = 0; i < 11; i++) lastReq = await requestReset('hod-throttle');
   assert.equal(lastReq.status, 429, 'reset-request is rate-limited per account');
@@ -3475,7 +3475,7 @@ test('phase9a staff idle timeout: admin/teacher sessions idle over 12h are refus
   sessions._setBackendForTest(fakeSessions);
   try {
     // Teacher: fresh works, 13 idle hours → 401, fresh login works.
-    const tLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+    const tLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
     assert.equal(tLogin.status, 200);
     assert.equal((await req('GET', '/api/bootstrap', { token: tLogin.json.token })).status, 200, 'fresh teacher session works');
     fakeSessions.cell.docs.get(tLogin.json.token).lastSeenAt = new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString();
@@ -3726,7 +3726,7 @@ test('subject assignment: HOD adds new subjects inline; teacher refused; ticked 
   const ADM = { token: tokens.admin };
 
   /* --- an HOD account, past the forced-change gate ---------------- */
-  const created = await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Subject Test', loginId: 'hod-subj', department: 'Information Technology', password: 'Hod#1234' } });
+  const created = await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Subject Test', loginId: 'hod-subj', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } });
   assert.equal(created.status, 200, JSON.stringify(created.json));
   const hodLogin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'hod-subj', password: 'Hod#1234' } });
   assert.equal(hodLogin.status, 200, JSON.stringify(hodLogin.json));
@@ -3900,13 +3900,13 @@ test('phase10a teacher profile + memberships; student class group assignment', a
   await resetAll();
   const ADM = { token: tokens.admin };
 
-  const t = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Profile Teacher', teacherId: 'T-900', department: 'Information Technology', shift: 'Morning', password: 'Test#123', employeeId: 'EMP-900', email: 'profile@college.edu.pk', phone: '0300-1111111', designation: 'Lecturer', qualification: 'MS CS', employmentStatus: 'Contract', departmentMemberships: ['Computer Science'] } });
+  const t = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Profile Teacher', teacherId: 'T-900', email: 'teacher@example.com', department: 'Information Technology', shift: 'Morning', password: 'Test#123', employeeId: 'EMP-900', email: 'profile@college.edu.pk', phone: '0300-1111111', email: 'student@example.com', designation: 'Lecturer', qualification: 'MS CS', employmentStatus: 'Contract', departmentMemberships: ['Computer Science'] } });
   assert.equal(t.status, 200, JSON.stringify(t.json));
   assert.deepEqual(t.json.teacher.departmentMemberships, ['Information Technology', 'Computer Science'], 'home department always a member');
   assert.equal(t.json.teacher.designation, 'Lecturer');
-  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Dup Emp', teacherId: 'T-901', department: 'Information Technology', shift: 'Morning', password: 'Test#123', employeeId: 'emp-900' } })).status, 409, 'duplicate employee ID refused');
-  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Email', teacherId: 'T-902', department: 'Information Technology', shift: 'Morning', password: 'Test#123', email: 'not-an-email' } })).status, 400);
-  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Member', teacherId: 'T-903', department: 'Information Technology', shift: 'Morning', password: 'Test#123', departmentMemberships: ['Nowhere'] } })).status, 400);
+  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Dup Emp', teacherId: 'T-901', email: 'teacher@example.com', department: 'Information Technology', shift: 'Morning', password: 'Test#123', employeeId: 'emp-900' } })).status, 409, 'duplicate employee ID refused');
+  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Email', teacherId: 'T-902', email: 'teacher@example.com', department: 'Information Technology', shift: 'Morning', password: 'Test#123', email: 'not-an-email' } })).status, 400);
+  assert.equal((await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Member', teacherId: 'T-903', email: 'teacher@example.com', department: 'Information Technology', shift: 'Morning', password: 'Test#123', departmentMemberships: ['Nowhere'] } })).status, 400);
 
   const edit = await req('PUT', '/api/teachers/T-900', { ...ADM, body: { designation: 'Assistant Professor', departmentMemberships: ['Software Engineering'] } });
   assert.equal(edit.status, 200, JSON.stringify(edit.json));
@@ -3915,13 +3915,13 @@ test('phase10a teacher profile + memberships; student class group assignment', a
   /* Student group: create with group, mismatch refused, edit moves. */
   const grp = await req('POST', '/api/academic/groups', { ...ADM, body: { name: '4-6', department: 'Information Technology', programme: 'BS-IT', session: '2023-2027', semester: '7th', shift: 'Evening' } });
   assert.equal(grp.status, 200);
-  const stu = await req('POST', '/api/students', { ...ADM, body: { name: 'Grouped Student', collegeRoll: '999101', gcRoll: '2001', phone: '0300-0000999', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'evening', groupId: grp.json.record.id } });
+  const stu = await req('POST', '/api/students', { ...ADM, body: { name: 'Grouped Student', collegeRoll: '999101', gcRoll: '2001', phone: '0300-0000999', email: 'student@example.com', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'evening', groupId: grp.json.record.id } });
   assert.equal(stu.status, 200, JSON.stringify(stu.json));
   assert.equal(stu.json.student.shift, 'Evening', 'shift canonicalised to the managed record spelling');
   assert.equal(stu.json.student.groupName, '4-6');
-  assert.equal((await req('POST', '/api/students', { ...ADM, body: { name: 'Wrong Group', collegeRoll: '999102', gcRoll: '2002', phone: '0300-0000999', department: 'Computer Science', program: 'BS-CS', semester: '7th', session: '2023-2027', shift: 'Evening', groupId: grp.json.record.id } })).status, 400,
+  assert.equal((await req('POST', '/api/students', { ...ADM, body: { name: 'Wrong Group', collegeRoll: '999102', gcRoll: '2002', phone: '0300-0000999', email: 'student@example.com', department: 'Computer Science', program: 'BS-CS', semester: '7th', session: '2023-2027', shift: 'Evening', groupId: grp.json.record.id } })).status, 400,
     'group of another class refused');
-  assert.equal((await req('POST', '/api/students', { ...ADM, body: { name: 'Bad Shift', collegeRoll: '999103', gcRoll: '2003', phone: '0300-0000999', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Midnight' } })).status, 400,
+  assert.equal((await req('POST', '/api/students', { ...ADM, body: { name: 'Bad Shift', collegeRoll: '999103', gcRoll: '2003', phone: '0300-0000999', email: 'student@example.com', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Midnight' } })).status, 400,
     'unmanaged shift refused');
 
   const cleared = await req('PUT', `/api/students/${stu.json.student.id}`, { ...ADM, body: { groupId: '' } });
@@ -3930,8 +3930,8 @@ test('phase10a teacher profile + memberships; student class group assignment', a
 
   /* CSV import group column resolves by name within the class. */
   const imp = await req('POST', '/api/students/bulk', { ...ADM, body: { students: [
-    { name: 'Import Grouped', collegeRoll: '999104', gcRoll: '2004', phone: '0300-0000999', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Evening', group: '4-6' },
-    { name: 'Import Bad Group', collegeRoll: '999105', gcRoll: '2005', phone: '0300-0000999', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Evening', group: '9-9' },
+    { name: 'Import Grouped', collegeRoll: '999104', gcRoll: '2004', phone: '0300-0000999', email: 'student@example.com', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Evening', group: '4-6' },
+    { name: 'Import Bad Group', collegeRoll: '999105', gcRoll: '2005', phone: '0300-0000999', email: 'student@example.com', department: 'Information Technology', program: 'BS-IT', semester: '7th', session: '2023-2027', shift: 'Evening', group: '9-9' },
   ] } });
   assert.equal(imp.status, 200, JSON.stringify(imp.json));
   assert.equal(imp.json.imported, 1);
@@ -3945,7 +3945,7 @@ test('phase10a migration: legacy document gains foundations additively, idempote
   const store = require('../src/store');
   const legacy = {
     admins: [{ id: 'admin', name: 'Super Admin', password: 'Admin#123' }],
-    teachers: [{ id: 'T-1', teacherId: 'T-1', name: 'Legacy Teacher', department: 'Computer Science', shift: 'Evening', password: 'Legacy#1' }],
+    teachers: [{ id: 'T-1', teacherId: 'T-1', email: 'teacher@example.com', name: 'Legacy Teacher', department: 'Computer Science', shift: 'Evening', password: 'Legacy#1' }],
     subjects: [{ id: 'SUB-1', name: 'Legacy Subject', department: 'Computer Science', code: 'CS-101', programme: 'BS-CS', semester: '2nd' }],
     students: [{ id: 'ST-1', name: 'Legacy Student', collegeRoll: '1', gcRoll: '2', department: 'Computer Science', program: 'BS-CS', session: '2023-2027', shift: 'Evening', semester: '7th' }],
     lectures: [], attendance: [], audit: [], leaves: [], timetable: [{ id: 'TT-1', room: '24', shift: 'Evening' }],
@@ -4128,7 +4128,7 @@ test('phase10b offerings: CRUD, permissions, filters, relevant reads, audit', as
   assert.equal(react.json.offering.status, 'Active');
 
   /* HOD writes like the Super Admin (DP-1 undecided — no scoping). */
-  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Offerings', loginId: 'hod-off', department: 'Information Technology', password: 'Hod#1234' } });
+  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Offerings', loginId: 'hod-off', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } });
   const hodLogin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'hod-off', password: 'Hod#1234' } });
   const hod = { token: hodLogin.json.token };
   await req('POST', '/api/auth/change-password', { ...hod, body: { currentPassword: 'Hod#1234', newPassword: 'Hod#5678' } });
@@ -4314,7 +4314,7 @@ test('phase10c assignments: CRUD, permissions, validation, duplicate, workload w
 
   /* Admin assigns T-101 (IT member) to the offering. */
   const made = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
   });
   assert.equal(made.status, 200, JSON.stringify(made.json));
   const aId = made.json.assignment.id;
@@ -4324,46 +4324,46 @@ test('phase10c assignments: CRUD, permissions, validation, duplicate, workload w
 
   /* Duplicate active same teacher+offering overlapping → 409. */
   const dup = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: off.id, startDate: '2026-10-01' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-10-01' },
   });
   assert.equal(dup.status, 409, 'duplicate overlapping assignment refused');
   /* Disjoint period allowed. */
   const disjoint = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: off.id, startDate: '2027-02-01', endDate: '2027-06-30' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2027-02-01', endDate: '2027-06-30' },
   });
   assert.equal(disjoint.status, 200, 'disjoint period allowed');
   /* A second teacher on the same offering is allowed (groups/co-teaching).
      (Bilal Ahmed T-102 is a Computer Science member, so the membership
      rule correctly refuses him an IT offering — use an IT teacher.) */
   const mk303 = await req('POST', '/api/teachers', {
-    ...ADM, body: { name: 'Second IT Teacher', teacherId: 'T-303', department: 'Information Technology', shift: 'Evening', password: 'Second#303' },
+    ...ADM, body: { name: 'Second IT Teacher', teacherId: 'T-303', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Second#303' },
   });
   assert.equal(mk303.status, 200, JSON.stringify(mk303.json));
   const second = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-303', offeringId: off.id },
+    ...ADM, body: { teacherId: 'T-303', email: 'teacher@example.com', offeringId: off.id },
   });
   assert.equal(second.status, 200, JSON.stringify(second.json));
 
   /* Validations: unknown/inactive teacher, unknown/inactive offering,
      department membership, bad dates. */
-  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-999', offeringId: off2.id } })).status, 400);
-  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-101', offeringId: 'OFF-999' } })).status, 400);
+  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-999', email: 'teacher@example.com', offeringId: off2.id } })).status, 400);
+  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: 'OFF-999' } })).status, 400);
   const engTeacher = await req('POST', '/api/teachers', {
-    ...ADM, body: { name: 'English Only', teacherId: 'T-301', department: 'English', shift: 'Morning', password: 'English#301' },
+    ...ADM, body: { name: 'English Only', teacherId: 'T-301', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'English#301' },
   });
   assert.equal(engTeacher.status, 200, JSON.stringify(engTeacher.json));
-  const notMember = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-301', offeringId: off2.id } });
+  const notMember = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-301', email: 'teacher@example.com', offeringId: off2.id } });
   assert.equal(notMember.status, 400, 'teacher outside the department refused');
   assert.match(notMember.json.error, /not a member of the Information Technology department/);
   assert.equal((await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: off2.id, startDate: '2027-02-01', endDate: '2027-01-01' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id, startDate: '2027-02-01', endDate: '2027-01-01' },
   })).status, 400, 'end before start refused');
   await req('POST', `/api/offerings/${off2.id}/deactivate`, { ...ADM, body: {} });
-  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-101', offeringId: off2.id } })).status, 400, 'inactive offering refused');
+  assert.equal((await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id } })).status, 400, 'inactive offering refused');
   await req('POST', `/api/offerings/${off2.id}/reactivate`, { ...ADM, body: {} });
 
   /* Permissions: teacher/student cannot write; teacher reads own only. */
-  assert.equal((await req('POST', '/api/teaching-assignments', { token: tokens.t101, body: { teacherId: 'T-101', offeringId: off2.id } })).status, 403);
+  assert.equal((await req('POST', '/api/teaching-assignments', { token: tokens.t101, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id } })).status, 403);
   assert.equal((await req('GET', '/api/teaching-assignments', { token: tokens.student })).status, 403);
   const mine = await req('GET', '/api/teaching-assignments/mine', { token: tokens.t101 });
   assert.equal(mine.status, 200);
@@ -4388,11 +4388,11 @@ test('phase10c assignments: CRUD, permissions, validation, duplicate, workload w
   const setW = await req('POST', '/api/settings', { ...ADM, body: { workloadWarningAssignments: 1 } });
   assert.equal(setW.status, 200, JSON.stringify(setW.json));
   assert.equal(setW.json.workloadWarningAssignments, 1);
-  const warn = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-303', offeringId: off2.id } });
+  const warn = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-303', email: 'teacher@example.com', offeringId: off2.id } });
   assert.equal(warn.status, 409, 'workload warning blocks until confirmed');
   assert.equal(warn.json.code, 'WORKLOAD_WARNING');
   const overridden = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-303', offeringId: off2.id, workloadOverride: true },
+    ...ADM, body: { teacherId: 'T-303', email: 'teacher@example.com', offeringId: off2.id, workloadOverride: true },
   });
   assert.equal(overridden.status, 200, 'Admin override assigns anyway');
   assert.equal(overridden.json.assignment.workloadOverride, true);
@@ -4425,7 +4425,7 @@ test('phase10c dual scope: legacy intact, assignment-only teacher gains exact cl
   /* Assignment-only teacher: no legacy checkbox scopes at all. */
   const mk = await req('POST', '/api/teachers', {
     ...ADM,
-    body: { name: 'Assignment Only', teacherId: 'T-302', department: 'Information Technology', shift: 'Evening', password: 'Assign#302' },
+    body: { name: 'Assignment Only', teacherId: 'T-302', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Assign#302' },
   });
   assert.equal(mk.status, 200, JSON.stringify(mk.json));
   const t302 = await loginTeacher('T-302', 'Assign#302');
@@ -4436,7 +4436,7 @@ test('phase10c dual scope: legacy intact, assignment-only teacher gains exact cl
   assert.equal(bootNone.json.students.length, 0, 'no scope → no students');
 
   const off = await mkOffering(ADM);
-  const assign = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-302', offeringId: off.id } });
+  const assign = await req('POST', '/api/teaching-assignments', { ...ADM, body: { teacherId: 'T-302', email: 'teacher@example.com', offeringId: off.id } });
   assert.equal(assign.status, 200, JSON.stringify(assign.json));
 
   const bootAfter = await req('GET', '/api/bootstrap', { token: t302 });
@@ -4455,7 +4455,7 @@ test('phase10c dual scope: legacy intact, assignment-only teacher gains exact cl
   const entry = await req('POST', '/api/timetable', {
     ...ADM,
     body: {
-      ...TT_BASE(), teacherId: 'T-302', offeringId: off.id,
+      ...TT_BASE(), teacherId: 'T-302', email: 'teacher@example.com', offeringId: off.id,
       teachingAssignmentId: assign.json.assignment.id, subjectId: 'SUB-1',
       effectiveFrom: p4today(), effectiveTo: p4today(),
     },
@@ -4506,7 +4506,7 @@ test('phase10c timetable groups: disjoint groups parallel, overlapping group con
     const r = await req('POST', '/api/students', {
       ...ADM,
       body: {
-        name: `Group ${roll}`, collegeRoll: roll, gcRoll: `12${roll}`, phone: '0300-0001300',
+        name: `Group ${roll}`, collegeRoll: roll, gcRoll: `12${roll}`, phone: '0300-0001300', email: 'student@example.com',
         ...SCOPE, program: 'BS-IT', semester: '7th', groupId,
       },
     });
@@ -4610,7 +4610,7 @@ test('phase10c demo seed: college timetable loads, idempotent, demo teacher mark
   const boot = await req('GET', '/api/bootstrap', ADM);
   const demoTeacher = boot.json.teachers.find((t) => t.teacherId === 'T-901');
   assert.ok(demoTeacher, 'demo teacher T-901 exists');
-  const login = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-901', password: 'Demo#901' } });
+  const login = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-901', email: 'teacher@example.com', password: 'Demo#901' } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   assert.equal(login.json.teacher.mustChangePassword, true, 'demo teacher must change password');
   /* Change it (forced) then exercise scope. */
@@ -4688,7 +4688,7 @@ test('phase10c demo removal: only demo records go, pre-demo state restored', asy
   assert.equal((await req('POST', `/api/lectures/${upcoming.id}/open`, ADM)).status, 200);
   const roster = await req('POST', '/api/lectures/roster', { ...(ADM), body: { lectureId: upcoming.id } });
   assert.equal((await req('POST', '/api/attendance/mark', {
-    ...ADM, body: { lectureId: upcoming.id, teacherId: 'T-901', studentId: roster.json.roster[0].id, status: 'Present' },
+    ...ADM, body: { lectureId: upcoming.id, teacherId: 'T-901', email: 'teacher@example.com', studentId: roster.json.roster[0].id, status: 'Present' },
   })).status, 200);
 
   assert.equal((await req('POST', '/api/admin/demo-data/remove', { ...ADM, body: {} })).status, 400, 'removal needs explicit confirm');
@@ -4712,7 +4712,7 @@ test('phase10c demo removal: only demo records go, pre-demo state restored', asy
   assert.equal(sum(dashPost, 'attended'), sum(dashPre, 'attended'), 'attendance totals restored');
   assert.equal(sum(dashPost, 'eligible'), sum(dashPre, 'eligible'), 'eligible totals restored');
   /* Real demo logins still work; demo-teacher login is gone. */
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-901', password: 'Demo#901' } })).status, 401);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-901', email: 'teacher@example.com', password: 'Demo#901' } })).status, 401);
   await resetAll();
 });
 
@@ -4822,7 +4822,7 @@ test('phase10d assignment verification: offering needs active assignment; legacy
   assert.match(refused.json.error, /No active teaching assignment/);
   /* Assign, then scheduling auto-links the assignment. */
   const asg = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
   });
   assert.equal(asg.status, 200, JSON.stringify(asg.json));
   const ok = await req('POST', '/api/timetable', {
@@ -4879,34 +4879,34 @@ test('phase10d+ teacher attendance: HOD marks, unique per day, past-date reason,
   /* Bulk mark. */
   const marked = await req('POST', '/api/teacher-attendance', {
     ...ADM, body: { date: today, marks: [
-      { teacherId: 'T-101', status: 'Present' },
-      { teacherId: 'T-102', status: 'Late', remarks: 'Traffic' },
+      { teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' },
+      { teacherId: 'T-102', email: 'teacher@example.com', status: 'Late', remarks: 'Traffic' },
     ] },
   });
   assert.equal(marked.status, 200, JSON.stringify(marked.json));
   assert.equal(marked.json.created, 2);
   /* Re-mark same day updates the SAME record (unique teacher+date). */
   const remark = await req('POST', '/api/teacher-attendance', {
-    ...ADM, body: { date: today, marks: [{ teacherId: 'T-102', status: 'Present' }] },
+    ...ADM, body: { date: today, marks: [{ teacherId: 'T-102', email: 'teacher@example.com', status: 'Present' }] },
   });
   assert.equal(remark.json.updated, 1, 'same-day change updates in place');
   const all = await req('GET', '/api/teacher-attendance?all=1', ADM);
   assert.equal(all.json.records.filter((r) => r.teacherId === 'T-102' && r.date === today).length, 1, 'one record per teacher per day');
   assert.equal(all.json.records.find((r) => r.teacherId === 'T-102').history.length, 1, 'change history kept');
   /* Validation: bad status, unknown teacher, future date. */
-  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: today, marks: [{ teacherId: 'T-101', status: 'Holiday' }] } })).status, 400);
-  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: today, marks: [{ teacherId: 'T-999', status: 'Present' }] } })).status, 400);
-  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: p4plus(3), marks: [{ teacherId: 'T-101', status: 'Present' }] } })).status, 400, 'future date refused');
+  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: today, marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Holiday' }] } })).status, 400);
+  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: today, marks: [{ teacherId: 'T-999', email: 'teacher@example.com', status: 'Present' }] } })).status, 400);
+  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: p4plus(3), marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' }] } })).status, 400, 'future date refused');
   /* Past date: first mark allowed, CHANGE requires reason. */
   const past = p4plus(-2);
-  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, marks: [{ teacherId: 'T-101', status: 'Absent' }] } })).status, 200);
-  const noReason = await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, marks: [{ teacherId: 'T-101', status: 'Leave' }] } });
+  assert.equal((await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Absent' }] } })).status, 200);
+  const noReason = await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Leave' }] } });
   assert.equal(noReason.status, 400, 'past-date change without reason refused');
   assert.match(noReason.json.error, /requires a reason/);
-  const withReason = await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, reason: 'Leave application approved', marks: [{ teacherId: 'T-101', status: 'Leave' }] } });
+  const withReason = await req('POST', '/api/teacher-attendance', { ...ADM, body: { date: past, reason: 'Leave application approved', marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Leave' }] } });
   assert.equal(withReason.status, 200, JSON.stringify(withReason.json));
   /* Permissions: teacher cannot mark/read register; student nothing. */
-  assert.equal((await req('POST', '/api/teacher-attendance', { token: tokens.t101, body: { date: today, marks: [{ teacherId: 'T-101', status: 'Present' }] } })).status, 403);
+  assert.equal((await req('POST', '/api/teacher-attendance', { token: tokens.t101, body: { date: today, marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' }] } })).status, 403);
   assert.equal((await req('GET', `/api/teacher-attendance?date=${today}`, { token: tokens.t101 })).status, 403);
   assert.equal((await req('GET', '/api/teacher-attendance/mine', { token: tokens.student })).status, 403);
   assert.equal((await req('GET', '/api/teacher-attendance/summary', { token: tokens.t101 })).status, 403);
@@ -4977,7 +4977,7 @@ test('phase10f assign-and-schedule: assignment + Mon-Wed entries in one flow, dr
   assert.equal(off.status, 200, JSON.stringify(off.json));
   const offeringId = off.json.offering.id;
   const body = {
-    teacherId: 'T-101', offeringId, room: '24', lectureType: 'Theory',
+    teacherId: 'T-101', email: 'teacher@example.com', offeringId, room: '24', lectureType: 'Theory',
     effectiveFrom: p4today(), effectiveTo: p4plus(40), status: 'draft',
     schedule: [
       { day: 'Monday', period: 7, startTime: '13:30', endTime: '14:20' },
@@ -5024,7 +5024,7 @@ test('phase10f assign-and-schedule conflict: nothing created on teacher/class/ro
   const first = await req('POST', '/api/assign-and-schedule', {
     ...ADM,
     body: {
-      teacherId: 'T-101', offeringId: off1.json.offering.id, room: '24',
+      teacherId: 'T-101', email: 'teacher@example.com', offeringId: off1.json.offering.id, room: '24',
       effectiveFrom: p4today(), effectiveTo: p4plus(40), status: 'published',
       schedule: [{ day: 'Monday', period: 7, startTime: '13:30', endTime: '14:20' }],
     },
@@ -5035,7 +5035,7 @@ test('phase10f assign-and-schedule conflict: nothing created on teacher/class/ro
   const clash = await req('POST', '/api/assign-and-schedule', {
     ...ADM,
     body: {
-      teacherId: 'T-103', offeringId: off2.json.offering.id, room: '25',
+      teacherId: 'T-103', email: 'teacher@example.com', offeringId: off2.json.offering.id, room: '25',
       effectiveFrom: p4today(), effectiveTo: p4plus(40), status: 'published',
       schedule: [{ day: 'Monday', period: 7, startTime: '13:30', endTime: '14:20' }],
     },
@@ -5050,7 +5050,7 @@ test('phase10f assign-and-schedule conflict: nothing created on teacher/class/ro
   const selfClash = await req('POST', '/api/assign-and-schedule', {
     ...ADM,
     body: {
-      teacherId: 'T-103', offeringId: off2.json.offering.id, room: '25',
+      teacherId: 'T-103', email: 'teacher@example.com', offeringId: off2.json.offering.id, room: '25',
       effectiveFrom: p4today(), effectiveTo: p4plus(40), status: 'draft',
       schedule: [
         { day: 'Tuesday', period: 7, startTime: '13:30', endTime: '14:20' },
@@ -5072,7 +5072,7 @@ test('phase10f my subjects: student sees own class offerings with teacher names 
   const other = await req('POST', '/api/offerings', { ...ADM, body: { ...OFF_BASE, subjectId: 'SUB-2', semester: '5th' } });
   assert.equal(mine.status, 200); assert.equal(other.status, 200);
   const assign = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', offeringId: mine.json.offering.id },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: mine.json.offering.id },
   });
   assert.equal(assign.status, 200, JSON.stringify(assign.json));
   const studentList = await req('GET', '/api/offerings', { token: tokens.student });
@@ -5210,7 +5210,7 @@ test('phase10g e2e W1-W4: hierarchy + cascade, catalogue, HOD direct subject cre
      Thu–Sat subject DIRECTLY — no proposal, no approval queue, the
      subject is active and usable at once. Teacher create is 403. */
   const hodMade = await req('POST', '/api/admins', {
-    ...ADM, body: { name: 'HOD E2E', loginId: 'hod-e2e', department: 'Information Technology', password: 'HodE2E#1' },
+    ...ADM, body: { name: 'HOD E2E', loginId: 'hod-e2e', email: 'hod@example.com', department: 'Information Technology', password: 'HodE2E#1' },
   });
   assert.equal(hodMade.status, 200, JSON.stringify(hodMade.json));
   const hodLogin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'hod-e2e', password: 'HodE2E#1' } });
@@ -5290,9 +5290,9 @@ test('phase10g e2e W6-W8: teacher profile, membership authorizes, HOD assigns co
   const made = await req('POST', '/api/teachers', {
     ...ADM,
     body: {
-      name: 'E2E Teacher', teacherId: 'T-E2E1', department: 'Computer Science', shift: 'Evening',
+      name: 'E2E Teacher', teacherId: 'T-E2E1', email: 'teacher@example.com', department: 'Computer Science', shift: 'Evening',
       password: 'E2ETeach#1', employeeId: 'EMP-E2E1', email: 'e2e.teacher@college.edu.pk',
-      phone: '0300-0000001', designation: 'Lecturer', qualification: 'MS Computer Science',
+      phone: '0300-0000001', email: 'student@example.com', designation: 'Lecturer', qualification: 'MS Computer Science',
       employmentStatus: 'Permanent',
     },
   });
@@ -5312,7 +5312,7 @@ test('phase10g e2e W6-W8: teacher profile, membership authorizes, HOD assigns co
      membership is added the SAME college-wide HOD assignment
      (Teacher → Subject → Class) succeeds. No department scoping
      on the HOD at any point. */
-  const assignBody = { teacherId: 'T-E2E1', offeringId: g10.offeringA.id, startDate: p4today(), endDate: p4plus(60) };
+  const assignBody = { teacherId: 'T-E2E1', email: 'teacher@example.com', offeringId: g10.offeringA.id, startDate: p4today(), endDate: p4plus(60) };
   const refused = await req('POST', '/api/teaching-assignments', { ...g10.hod, body: assignBody });
   assert.equal(refused.status, 400, 'assignment refused before department membership');
   assert.match(refused.json.error, /not a member of the E2E Computing department/);
@@ -5328,7 +5328,7 @@ test('phase10g e2e W6-W8: teacher profile, membership authorizes, HOD assigns co
   assert.equal(g10.assignmentA.department, g10.dept);
   assert.equal(g10.assignmentA.groupName, '1-3');
   const assignedB = await req('POST', '/api/teaching-assignments', {
-    ...g10.hod, body: { teacherId: 'T-E2E1', offeringId: g10.offeringB.id, startDate: p4today(), endDate: p4plus(60) },
+    ...g10.hod, body: { teacherId: 'T-E2E1', email: 'teacher@example.com', offeringId: g10.offeringB.id, startDate: p4today(), endDate: p4plus(60) },
   });
   assert.equal(assignedB.status, 200, JSON.stringify(assignedB.json));
   g10.assignmentB = assignedB.json.assignment;
@@ -5346,7 +5346,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
     const r = await req('POST', '/api/students', {
       ...ADM,
       body: {
-        name, collegeRoll: roll, gcRoll: gc, phone: '0300-0000002', department: g10.dept,
+        name, collegeRoll: roll, gcRoll: gc, phone: '0300-0000002', email: 'student@example.com', department: g10.dept,
         program: g10.programme, semester: g10.semester, session: g10.session, shift: g10.shift,
         groupId: group.id,
       },
@@ -5364,7 +5364,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
   /* W9: draft Mon–Wed block (THQ) + Thu–Sat block (Lab, Friday at
      Friday timings). Every entry is a draft: generates nothing. */
   const entry = (day, subject, offering, assignment, startTime, endTime) => ({
-    ...g10Class(), subject: subject.name, subjectId: subject.id, teacherId: 'T-E2E1',
+    ...g10Class(), subject: subject.name, subjectId: subject.id, teacherId: 'T-E2E1', email: 'teacher@example.com',
     day, period: 7, startTime, endTime, room: g10.room, groupId: g10.group1.id,
     offeringId: offering.id, teachingAssignmentId: assignment.id,
     lectureType: subject.subjectType, status: 'draft',
@@ -5400,7 +5400,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
     shift: 'Evening', subject: 'Operating Systems', day: 'Monday',
     startTime: '13:45', endTime: '14:35', effectiveFrom: p4today(), effectiveTo: p4plus(40), status: 'draft',
   };
-  const tClash = await req('POST', '/api/timetable', { ...ADM, body: { ...otherClass, teacherId: 'T-E2E1', room: 'E2E-OTHER' } });
+  const tClash = await req('POST', '/api/timetable', { ...ADM, body: { ...otherClass, teacherId: 'T-E2E1', email: 'teacher@example.com', room: 'E2E-OTHER' } });
   assert.equal(tClash.status, 409, 'teacher double-booking refused');
   assert.match(tClash.json.error, /Teacher conflict/);
 
@@ -5410,7 +5410,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
   const cClash = await req('POST', '/api/timetable', {
     ...ADM,
     body: {
-      ...g10Class(), subject: g10.subjectB.name, subjectId: g10.subjectB.id, teacherId: 'T-103',
+      ...g10Class(), subject: g10.subjectB.name, subjectId: g10.subjectB.id, teacherId: 'T-103', email: 'teacher@example.com',
       day: 'Monday', startTime: '13:45', endTime: '14:35', room: 'E2E-OTHER2',
       groupId: g10.group1.id, status: 'draft', effectiveFrom: p4today(), effectiveTo: p4plus(40),
     },
@@ -5420,7 +5420,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
   const wholeClash = await req('POST', '/api/timetable', {
     ...ADM,
     body: {
-      ...g10Class(), subject: g10.subjectB.name, subjectId: g10.subjectB.id, teacherId: 'T-102',
+      ...g10Class(), subject: g10.subjectB.name, subjectId: g10.subjectB.id, teacherId: 'T-102', email: 'teacher@example.com',
       day: 'Monday', startTime: '13:45', endTime: '14:35', room: 'E2E-OTHER3',
       status: 'draft', effectiveFrom: p4today(), effectiveTo: p4plus(40),
     },
@@ -5430,7 +5430,7 @@ test('phase10g e2e W9-W12: timetable draft blocks + teacher/class/room conflicts
 
   /* W12: room double-booking — different class/teacher, same room,
      overlapping Monday slot. */
-  const rClash = await req('POST', '/api/timetable', { ...ADM, body: { ...otherClass, teacherId: 'T-102', room: g10.room } });
+  const rClash = await req('POST', '/api/timetable', { ...ADM, body: { ...otherClass, teacherId: 'T-102', email: 'teacher@example.com', room: g10.room } });
   assert.equal(rClash.status, 409, 'room double-booking refused');
   assert.match(rClash.json.error, /Room conflict/);
   const after = await req('GET', '/api/timetable', ADM);
@@ -5625,7 +5625,7 @@ test('phase10g e2e W18-W19: student My Subjects/My Timetable own-only; reports +
 test('phase10g role matrix: super admin / HOD / teacher / student x key routes', async () => {
   await resetAll();
   const ADM = { token: tokens.admin };
-  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Matrix', loginId: 'hod-matrix', department: 'Information Technology', password: 'HodMatrix#1' } });
+  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Matrix', loginId: 'hod-matrix', email: 'hod@example.com', department: 'Information Technology', password: 'HodMatrix#1' } });
   const hodLogin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'hod-matrix', password: 'HodMatrix#1' } });
   const hod = { token: hodLogin.json.token };
   await req('POST', '/api/auth/change-password', { ...hod, body: { currentPassword: 'HodMatrix#1', newPassword: 'HodMatrix#2' } });
@@ -5656,13 +5656,13 @@ test('phase10g role matrix: super admin / HOD / teacher / student x key routes',
   await check('offering write', 'student', 'POST', '/api/offerings', { ...OFF_BASE, subjectId: 'SUB-3', semester: '5th' }, 403);
   /* Assignment write. */
   await check('assignment write', 'superAdmin', 'POST', '/api/teaching-assignments',
-    { teacherId: 'T-101', offeringId: offAdmin.json.offering.id }, 200);
+    { teacherId: 'T-101', email: 'teacher@example.com', offeringId: offAdmin.json.offering.id }, 200);
   await check('assignment write', 'hod', 'POST', '/api/teaching-assignments',
-    { teacherId: 'T-103', offeringId: offHod.json.offering.id }, 200);
+    { teacherId: 'T-103', email: 'teacher@example.com', offeringId: offHod.json.offering.id }, 200);
   await check('assignment write', 'teacher', 'POST', '/api/teaching-assignments',
-    { teacherId: 'T-101', offeringId: offHod.json.offering.id }, 403);
+    { teacherId: 'T-101', email: 'teacher@example.com', offeringId: offHod.json.offering.id }, 403);
   await check('assignment write', 'student', 'POST', '/api/teaching-assignments',
-    { teacherId: 'T-101', offeringId: offHod.json.offering.id }, 403);
+    { teacherId: 'T-101', email: 'teacher@example.com', offeringId: offHod.json.offering.id }, 403);
   /* Timetable publish: admin-level actors publish a real draft each. */
   const draftFor = async (day) => {
     const r = await req('POST', '/api/timetable', {
@@ -5677,13 +5677,13 @@ test('phase10g role matrix: super admin / HOD / teacher / student x key routes',
   await check('timetable publish', 'student', 'POST', '/api/timetable/publish', {}, 403);
   /* Teacher-attendance mark (HOD marks teachers; teachers/students cannot). */
   await check('teacher-attendance mark', 'superAdmin', 'POST', '/api/teacher-attendance',
-    { date: p4today(), marks: [{ teacherId: 'T-101', status: 'Present' }] }, 200);
+    { date: p4today(), marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' }] }, 200);
   await check('teacher-attendance mark', 'hod', 'POST', '/api/teacher-attendance',
-    { date: p4today(), marks: [{ teacherId: 'T-102', status: 'Present' }] }, 200);
+    { date: p4today(), marks: [{ teacherId: 'T-102', email: 'teacher@example.com', status: 'Present' }] }, 200);
   await check('teacher-attendance mark', 'teacher', 'POST', '/api/teacher-attendance',
-    { date: p4today(), marks: [{ teacherId: 'T-101', status: 'Present' }] }, 403);
+    { date: p4today(), marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' }] }, 403);
   await check('teacher-attendance mark', 'student', 'POST', '/api/teacher-attendance',
-    { date: p4today(), marks: [{ teacherId: 'T-101', status: 'Present' }] }, 403);
+    { date: p4today(), marks: [{ teacherId: 'T-101', email: 'teacher@example.com', status: 'Present' }] }, 403);
   /* Audit export. */
   for (const a of ALL) await check('audit export', a, 'GET', '/api/audit/export', undefined, ADMIN_LEVEL[a]);
   /* Dashboard home: staff yes, student no. */
@@ -5709,7 +5709,7 @@ test('phase10g role matrix: super admin / HOD / teacher / student x key routes',
     await check('HOD management list', a, 'GET', '/api/admins', undefined, a === 'superAdmin' ? 200 : 403);
   }
   await check('HOD management create', 'hod', 'POST', '/api/admins',
-    { name: 'HOD By HOD', loginId: 'hod-by-hod', department: 'Information Technology', password: 'HodByHod#1' }, 403);
+    { name: 'HOD By HOD', loginId: 'hod-by-hod', email: 'hod@example.com', department: 'Information Technology', password: 'HodByHod#1' }, 403);
   /* Assigned-only / own-only spot checks behind the matrix. */
   const teacherMine = await req('GET', '/api/teaching-assignments/mine', actors.teacher);
   assert.ok(teacherMine.json.assignments.every((x) => x.teacherId === 'T-101'), 'teacher assignments are own only');
@@ -5734,7 +5734,7 @@ test('phone-format: writes validate + store canonical 03XX-XXXXXXX', async () =>
   assert.equal(created.status, 200, JSON.stringify(created.json));
   assert.equal(created.json.student.phone, '0303-6253428');
   // Invalid phone refused with the format message.
-  const bad = await req('POST', '/api/students', { ...ADM, body: { name: 'Bad Phone', collegeRoll: '259002', gcRoll: '139002', phone: '042-35781234', ...SCOPE } });
+  const bad = await req('POST', '/api/students', { ...ADM, body: { name: 'Bad Phone', collegeRoll: '259002', gcRoll: '139002', phone: '042-35781234', email: 'student@example.com', ...SCOPE } });
   assert.equal(bad.status, 400);
   assert.match(bad.json.error, /03XX-XXXXXXX/);
   // Student edit: bare digits canonicalize; invalid refused.
@@ -5749,7 +5749,7 @@ test('phone-format: writes validate + store canonical 03XX-XXXXXXX', async () =>
   assert.equal(same.json.changed, false);
   // Bulk CSV: valid +92 row imports canonical; bad-phone row rejected per-row.
   const bulk = await req('POST', '/api/students/bulk', { ...ADM, body: { students: [
-    { name: 'Csv Phone Ok', collegeRoll: '259010', gcRoll: '139010', phone: '00923335550147', ...SCOPE },
+    { name: 'Csv Phone Ok', collegeRoll: '259010', gcRoll: '139010', phone: '00923335550147', email: 'student@example.com', ...SCOPE },
     { name: 'Csv Phone Bad', collegeRoll: '259011', gcRoll: '139011', phone: '999', ...SCOPE },
   ] } });
   assert.equal(bulk.status, 200, JSON.stringify(bulk.json));
@@ -5758,16 +5758,16 @@ test('phone-format: writes validate + store canonical 03XX-XXXXXXX', async () =>
   assert.equal(bulk.json.results[1].ok, false);
   assert.match(bulk.json.results[1].error, /Invalid phone/);
   // Teacher create: optional phone canonicalizes; invalid refused.
-  const teacher = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Phone Teacher', teacherId: 'T-901', department: 'Information Technology', shift: 'Evening', password: 'Teacher#901', phone: '03455550110' } });
+  const teacher = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Phone Teacher', teacherId: 'T-901', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Teacher#901', phone: '03455550110' } });
   assert.equal(teacher.status, 200, JSON.stringify(teacher.json));
   assert.equal(teacher.json.teacher.phone, '0345-5550110');
-  const badTeacher = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Phone Teacher', teacherId: 'T-902', department: 'Information Technology', shift: 'Evening', password: 'Teacher#902', phone: '123' } });
+  const badTeacher = await req('POST', '/api/teachers', { ...ADM, body: { name: 'Bad Phone Teacher', teacherId: 'T-902', email: 'teacher@example.com', department: 'Information Technology', shift: 'Evening', password: 'Teacher#902', phone: '123' } });
   assert.equal(badTeacher.status, 400);
   // HOD create/edit: optional phone canonicalizes; invalid refused.
-  const hod = await req('POST', '/api/admins', { ...ADM, body: { name: 'Phone HOD', loginId: 'hod-phone', department: 'Information Technology', password: 'HodPhone#1', phone: '+92 312 5550163' } });
+  const hod = await req('POST', '/api/admins', { ...ADM, body: { name: 'Phone HOD', loginId: 'hod-phone', email: 'hod@example.com', department: 'Information Technology', password: 'HodPhone#1', phone: '+92 312 5550163' } });
   assert.equal(hod.status, 200, JSON.stringify(hod.json));
   assert.equal(hod.json.admin.phone, '0312-5550163');
-  const badHod = await req('POST', '/api/admins', { ...ADM, body: { name: 'Bad HOD', loginId: 'hod-bad', department: 'Information Technology', password: 'HodBad#123', phone: 'xyz' } });
+  const badHod = await req('POST', '/api/admins', { ...ADM, body: { name: 'Bad HOD', loginId: 'hod-bad', email: 'hod@example.com', department: 'Information Technology', password: 'HodBad#123', phone: 'xyz' } });
   assert.equal(badHod.status, 400);
   const hodEdit = await req('PUT', `/api/admins/${hod.json.admin.id}`, { ...ADM, body: { phone: '03225550175' } });
   assert.equal(hodEdit.status, 200, JSON.stringify(hodEdit.json));
@@ -5810,14 +5810,14 @@ test('qa bug-03: duplicate College Roll returns 409, no duplicate record', async
   await resetAll();
   const ADM = { token: tokens.admin };
   const before = (await req('GET', '/api/students', ADM)).json.students.length;
-  const dup = await req('POST', '/api/students', { ...ADM, body: { name: 'Dup Roll', collegeRoll: '232838', gcRoll: '999001', phone: '0300-1112223', ...SCOPE, program: 'BS-IT', semester: '5th' } });
+  const dup = await req('POST', '/api/students', { ...ADM, body: { name: 'Dup Roll', collegeRoll: '232838', gcRoll: '999001', phone: '0300-1112223', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' } });
   assert.equal(dup.status, 409, JSON.stringify(dup.json));
   assert.equal(dup.json.ok, false);
   assert.match(dup.json.error, /232838.*already exists/);
   const bulk = await req('POST', '/api/students/bulk', { ...ADM, body: { students: [
-    { name: 'Dup Csv', collegeRoll: '232838', gcRoll: '999002', phone: '0300-1112224', ...SCOPE },
-    { name: 'Fresh Csv', collegeRoll: '259100', gcRoll: '139100', phone: '0300-1112225', ...SCOPE },
-    { name: 'Repeat Csv', collegeRoll: '259100', gcRoll: '139101', phone: '0300-1112226', ...SCOPE },
+    { name: 'Dup Csv', collegeRoll: '232838', gcRoll: '999002', phone: '0300-1112224', email: 'student@example.com', ...SCOPE },
+    { name: 'Fresh Csv', collegeRoll: '259100', gcRoll: '139100', phone: '0300-1112225', email: 'student@example.com', ...SCOPE },
+    { name: 'Repeat Csv', collegeRoll: '259100', gcRoll: '139101', phone: '0300-1112226', email: 'student@example.com', ...SCOPE },
   ] } });
   assert.equal(bulk.status, 200, JSON.stringify(bulk.json));
   assert.equal(bulk.json.imported, 1);
@@ -5862,7 +5862,7 @@ test('qa bug-04: CSP headers on API and in vercel.json shell policy', async () =
 async function mkCardStudent(roll) {
   const r = await req('POST', '/api/students', {
     token: tokens.admin,
-    body: { name: `Card Student ${roll}`, collegeRoll: roll, gcRoll: `13${roll}`, phone: '0300-7777777', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: `Card Student ${roll}`, collegeRoll: roll, gcRoll: `13${roll}`, phone: '0300-7777777', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   return r.json.student;
@@ -5895,7 +5895,7 @@ test('card-phase3 status: transitions, permissions, audit, student view', async 
   assert.equal(deact.json.card.status, 'Deactivated');
 
   // HOD (full admin) can reactivate.
-  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Card', loginId: 'hod-card', department: 'Information Technology', password: 'Hod#1234' } });
+  await req('POST', '/api/admins', { ...ADM, body: { name: 'HOD Card', loginId: 'hod-card', email: 'hod@example.com', department: 'Information Technology', password: 'Hod#1234' } });
   const hodLogin = await req('POST', '/api/auth/admin-login', { body: { adminId: 'hod-card', password: 'Hod#1234' } });
   const hod = { token: hodLogin.json.token };
   await req('POST', '/api/auth/change-password', { ...hod, body: { currentPassword: 'Hod#1234', newPassword: 'Hod#5678' } });

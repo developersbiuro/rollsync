@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const app = require('../src/index');
 
 let server; let base;
-const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening' };
+const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening', email: 'student@example.com' };
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]).toString('base64');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 3)]).toString('base64');
 const NOT_IMAGE = Buffer.from('hello, definitely not an image').toString('base64');
@@ -41,7 +41,7 @@ test('student-photo: optional at registration, validation, own-portal upload, pe
   // Registration WITHOUT photo works (optional).
   const noPhoto = await req('POST', '/api/students', {
     token: admin,
-    body: { name: 'Photo Optional', collegeRoll: '910001', gcRoll: '910101', phone: '0300-0000011', ...SCOPE, program: 'BS-IT', semester: '5th' },
+    body: { name: 'Photo Optional', collegeRoll: '910001', gcRoll: '910101', phone: '0300-0000011', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th' },
   });
   assert.equal(noPhoto.status, 200, JSON.stringify(noPhoto.json));
   assert.equal(noPhoto.json.student.hasPhoto, false);
@@ -50,7 +50,7 @@ test('student-photo: optional at registration, validation, own-portal upload, pe
   // Registration WITH a JPG photo works; bytes not in the response.
   const withPhoto = await req('POST', '/api/students', {
     token: admin,
-    body: { name: 'Photo Present', collegeRoll: '910002', gcRoll: '910102', phone: '0300-0000012', ...SCOPE, program: 'BS-IT', semester: '5th', photo: { fileName: 'me.jpg', dataBase64: JPEG } },
+    body: { name: 'Photo Present', collegeRoll: '910002', gcRoll: '910102', phone: '0300-0000012', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th', photo: { fileName: 'me.jpg', dataBase64: JPEG } },
   });
   assert.equal(withPhoto.status, 200, JSON.stringify(withPhoto.json));
   assert.equal(withPhoto.json.student.hasPhoto, true);
@@ -59,7 +59,7 @@ test('student-photo: optional at registration, validation, own-portal upload, pe
   // Non-image content is refused by magic bytes, even named .jpg.
   const bad = await req('POST', '/api/students', {
     token: admin,
-    body: { name: 'Photo Bad', collegeRoll: '910003', gcRoll: '910103', phone: '0300-0000013', ...SCOPE, program: 'BS-IT', semester: '5th', photo: { fileName: 'me.jpg', dataBase64: NOT_IMAGE } },
+    body: { name: 'Photo Bad', collegeRoll: '910003', gcRoll: '910103', phone: '0300-0000013', email: 'student@example.com', ...SCOPE, program: 'BS-IT', semester: '5th', photo: { fileName: 'me.jpg', dataBase64: NOT_IMAGE } },
   });
   assert.equal(bad.status, 400);
 

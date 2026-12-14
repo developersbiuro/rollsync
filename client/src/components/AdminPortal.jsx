@@ -1280,7 +1280,7 @@ function SystemHealthCard() {
               <tr><td><b>Offerings / Teaching assignments</b></td><td>{r.offerings} / {r.teachingAssignments}</td></tr>
               <tr><td><b>WhatsApp alerts</b></td><td>{r.whatsappAlertsEnabled ? 'Enabled' : 'Off'} • {r.whatsappConfigured ? 'API key saved' : 'no API key saved'} (activation needs owner approval + templates)</td></tr>
               <tr><td><b>MFA (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
-              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? '✅ Configured — OTP emails can be sent' : '⚠️ Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment stays paused until then'}</td></tr>
+              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? '✅ Configured — OTP emails can be sent' : '⚠️ Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment and HOD/teacher password-reset OTP stay paused until then'}</td></tr>
               <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? '⚠️ Enabled (demo mode)' : '✅ Disabled in production'}</td></tr>
             </>);
           })()}
@@ -1634,10 +1634,10 @@ function HodManagement({ data }) {
   const [requests, setRequests] = useState([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '' });
+  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '', email: '' });
   const [newPw, setNewPw] = useState({});
   const [editId, setEditId] = useState('');
-  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '' });
+  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '', email: '' });
   const [issued, setIssued] = useState(null); // { code, name, loginId, expiresAt } — shown once
   const departments = academicLists(data).departments;
 
@@ -1656,7 +1656,7 @@ function HodManagement({ data }) {
     try {
       const r = await api.post('/api/admins', form);
       setMsg(`HOD account created for ${r.admin.name} (${r.admin.loginId}) — he/she signs in with the initial password and must set a new one at first login.`);
-      setForm({ name: '', loginId: '', department: '', password: '', phone: '' });
+      setForm({ name: '', loginId: '', department: '', password: '', phone: '', email: '' });
       load();
     } catch (ex) { setErr(ex.message); }
   }
@@ -1687,7 +1687,7 @@ function HodManagement({ data }) {
 
   function startEdit(a) {
     setEditId(a.id);
-    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone) });
+    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '' });
     setMsg(''); setErr('');
   }
   async function saveEdit(a) {
@@ -1727,12 +1727,13 @@ function HodManagement({ data }) {
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <div className="tbl-wrap">
-          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Phone</th><th>Home Department</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
+          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Email (reset OTP)</th><th>Phone</th><th>Home Department</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
             <tbody>{(admins || []).map((a) => (
               <React.Fragment key={a.id}>
                 <tr>
                   <td><b>{a.name}</b></td><td>{a.loginId || a.id}</td>
                   <td>{a.role === 'superadmin' ? <b>Super Admin</b> : 'HOD'}</td>
+                  <td>{a.email || '—'}</td>
                   <td>{formatPkPhone(a.phone) || '—'}</td>
                   <td>{a.department || '—'}</td>
                   <td>{a.active === false ? <span style={{ color: 'var(--red, #c0392b)' }}><b>Deactivated</b></span> : <span style={{ color: 'var(--green, #1e8449)' }}><b>Active</b></span>}</td>
@@ -1761,6 +1762,8 @@ function HodManagement({ data }) {
                           <option value="">Select a department…</option>
                           {departments.map((d) => <option key={d} value={d}>{d}</option>)}
                         </select></div>
+                      <div><label>Email (password-reset OTP)</label>
+                        <input type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} placeholder="e.g. hod@example.com" required /></div>
                       <div><label>Phone (optional)</label>
                         <PhoneInput value={editForm.phone} onChange={(v) => setEditForm((f) => ({ ...f, phone: v }))} /></div>
                       <button className="btn small amber" onClick={() => saveEdit(a)}>Save</button>
@@ -1790,6 +1793,8 @@ function HodManagement({ data }) {
               </select></div>
             <div><label>Initial Password (at least 8 characters, with a letter and a number)</label>
               <input type="text" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} placeholder="e.g. College2026" required minLength={8} /></div>
+            <div><label>Email (password-reset OTP)</label>
+              <input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="e.g. hod@example.com" required /></div>
             <div><label>Phone (optional)</label>
               <PhoneInput value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} /></div>
             <button className="btn amber">Add HOD</button>
@@ -1799,7 +1804,7 @@ function HodManagement({ data }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Password Reset Requests — {pending.length} pending</h3>
-        <p className="muted">An HOD who forgets his password requests a reset from the login screen. Nothing is reset on request alone — <b>your approval</b> issues a one-time code (30 minutes, single use) that is shown to you once, here, to hand to the HOD.</p>
+        <p className="muted">An HOD who forgets his password gets a 6-digit OTP by email (to the address on his record) from the login screen. This approval route is the fallback when there is no email: <b>your approval</b> issues a one-time code (30 minutes, single use) that is shown to you once, here, to hand to the HOD.</p>
         {issued && (
           <div className="success" style={{ marginBottom: 10 }}>
             One-time reset code for <b>{issued.name} ({issued.loginId})</b>: <b style={{ fontSize: 20, letterSpacing: 2 }}>{issued.code}</b>

@@ -40,7 +40,7 @@ function syntheticDb() {
   /* Exactly-75% student: 3 of 4 eligible attended. */
   students.push({ id: 'S75', name: 'Boundary', collegeRoll: '750', department: 'Math', program: 'BS Mathematics', session: '2023-2027', shift: 'Morning', semester: '7th', groupId: null, groupName: '' });
   for (let j = 0; j < 4; j++) {
-    lectures.push({ id: `L75-${j}`, date: `2026-12-0${j + 1}`, subject: 'Algebra', teacherId: 'T-9', teacherName: 'Teacher 9', status: 'Closed', department: 'Math', session: '2023-2027', shift: 'Morning', programme: 'BS Mathematics', semester: '7th', groupId: null });
+    lectures.push({ id: `L75-${j}`, date: `2026-12-0${j + 1}`, subject: 'Algebra', teacherId: 'T-9', email: 'teacher@example.com', teacherName: 'Teacher 9', status: 'Closed', department: 'Math', session: '2023-2027', shift: 'Morning', programme: 'BS Mathematics', semester: '7th', groupId: null });
     attendance.push({ lectureId: `L75-${j}`, studentId: 'S75', status: j === 3 ? 'Absent' : 'Present' });
   }
   return {

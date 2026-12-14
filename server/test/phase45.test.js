@@ -45,8 +45,8 @@ async function resetAll() {
   const first = await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } });
   if (first.status === 200) await req('POST', '/api/admin/reset-demo', { token: first.json.token });
   tokens.admin = (await login('/api/auth/admin-login', { adminId: 'admin', password: 'Admin#123' })).token;
-  tokens.t101 = (await login('/api/auth/teacher-login', { teacherId: 'T-101', password: 'Ayesha#101' })).token;
-  tokens.t102 = (await login('/api/auth/teacher-login', { teacherId: 'T-102', password: 'Bilal#102' })).token;
+  tokens.t101 = (await login('/api/auth/teacher-login', { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' })).token;
+  tokens.t102 = (await login('/api/auth/teacher-login', { teacherId: 'T-102', email: 'teacher@example.com', password: 'Bilal#102' })).token;
   const st = await login('/api/auth/student-login', { collegeRoll: '232838', password: '113536' });
   tokens.student = st.token;
   tokens.studentId = st.student.id;
@@ -173,7 +173,7 @@ test('phase4 shared chain: assignment → timetable → generated lecture for a 
   });
   assert.equal(off.status, 200, JSON.stringify(off.json));
   const assign = await req('POST', '/api/teaching-assignments', {
-    ...ADM(), body: { teacherId: 'T-101', offeringId: off.json.offering.id },
+    ...ADM(), body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.json.offering.id },
   });
   assert.equal(assign.status, 200, JSON.stringify(assign.json));
   const tt = await req('POST', '/api/timetable', {
@@ -182,7 +182,7 @@ test('phase4 shared chain: assignment → timetable → generated lecture for a 
       department: 'Information Technology', programme: 'BS-IT', session: '2023-2027',
       semester: '7th', shift: 'Evening', subject: 'Translation of Holy Quran',
       subjectId: thq.json.record.id, offeringId: off.json.offering.id,
-      teacherId: 'T-101', day: dayName(), startTime: '13:30', endTime: '14:20', room: '24',
+      teacherId: 'T-101', email: 'teacher@example.com', day: dayName(), startTime: '13:30', endTime: '14:20', room: '24',
       effectiveFrom: plus(0), effectiveTo: plus(40),
     },
   });
@@ -285,7 +285,7 @@ test('phase5 cron: secret-gated, idempotent generation, news sweep inside', asyn
       body: {
         department: 'Information Technology', programme: 'BS-IT', session: '2023-2027',
         semester: '7th', shift: 'Evening', subject: 'Programming Fundamentals',
-        teacherId: 'T-101', day: dayName(), startTime: '09:00', endTime: '10:00', room: 'Lab 1',
+        teacherId: 'T-101', email: 'teacher@example.com', day: dayName(), startTime: '09:00', endTime: '10:00', room: 'Lab 1',
         effectiveFrom: plus(0), effectiveTo: plus(40),
       },
     });

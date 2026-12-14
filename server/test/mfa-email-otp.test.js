@@ -290,7 +290,7 @@ test('mfa email: legacy authenticator enrolment migrates off — never a lockout
 });
 
 test('mfa email: teacher/student cannot use MFA endpoints; demo never forced', async () => {
-  const teacher = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+  const teacher = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
   assert.equal(teacher.status, 200);
   assert.equal((await req('GET', '/api/auth/mfa/status', { token: teacher.json.token })).status, 403);
   assert.equal((await req('POST', '/api/auth/mfa/setup', {

@@ -201,7 +201,7 @@ test('mfa flow: enrol → login step → wrong/replay → recovery → disable; 
 });
 
 test('mfa: teacher/student cannot use MFA endpoints', async () => {
-  const teacher = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+  const teacher = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } });
   assert.equal(teacher.status, 200);
   assert.equal((await req('GET', '/api/auth/mfa/status', { token: teacher.json.token })).status, 403);
   assert.equal((await req('POST', '/api/auth/mfa/setup', { token: teacher.json.token, body: { password: 'Ayesha#101' } })).status, 403);
@@ -221,7 +221,7 @@ test('password policy: staff 8+ letter+digit at create/change/reset; students ke
   for (const weak of ['Abc123', 'abcdefgh', '12345678']) {
     const r = await req('POST', '/api/teachers', {
       token: admin,
-      body: { name: 'Policy Teacher', teacherId: 'T-777', department: 'English', shift: 'Morning', password: weak },
+      body: { name: 'Policy Teacher', teacherId: 'T-777', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: weak },
     });
     assert.equal(r.status, 400, `weak teacher password "${weak}" refused`);
     assert.match(r.json.error, /at least 8 characters/);
@@ -229,14 +229,14 @@ test('password policy: staff 8+ letter+digit at create/change/reset; students ke
   }
   const created = await req('POST', '/api/teachers', {
     token: admin,
-    body: { name: 'Policy Teacher', teacherId: 'T-777', department: 'English', shift: 'Morning', password: 'College2026' },
+    body: { name: 'Policy Teacher', teacherId: 'T-777', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'College2026' },
   });
   assert.equal(created.status, 200, JSON.stringify(created.json));
 
   // HOD creation + resets enforce the same policy.
   assert.equal((await req('POST', '/api/admins', {
     token: admin,
-    body: { name: 'Policy HOD', loginId: 'hod-policy', department: 'English', password: 'onlyletters' },
+    body: { name: 'Policy HOD', loginId: 'hod-policy', email: 'hod@example.com', department: 'English', password: 'onlyletters' },
   })).status, 400);
   assert.equal((await req('POST', '/api/teachers/T-777/reset-password', {
     token: admin, body: { password: 'short1' },
@@ -246,7 +246,7 @@ test('password policy: staff 8+ letter+digit at create/change/reset; students ke
   })).status, 200);
 
   // Self-service change: staff weak refused, compliant accepted.
-  const tLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-777', password: 'Reset2026' } });
+  const tLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-777', email: 'teacher@example.com', password: 'Reset2026' } });
   assert.equal(tLogin.status, 200);
   const tToken = tLogin.json.token;
   const weakChange = await req('POST', '/api/auth/change-password', {
@@ -272,7 +272,7 @@ test('password policy: staff 8+ letter+digit at create/change/reset; students ke
   })).status, 200);
 
   // Existing demo passwords (set before the policy) keep working.
-  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } })).status, 200);
+  assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } })).status, 200);
   assert.equal((await loginAdmin()).status, 200);
 });
 
@@ -361,7 +361,7 @@ test('backup status history: encrypted flag + history in System Health payload',
 test('verification: reports/exports gates, own-only student, assigned-only teacher, logout invalidation', async () => {
   await app.throttle._clearForTest();
   const admin = (await loginAdmin()).json.token;
-  const teacher = (await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', password: 'Ayesha#101' } })).json.token;
+  const teacher = (await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-101', email: 'teacher@example.com', password: 'Ayesha#101' } })).json.token;
   const studentLogin = await req('POST', '/api/auth/student-login', { body: { collegeRoll: '232838', password: '113536' } });
   const student = studentLogin.json.token;
   const ownId = studentLogin.json.student.id;
@@ -390,9 +390,9 @@ test('verification: reports/exports gates, own-only student, assigned-only teach
   // read a student's summary (after clearing mustChangePassword).
   await req('POST', '/api/teachers', {
     token: admin,
-    body: { name: 'Unassigned Teacher', teacherId: 'T-778', department: 'English', shift: 'Morning', password: 'College2026' },
+    body: { name: 'Unassigned Teacher', teacherId: 'T-778', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'College2026' },
   });
-  const unassignedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-778', password: 'College2026' } });
+  const unassignedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-778', email: 'teacher@example.com', password: 'College2026' } });
   assert.equal(unassignedLogin.status, 200);
   const unassigned = unassignedLogin.json.token;
   assert.equal((await req('POST', '/api/auth/change-password', {

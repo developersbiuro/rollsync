@@ -52,9 +52,47 @@ export default function Login({ onLogin, notice }) {
     setResetCode('');
   }
 
-  /* Phase 8 (Part 2, Addendum 1): an HOD who forgot his password asks
-     the Super Admin to approve a reset. The response is generic by
-     design (the server never reveals whether a login ID exists). */
+  /* HOD forgot password by email OTP (owner 2026-12-14, HOD only):
+     the server emails a 6-digit OTP to the address on the HOD's
+     record. The response is generic by design (the server never
+     reveals whether a login ID exists); when email setup is still
+     pending the server says so honestly and the Super Admin
+     approval fallback below is the way. */
+  const [otpBusy, setOtpBusy] = useState(false);
+  async function requestAdminOtp() {
+    setError('');
+    setDone('');
+    setOtpBusy(true);
+    try {
+      const r = await api.post('/api/auth/admin-reset-otp-request', { loginId: teacherId });
+      setDone(r.message || 'If this login ID belongs to an HOD account with an email on record, an OTP code has been emailed.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  /* Teacher forgot password by email OTP (owner 2026-12-14): same
+     flow as the HOD — OTP to the email on the teacher's record;
+     fallback is a Super Admin reset from Teacher Management. */
+  async function requestTeacherOtp() {
+    setError('');
+    setDone('');
+    setOtpBusy(true);
+    try {
+      const r = await api.post('/api/auth/teacher-reset-otp-request', { teacherId });
+      setDone(r.message || 'If this Teacher ID belongs to a teacher account with an email on record, an OTP code has been emailed.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  /* Phase 8 (Part 2, Addendum 1): fallback — an HOD with no email on
+     record (or email unavailable) asks the Super Admin to approve a
+     reset. The response is generic by design. */
   async function requestAdminReset() {
     setError('');
     setDone('');
@@ -116,6 +154,13 @@ export default function Login({ onLogin, notice }) {
           }
           throw err;
         }
+      } else if (mode === 'teacher' && view === 'forgot') {
+        if (newPassword !== confirmPassword) { setError('The two passwords do not match.'); setBusy(false); return; }
+        await api.post('/api/auth/teacher-reset-redeem', { teacherId, code: resetCode, newPassword });
+        setPassword('');
+        setResetCode('');
+        switchView('login');
+        setDone('Password updated — log in with your new password.');
       } else if (mode === 'teacher') {
         const r = await api.post('/api/auth/teacher-login', { teacherId, password });
         onLogin({ type: 'teacher', teacher: r.teacher, token: r.token });
@@ -143,6 +188,7 @@ export default function Login({ onLogin, notice }) {
 
   const studentView = mode === 'student' && view !== 'login';
   const adminForgot = mode === 'admin' && view === 'forgot';
+  const teacherForgot = mode === 'teacher' && view === 'forgot';
 
   return (
     <div className="login-wrap">
@@ -196,14 +242,36 @@ export default function Login({ onLogin, notice }) {
           </>
         ) : mode === 'admin' && view === 'forgot' ? (
           <>
-            <h3 style={{ margin: '4px 0 2px' }}>Admin password reset</h3>
-            <p className="muted" style={{ marginTop: 0 }}>An HOD password is reset only after the <b>Super Admin approves</b> it. <b>Step 1:</b> enter your Login ID and request approval. <b>Step 2:</b> enter the one-time code the Super Admin gives you (it works once and expires in 30 minutes) and set your new password.</p>
+            <h3 style={{ margin: '4px 0 2px' }}>HOD password reset</h3>
+            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Login ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 10 minutes). No email on record? Use <b>Request Super Admin approval</b> instead and enter the code he gives you (expires in 30 minutes). <b>Step 2:</b> enter the code and set your new password.</p>
             <label>Admin Login ID</label>
             <input value={teacherId} onChange={(e) => setTeacherId(e.target.value)} placeholder="e.g. hod-it" required />
-            <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} disabled={reqBusy} onClick={requestAdminReset}>
-              {reqBusy ? 'Sending…' : 'Step 1 — Request Super Admin approval'}
+            <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} disabled={otpBusy} onClick={requestAdminOtp}>
+              {otpBusy ? 'Sending…' : 'Step 1 — Email me an OTP code'}
             </button>
-            <label>Reset Code (6 digits)</label>
+            <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 8 }} disabled={reqBusy} onClick={requestAdminReset}>
+              {reqBusy ? 'Sending…' : 'No email? Request Super Admin approval'}
+            </button>
+            <label>OTP / Reset Code (6 digits)</label>
+            <input value={resetCode} onChange={(e) => setResetCode(e.target.value)} placeholder="e.g. 482913" inputMode="numeric" required />
+            <label>New Password (at least 8 characters, with a letter and a number)</label>
+            <div className="pw-wrap">
+              <input type={showPassword ? 'text' : 'password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="e.g. College2026" required minLength={8} />
+              <EyeToggle show={showPassword} onToggle={() => setShowPassword((s) => !s)} />
+            </div>
+            <label>Confirm Password</label>
+            <input type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Type it again" required minLength={8} />
+          </>
+        ) : mode === 'teacher' && view === 'forgot' ? (
+          <>
+            <h3 style={{ margin: '4px 0 2px' }}>Teacher password reset</h3>
+            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Teacher ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 10 minutes). No email on record? Ask the Super Admin to reset your password. <b>Step 2:</b> enter the code and set your new password.</p>
+            <label>Teacher ID</label>
+            <input value={teacherId} onChange={(e) => setTeacherId(e.target.value)} placeholder="e.g. T-101" required />
+            <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} disabled={otpBusy} onClick={requestTeacherOtp}>
+              {otpBusy ? 'Sending…' : 'Step 1 — Email me an OTP code'}
+            </button>
+            <label>OTP Code (6 digits)</label>
             <input value={resetCode} onChange={(e) => setResetCode(e.target.value)} placeholder="e.g. 482913" inputMode="numeric" required />
             <label>New Password (at least 8 characters, with a letter and a number)</label>
             <div className="pw-wrap">
@@ -248,8 +316,18 @@ export default function Login({ onLogin, notice }) {
         )}
 
         <button className="btn amber" style={{ width: '100%', marginTop: 14 }} disabled={busy}>
-          {busy ? 'Please wait…' : studentView ? (view === 'activate' ? 'Activate & Login' : 'Set New Password') : adminForgot ? 'Step 2 — Set New Password' : 'Login'}
+          {busy ? 'Please wait…' : studentView ? (view === 'activate' ? 'Activate & Login' : 'Set New Password') : (adminForgot || teacherForgot) ? 'Step 2 — Set New Password' : 'Login'}
         </button>
+
+        {mode === 'teacher' && (
+          <div style={{ marginTop: 10, textAlign: 'center' }}>
+            {view === 'login' ? (
+              <button type="button" className="btn ghost sm" onClick={() => switchView('forgot')}>Forgot password?</button>
+            ) : (
+              <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to teacher login</button>
+            )}
+          </div>
+        )}
 
         {mode === 'admin' && (
           <div style={{ marginTop: 10, textAlign: 'center' }}>
