@@ -133,6 +133,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
   const [disputeForm, setDisputeForm] = useState({ requestedStatus: 'Present', reason: '' });
   const [dMsg, setDMsg] = useState('');
   const [dErr, setDErr] = useState('');
+  const [pwChanged, setPwChanged] = useState(false);
 
   function printCard() {
     setPrintLeaveId(null);
@@ -225,6 +226,16 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
     } catch (ex) { setErr(ex.message); }
   }
 
+  /* Temporary password (College Roll) first login: force a new
+     strong password before anything else opens. */
+  if (student.mustChangePassword && !pwChanged) {
+    return (
+      <div>
+        <div className="error" style={{ marginBottom: 12 }}>You signed in with your temporary password (your College Roll No.). Please set a new strong password below to continue.</div>
+        <ChangePassword staff={false} strong onChanged={() => { setPwChanged(true); load(); }} />
+      </div>
+    );
+  }
   if (!sum) return <div className="card">Loading…</div>;
   /* Phase 7 (G-15): the warn threshold comes from the summary payload
      (the Admin's configured defaulter threshold), never hardcoded. */
@@ -521,7 +532,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
         <div className="card">
           <h3>Leave Application <HelpButton guide="myLeave" /></h3>
           <p className="muted" style={{ marginBottom: 8 }}>
-            <b>{sum.student.name}</b> • College Roll {sum.student.collegeRoll} • GC Roll {sum.student.gcRoll}<br />
+            <b>{sum.student.name}</b> • College Roll {sum.student.collegeRoll} • GC Roll {sum.student.gcRoll || '—'}<br />
             {sum.student.department} • Session {sum.student.session} • {sum.student.shift} Shift
           </p>
           {msg && <div className="success">{msg}</div>}
@@ -599,7 +610,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
             <table><tbody>
               <tr><td style={{ width: 180 }}><b>Name</b></td><td>{sum.student.name}</td></tr>
               <tr><td><b>College Roll No</b></td><td>{sum.student.collegeRoll}</td></tr>
-              <tr><td><b>GC Roll No</b></td><td>{sum.student.gcRoll}</td></tr>
+              <tr><td><b>GC Roll No</b></td><td>{sum.student.gcRoll || 'Not added yet'}</td></tr>
               <tr><td><b>Department</b></td><td>{sum.student.department}</td></tr>
               <tr><td><b>Programme</b></td><td>{sum.student.program || '—'}</td></tr>
               <tr><td><b>Semester</b></td><td>{sum.student.semester ? `${sum.student.semester} Semester` : '—'}</td></tr>

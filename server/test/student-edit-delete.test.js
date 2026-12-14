@@ -6,7 +6,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../src/index');
 let server; let base;
-const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening', program: 'BS-IT', semester: '7th', email: 'student@example.com' };
+const SCOPE = { department: 'Information Technology', session: '2023-2027', shift: 'Evening', program: 'BS-IT', semester: '7th' };
 async function req(method, path, { token, body } = {}) {
   const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let json = null; try { json = await res.json(); } catch {}
@@ -21,7 +21,7 @@ test('teacher edit + delete approval workflow', async () => {
   assert.ok(admin && teacher, 'logins');
 
   // Mistaken registration (no attendance) in teacher scope.
-  const mk = async (roll) => (await req('POST', '/api/students', { token: admin, body: { name: `Mistake ${roll}`, collegeRoll: roll, gcRoll: `9${roll}`, phone: '0300-0000021', email: 'student@example.com', ...SCOPE } })).json.student;
+  const mk = async (roll) => (await req('POST', '/api/students', { token: admin, body: { name: `Mistake ${roll}`, collegeRoll: roll, gcRoll: `9${roll}`, phone: '0300-0000021', ...SCOPE, email: `student${roll}@example.com` } })).json.student;
   const s1 = await mk('920001'); const s2 = await mk('920002'); const s3 = await mk('920003');
 
   // Teacher edits in-scope student.
@@ -32,7 +32,7 @@ test('teacher edit + delete approval workflow', async () => {
   const flip = await req('PUT', `/api/students/${s1.id}`, { token: teacher, body: { active: false } });
   assert.equal(flip.status, 403);
   // Teacher cannot edit out-of-scope (a session she is not assigned).
-  const oosStu = (await req('POST', '/api/students', { token: admin, body: { name: 'Out Scope', collegeRoll: '920009', gcRoll: '9920009', phone: '0300-0000029', email: 'student@example.com', ...SCOPE, session: '2024-2028', semester: '1st' } })).json.student;
+  const oosStu = (await req('POST', '/api/students', { token: admin, body: { name: 'Out Scope', collegeRoll: '920009', gcRoll: '9920009', phone: '0300-0000029', ...SCOPE, email: 'oos-s920009@example.com', session: '2024-2028', semester: '1st' } })).json.student;
   const oos = await req('PUT', `/api/students/${oosStu.id}`, { token: teacher, body: { name: 'Nope' } });
   assert.equal(oos.status, 403, JSON.stringify(oos.json));
 

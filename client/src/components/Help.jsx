@@ -22,7 +22,7 @@ export const GUIDES = {
     title: 'Register Students / Subjects Guide',
     about: 'New students and subjects are added here. Every field has its own place — select Department, Programme, Session, Semester, Shift and Group separately.',
     steps: [
-      'For a student: enter Name, College Roll, GC Roll and Phone. Enter the phone in 03XX-XXXXXXX format — the dash is added automatically, and a number starting with +92 also works.',
+      'For a student: enter Name, College Roll and Phone. GC Roll is optional — new students receive it later, so leave it blank if it has not been issued yet and add it any time from Edit. Enter the phone in 03XX-XXXXXXX format — the dash is added automatically, and a number starting with +92 also works.',
       'Then select Department → Programme → Session → Semester → Shift → Group (the Programme list is filtered automatically by department).',
       'Save. If the College Roll is a duplicate, the system will block it.',
       'If there are many students, use CSV Import — a preview is shown first, then you confirm.',

@@ -1268,7 +1268,7 @@ async function requireAuth(req, res, next) {
      Phase 8 (Part 2): the same gate covers ADMIN accounts — an HOD
      created by the Super Admin, or reset by him, must set his own
      password before the portal opens. */
-  if ((sess.role === 'teacher' || sess.role === 'admin') && record.mustChangePassword === true) {
+  if ((sess.role === 'teacher' || sess.role === 'admin' || sess.role === 'student') && record.mustChangePassword === true) {
     const p = String(req.originalUrl || req.url || '').split('?')[0];
     const exempt = /\/(?:auth\/change-password|auth\/logout|bootstrap)\/?$/.test(p);
     if (!exempt) {
@@ -1562,15 +1562,15 @@ app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date:
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 6,
-    versionName: '1.0.5',
+    versionCode: 7,
+    versionName: '1.0.6',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'The app now asks permission only for what it needs, when it needs it — camera for QR scanning, notifications for update alerts. Tap Update and RollSync updates itself.',
+  notes: 'Permissions are now asked separately, one at a time — camera, notifications, photos for the student ID card, and videos. Tap Update and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
@@ -1735,7 +1735,7 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
   }
   if (!s.passwordHash || s.authStatus !== 'active') {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — account not activated yet');
-    return res.status(401).json({ ok: false, error: 'This account is not activated yet — use "First time? Activate your account" with your GC Roll No. to set a password.' });
+    return res.status(401).json({ ok: false, error: 'This account is not activated yet — use "First time? Activate your account" with your GC Roll No., or ask your teacher for a reset code, or use Forgot Password with your registered email.' });
   }
   if (!verifyPassword(password, s.passwordHash)) {
     await Promise.all([throttleFailure(req, acctKey, THROTTLE_STUDENT),
@@ -1763,20 +1763,29 @@ app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (re
   const acctKey = `acct:activate:${roll}`;
   if (!(await throttleGate(req, res, acctKey, THROTTLE_STUDENT))) return;
   const s = studentByRoll(roll);
-  if (!s || String(s.gcRoll) !== String(gcRoll || '').trim()) {
+  /* GC Roll optional (owner 2026-12-14): a student whose GC Roll
+     has not been issued yet CANNOT activate with an empty GC Roll
+     (that would match every such account). He activates with a
+     staff-issued reset code or the registered-email OTP instead. */
+  if (s && !gcRollValue(s.gcRoll)) {
+    await throttleFailure(req, acctKey, THROTTLE_STUDENT);
+    return res.status(400).json({ ok: false, error: 'Your GC Roll No. has not been added yet — ask your teacher or the Super Admin for a reset code, or use Forgot Password with your registered email to set your password.' });
+  }
+  if (!s || gcRollValue(s.gcRoll) !== gcRollValue(gcRoll) || !gcRollValue(gcRoll)) {
     await throttleFailure(req, acctKey, THROTTLE_STUDENT);
     return res.status(401).json({ ok: false, error: 'Student not found — check both roll numbers' });
   }
   if (!isActive(s)) {
     return res.status(403).json({ ok: false, error: 'This student account has been deactivated — contact the college office or the Super Admin.' });
   }
-  if (s.passwordHash && s.authStatus === 'active') {
+  if (s.passwordHash && s.authStatus === 'active' && !s.mustChangePassword) {
     return res.status(400).json({ ok: false, error: 'This account is already activated — log in with your password, or use Forgot Password with a reset code from your teacher.' });
   }
   const pwErr = studentPasswordError(newPassword);
   if (pwErr) return res.status(400).json({ ok: false, error: pwErr });
   s.passwordHash = hashPassword(newPassword);
   s.authStatus = 'active';
+  s.mustChangePassword = false;
   s.activatedAt = new Date().toISOString();
   delete s.resetCodeHash; delete s.resetCodeExpiresAt;
   store.persist();
@@ -1817,6 +1826,7 @@ app.post(['/api/auth/student-reset-password', '/api/auth/student/reset-password'
   if (pwErr) return res.status(400).json({ ok: false, error: pwErr });
   s.passwordHash = hashPassword(newPassword);
   s.authStatus = 'active';
+  s.mustChangePassword = false;
   delete s.resetCodeHash; delete s.resetCodeExpiresAt;
   store.persist();
   await sessions.removeForUser('student', s.id);
@@ -2142,6 +2152,18 @@ app.post(['/api/auth/teacher-reset-redeem', '/api/auth/teacher/reset-redeem'], a
    email — it can never reset a different account. */
 /* Gap analysis: one registered email = one account, across roles.
    Duplicate emails made forgot-password reset only the first match. */
+/* GC Roll is OPTIONAL at registration (owner 2026-12-14: new
+   students receive their GC Roll later). Empty is stored as '';
+   when present it must be a clean roll value and unique. */
+function gcRollValue(raw) { return String(raw ?? '').trim(); }
+function gcRollError(v) {
+  if (!v) return null;
+  if (!/^[0-9A-Za-z-]{1,20}$/.test(v)) return 'GC Roll No. may contain only letters, numbers and hyphens.';
+  return null;
+}
+function gcRollTaken(v, exceptId = null) {
+  return !!v && db().students.some((x) => x.id !== exceptId && gcRollValue(x.gcRoll) === v);
+}
 function emailTakenByAnother(email, except = {}) {
   const norm = String(email || '').trim().toLowerCase();
   if (!norm) return false;
@@ -2306,6 +2328,7 @@ app.post('/api/auth/forgot-password/reset', async (req, res) => {
   const rec = hit.record;
   if (hit.role === 'student') {
     rec.passwordHash = hashPassword(newPassword);
+    rec.mustChangePassword = false;
     rec.authStatus = 'active';
   } else {
     rec.password = hashPassword(newPassword);
@@ -2374,7 +2397,7 @@ app.post('/api/auth/change-password', async (req, res) => {
      need 8+ characters with a letter and a number; students keep
      the 6-character rule. Existing passwords keep working until
      changed — this check only gates the NEW password. */
-  const pwErr = a.role === 'student' ? studentPasswordError(newPassword) : staffPasswordError(newPassword);
+  const pwErr = (a.role === 'student' && !a.record.mustChangePassword) ? studentPasswordError(newPassword) : staffPasswordError(newPassword);
   if (pwErr) return res.status(400).json({ ok: false, error: pwErr });
   if (String(newPassword) === String(currentPassword)) {
     return res.status(400).json({ ok: false, error: 'New password must be different from your current password.' });
@@ -2388,7 +2411,7 @@ app.post('/api/auth/change-password', async (req, res) => {
      admins-list record above: for non-students `stored` is the
      record's `password` field) and how an HOD replaces a temporary
      password the Super Admin set. */
-  if ((a.role === 'teacher' || a.role === 'admin') && a.record.mustChangePassword) a.record.mustChangePassword = false;
+  if (a.record.mustChangePassword) a.record.mustChangePassword = false;
   store.persist();
   // The password change (main document) and the invalidation of the
   // user's other sessions (sessions collection) must both be durable
@@ -2703,8 +2726,11 @@ app.post('/api/students', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'You can only register students in your assigned classes.' });
     }
   }
-  const required = ['name', 'collegeRoll', 'gcRoll', 'phone', 'email', 'department', 'session', 'shift'];
+  const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
   for (const f of required) if (!b[f] || !String(b[f]).trim()) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
+  const studentGcRoll = gcRollValue(b.gcRoll);
+  if (gcRollError(studentGcRoll)) return res.status(400).json({ ok: false, error: gcRollError(studentGcRoll) });
+  if (gcRollTaken(studentGcRoll)) return res.status(409).json({ ok: false, error: `GC Roll No. ${studentGcRoll} is already registered to another student.` });
   const studentEmail = String(b.email).trim().toLowerCase();
   if (!mfa.isValidEmail(studentEmail)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
   /* Gap analysis: the QR payload embeds the College Roll, so a roll
@@ -2727,7 +2753,7 @@ app.post('/api/students', async (req, res) => {
     id: `ST-${++db().counters.student}`,
     name: String(b.name).trim(),
     collegeRoll: String(b.collegeRoll).trim(),
-    gcRoll: String(b.gcRoll).trim(),
+    gcRoll: studentGcRoll,
     phone: studentPhone,
     email: studentEmail,
     department: String(b.department).trim(),
@@ -2741,10 +2767,12 @@ app.post('/api/students', async (req, res) => {
     cardVersion: 1,
     cardStatus: 'Active',
     cardIssuanceId: newCardIssuanceId(), cardToken: newCardToken(),
-    /* New students start UNACTIVATED: no password exists until the
-       student sets one through first-time activation (GAP-001). */
-    authStatus: 'unactivated',
-    passwordHash: null,
+    /* Temporary password = College Roll No. (owner 2026-12-14):
+       hashed like any password; first login forces a new strong
+       password (mustChangePassword gate) before the portal opens. */
+    authStatus: 'active',
+    passwordHash: hashPassword(String(b.collegeRoll).trim()),
+    mustChangePassword: true,
     /* Phase 7: enrollment history (lite) opens with the registration
        entry, and the card history with the first issue (version 1). */
     enrollmentHistory: [{
@@ -2784,7 +2812,7 @@ app.post('/api/students', async (req, res) => {
     reason: `Student registered (${st.department}, ${st.session}, ${st.shift}); QR ID card issued (version 1)`,
   });
   store.persist();
-  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }) });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }), temporaryPassword: st.collegeRoll, temporaryPasswordNote: 'Temporary password is the College Roll No. — the student must set a new strong password at first login.' });
 });
 
 /* Bulk CSV import. The client previews and flags rows first; this endpoint
@@ -2805,8 +2833,9 @@ app.post('/api/students/bulk', async (req, res) => {
   if (rows.length > 500) {
     return res.status(400).json({ ok: false, error: `Too many rows — import at most 500 students per request (you sent ${rows.length}). Split the file and import in batches.` });
   }
-  const required = ['name', 'collegeRoll', 'gcRoll', 'phone', 'email', 'department', 'session', 'shift'];
+  const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
   const seen = new Set(db().students.map((s) => s.collegeRoll));
+  const seenGc = new Set(db().students.map((s) => gcRollValue(s.gcRoll)).filter(Boolean));
   const bulkTeachingAssignments = req.actor.role === 'teacher' ? await loadTeachingAssignments() : [];
   const results = [];
   let imported = 0;
@@ -2843,12 +2872,22 @@ app.post('/api/students/bulk', async (req, res) => {
       results.push({ row, collegeRoll: roll, ok: false, error: `Invalid phone "${String(b.phone).trim()}" — ${PHONE_ERROR}` });
       return;
     }
+    const rowGcRoll = gcRollValue(b.gcRoll);
+    if (gcRollError(rowGcRoll)) {
+      results.push({ row, collegeRoll: roll, ok: false, error: gcRollError(rowGcRoll) });
+      return;
+    }
+    if (rowGcRoll && seenGc.has(rowGcRoll)) {
+      results.push({ row, collegeRoll: roll, ok: false, status: 409, error: `Duplicate GC Roll No. ${rowGcRoll} — already registered or repeated in this file` });
+      return;
+    }
     seen.add(roll);
+    if (rowGcRoll) seenGc.add(rowGcRoll);
     const st = {
       id: `ST-${++db().counters.student}`,
       name: String(b.name).trim(),
       collegeRoll: roll,
-      gcRoll: String(b.gcRoll).trim(),
+      gcRoll: rowGcRoll,
       phone: rowPhone,
       email: rowEmail,
       department: String(b.department).trim(),
@@ -2861,8 +2900,9 @@ app.post('/api/students/bulk', async (req, res) => {
       cardVersion: 1,
       cardStatus: 'Active',
       cardIssuanceId: newCardIssuanceId(), cardToken: newCardToken(),
-      authStatus: 'unactivated',
-      passwordHash: null,
+      authStatus: 'active',
+      passwordHash: hashPassword(roll),
+      mustChangePassword: true,
       enrollmentHistory: [{
         at: new Date().toISOString(), from: null,
         to: { department: String(b.department).trim(), program: String(b.program || '').trim() || 'BS-IT', semester: SEMESTER_VALUES.includes(String(b.semester || '').trim()) ? String(b.semester).trim() : '7th', session: String(b.session).trim(), shift: String(b.shift).trim() },
@@ -4327,7 +4367,12 @@ async function validateTimetable(b, selfId, opts = {}) {
     e.semester === entry.semester && (e.groupId || null) === (entry.groupId || null) && e.subject === entry.subject && e.teacherId === entry.teacherId &&
     e.startTime === entry.startTime && e.endTime === entry.endTime);
   if (dup) return { status: 409, error: 'Duplicate timetable entry — this class, subject, teacher, day and time already exists.' };
-  const tClash = overlapping.find((e) => e.teacherId === entry.teacherId); // disjoint groups never exempt a teacher (one person, one place)
+  /* Split class (same class scope, disjoint groups — owner's
+     printed timetable has one teacher/room for groups 1-3 and 4-6
+     in the same period) is parallel by design; every other
+     teacher overlap is a conflict. */
+  const splitClass = (e) => groupsDisjoint(e, entry);
+  const tClash = overlapping.find((e) => e.teacherId === entry.teacherId && !splitClass(e));
   if (tClash) return { status: 409, error: `Teacher conflict — ${entry.teacherName} already has "${tClash.subject}" on ${entry.day} ${tClash.startTime}–${tClash.endTime} within that period.` };
   const cClash = overlapping.find((e) => e.department === entry.department && e.programme === entry.programme && e.session === entry.session && e.shift === entry.shift && e.semester === entry.semester && !groupsDisjoint(e, entry));
   if (cClash) return { status: 409, error: `Class conflict — this class already has "${cClash.subject}" on ${entry.day} ${cClash.startTime}–${cClash.endTime} within that period.` };
@@ -4337,7 +4382,11 @@ async function validateTimetable(b, selfId, opts = {}) {
      already exactly that intersection). Entries with no room never
      conflict on room. */
   if (entry.room) {
-    const rClash = overlapping.find((e) => String(e.room || '').trim().toLowerCase() === entry.room.toLowerCase()); // nor a room
+    /* Split class sharing its room (owner's printed timetable:
+       groups 1-3 and 4-6 of the SAME class in Room 30 at the same
+       period) is not a room double-booking; any other overlap is. */
+    const rClash = overlapping.find((e) => String(e.room || '').trim().toLowerCase() === entry.room.toLowerCase()
+      && !splitClass(e));
     if (rClash) {
       const rTeacher = db().teachers.find((t) => t.teacherId === rClash.teacherId);
       return { status: 409, error: `Room conflict — Room ${entry.room} is already booked on ${entry.day} ${rClash.startTime}–${rClash.endTime} for "${rClash.subject}" (${rClash.department} / ${rClash.session} / ${rClash.shift}, teacher ${rTeacher ? rTeacher.name : rClash.teacherId}) within that period.` };
@@ -7450,7 +7499,11 @@ app.put('/api/students/:id', ah(async (req, res) => {
        sends it empty — that means "unchanged", never a change. */
     if (req.actor.role === 'teacher' && (field === 'gcRoll' || field === 'collegeRoll') && String(raw).trim() === '') continue;
     const v = String(raw).trim();
-    if (!v) return res.status(400).json({ ok: false, error: `Field "${field}" cannot be empty.` });
+    if (!v && field !== 'gcRoll') return res.status(400).json({ ok: false, error: `Field "${field}" cannot be empty.` });
+    if (field === 'gcRoll') {
+      if (gcRollError(v)) return res.status(400).json({ ok: false, error: gcRollError(v) });
+      if (gcRollTaken(v, st.id)) return res.status(409).json({ ok: false, error: `GC Roll No. ${v} is already registered to another student.` });
+    }
     if (field === 'phone' && v !== String(st.phone ?? '')) {
       const canon = canonicalPkPhone(v);
       if (!canon) return res.status(400).json({ ok: false, error: PHONE_ERROR });

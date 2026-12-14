@@ -235,7 +235,7 @@ export default function Login({ onLogin, notice }) {
         {mode === 'student' && view === 'activate' ? (
           <>
             <h3 style={{ margin: '4px 0 2px' }}>Activate your account</h3>
-            <p className="muted" style={{ marginTop: 0 }}>First time here? Prove who you are with both roll numbers — printed on your college ID card — and set your password. You only do this once.</p>
+            <p className="muted" style={{ marginTop: 0 }}>First time here? Prove who you are with both roll numbers — printed on your college ID card — and set your password. You only do this once. If your GC Roll No. has not been issued yet, ask your teacher for a reset code or use Forgot Password with your registered email instead.</p>
             <label>College Roll No</label>
             <input value={collegeRoll} onChange={(e) => setCollegeRoll(e.target.value)} placeholder="e.g. 232838" required />
             <label>GC Roll No</label>

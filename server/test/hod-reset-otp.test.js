@@ -331,7 +331,7 @@ test('registration email: required + validated for student, teacher, HOD and CSV
   seedTeacher.email = '';
   const tLogin = await loginTeacher('T-101', 'Ayesha#101');
   assert.equal(tLogin.status, 200, 'existing teacher without email still logs in');
-  const prof = await req('PUT', '/api/teacher/profile', { token: tLogin.json.token, body: { email: 'ayesha@example.com' } });
+  const prof = await req('PUT', '/api/teacher/profile', { token: tLogin.json.token, body: { email: 'ayesha@example.com', currentPassword: 'Ayesha#101' } });
   assert.equal(prof.status, 200);
   assert.equal(prof.json.teacher.email, 'ayesha@example.com');
   assert.equal((await req('PUT', '/api/teacher/profile', { token: tLogin.json.token, body: { email: '' } })).status, 400, 'email cannot be cleared');

@@ -689,7 +689,8 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
 }
 
-const CSV_FIELDS = ['name', 'collegeRoll', 'gcRoll', 'phone', 'email', 'department', 'session', 'shift'];
+const CSV_FIELDS = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
+const CSV_GC_ROLL = ['gcRoll']; // optional — new students receive it later
 const CSV_OPTIONAL = ['program', 'semester', 'group']; // optional columns — program defaults to BS-IT, semester to 7th, group names the class group
 
 /* Bulk import with PREVIEW: rows are parsed and validated on screen first —
@@ -713,11 +714,12 @@ export function CsvImport({ data, refresh, onDone }) {
     reader.onload = () => {
       try {
         const rows = parseCsv(String(reader.result || ''));
-        if (rows.length < 2) { setErr('That CSV has no data rows. The first row must be the header: name, collegeRoll, gcRoll, phone, email, department, session, shift (program and semester are optional)'); return; }
+        if (rows.length < 2) { setErr('That CSV has no data rows. The first row must be the header: name, collegeRoll, phone, email, department, session, shift (gcRoll, program and semester are optional)'); return; }
         const header = rows[0].map((h) => String(h).toLowerCase().replace(/[^a-z]/g, ''));
         const colFor = (f) => header.findIndex((h) => h === f.toLowerCase() || h.includes(f.toLowerCase()));
         const idx = {};
         CSV_FIELDS.forEach((f) => { idx[f] = colFor(f); });
+        CSV_GC_ROLL.forEach((f) => { idx[f] = colFor(f); });
         CSV_OPTIONAL.forEach((f) => { idx[f] = colFor(f); });
         if (idx.name < 0 || idx.collegeRoll < 0) { setErr('Could not find the "name" and "collegeRoll" columns in that CSV header.'); return; }
         const existing = new Set(data.students.map((s) => s.collegeRoll));
@@ -725,6 +727,7 @@ export function CsvImport({ data, refresh, onDone }) {
         const parsed = rows.slice(1).map((r, i) => {
           const values = {};
           CSV_FIELDS.forEach((f) => { values[f] = idx[f] >= 0 ? String(r[idx[f]] ?? '').trim() : ''; });
+          values.gcRoll = idx.gcRoll >= 0 ? String(r[idx.gcRoll] ?? '').trim() : '';
           CSV_OPTIONAL.forEach((f) => {
             const raw = idx[f] >= 0 ? String(r[idx[f]] ?? '').trim() : '';
             values[f] = f === 'program' ? raw || DEFAULT_PROGRAM
@@ -805,7 +808,7 @@ export function CsvImport({ data, refresh, onDone }) {
   return (
     <div style={{ marginTop: 22, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <h3>Import Students from CSV</h3>
-      <p className="muted">CSV columns: <b>name, collegeRoll, gcRoll, phone, email, department, session, shift</b> (first row = header). Optional <b>program</b> (e.g. BS-IT, ADP-CS — defaults to {DEFAULT_PROGRAM}), <b>semester</b> (1st–8th — defaults to 7th) and <b>group</b> (class group name, e.g. 1-3) columns are also accepted. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
+      <p className="muted">CSV columns: <b>name, collegeRoll, phone, email, department, session, shift</b> (first row = header). Optional <b>gcRoll</b> (leave blank if not issued yet — add it later from Edit), <b>program</b> (e.g. BS-IT, ADP-CS — defaults to {DEFAULT_PROGRAM}), <b>semester</b> (1st–8th — defaults to 7th) and <b>group</b> (class group name, e.g. 1-3) columns are also accepted. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ gap: 8 }}>
         <label className="btn ghost" style={{ textAlign: 'center', margin: 0, display: 'inline-block' }}>
@@ -835,7 +838,7 @@ export function CsvImport({ data, refresh, onDone }) {
             <table><thead><tr><th>Row</th><th>Name</th><th>College Roll</th><th>GC Roll</th><th>Email</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Group</th><th>Status</th></tr></thead>
               <tbody>{preview.map((p) => (
                 <tr key={p.row} style={p.ok ? {} : { background: '#fef2f2' }}>
-                  <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll}</td><td>{p.values.email}</td>
+                  <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll || '—'}</td><td>{p.values.email}</td>
                   <td>{p.values.department}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td><td>{p.values.group || '—'}</td>
                   <td>{p.ok ? <span className="chip present">Ready</span> : <span className="chip absent">{p.error}</span>}</td>
                 </tr>))}
@@ -904,6 +907,9 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
     setErr(''); setBusy(true);
     try {
       const payload = { ...form };
+      /* College/GC Roll are Admin-only identity fields — a teacher
+         edit never sends them (the server refuses changes too). */
+      if (!canChangeStatus) { delete payload.collegeRoll; delete payload.gcRoll; }
       if (photo) payload.photo = { fileName: photo.fileName, dataBase64: photo.dataBase64 };
       else if (photoRemoved) payload.photoRemove = true;
       const r = await api.put(`/api/students/${student.id}`, payload);
@@ -919,8 +925,10 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
       <form onSubmit={save}>
         <div className="row">
           <div><label>Full Name</label><input value={form.name} onChange={(e) => set('name', e.target.value)} required /></div>
-          <div><label>College Roll No</label><input value={form.collegeRoll} onChange={(e) => set('collegeRoll', e.target.value)} required /></div>
-          <div><label>GC Roll No</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} required /></div>
+          <div><label>College Roll No</label><input value={form.collegeRoll} onChange={(e) => set('collegeRoll', e.target.value)} required disabled={!canChangeStatus} title={canChangeStatus ? undefined : 'Only the Super Admin can change the College Roll No.'} /></div>
+          {canChangeStatus
+            ? <div><label>GC Roll No (optional)</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} placeholder="Add later if not issued yet" /></div>
+            : <div><label>GC Roll No</label><input value="Admin only" disabled title="Only the Super Admin can change the GC Roll No." /></div>}
           <div><label>Phone Number</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} required /></div>
           <div><label>Email Address</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. student@example.com" required /></div>
         </div>
@@ -1185,7 +1193,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
     e.preventDefault();
     setMsg(''); setErr('');
     try {
-      if (kind === 'student') { await api.post('/api/students', photo ? { ...form, photo: { fileName: photo.fileName, dataBase64: photo.dataBase64 } } : form); setPhoto(null); setMsg(`Student "${form.name}" registered — QR ID card is ready in the QR Cards tab. The student activates his account on the login page (College Roll + GC Roll) and sets his own password.`); }
+      if (kind === 'student') { await api.post('/api/students', photo ? { ...form, photo: { fileName: photo.fileName, dataBase64: photo.dataBase64 } } : form); setPhoto(null); setMsg(`Student "${form.name}" registered — QR ID card is ready in the QR Cards tab. Temporary password is the College Roll No. (${form.collegeRoll}); tell the student to log in with it and set a new strong password at first login. If the GC Roll is not issued yet, add it later from Edit.`); }
       if (kind === 'teacher') { await api.post('/api/teachers', form); setMsg(`Teacher "${form.name}" registered with ID ${form.teacherId}.`); }
       if (kind === 'subject') { await api.post('/api/subjects', { name: form.name, department: form.department, code: subExtra.code, programmes: subExtra.programmes, typicalSemester: subExtra.typicalSemester, session: subExtra.session, creditHours: subExtra.creditHours, theoryHours: subExtra.theoryHours, practicalHours: subExtra.practicalHours, subjectType: subExtra.subjectType, teacherId: subExtra.teacherId || undefined }); setMsg(`Subject "${form.name}" added.`); setSubExtra(blankSubExtra); }
       setForm(blankForm);
@@ -1216,7 +1224,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
         {kind === 'student' && (
           <div className="row">
             <div><label>College Roll No</label><input value={form.collegeRoll} onChange={(e) => set('collegeRoll', e.target.value)} required /></div>
-            <div><label>GC Roll No</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} required /></div>
+            <div><label>GC Roll No (optional)</label><input value={form.gcRoll} onChange={(e) => set('gcRoll', e.target.value)} placeholder="Leave blank if not issued yet" /><div className="muted" style={{ fontSize: 12, marginTop: 2 }}>New students get their GC Roll later — it can be added any time from Edit.</div></div>
             <div><label>Phone Number</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} required /></div>
             <div><label>Email Address</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. student@example.com" required /></div>
           </div>
@@ -1389,7 +1397,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
         <tbody>{shownStudents.map((s) => (
           <tr key={s.id} style={s.active === false ? { opacity: 0.65 } : {}}>
             <td><StudentAvatar student={s} /><b>{s.name}</b><br /><span className="muted">{formatPkPhone(s.phone)}</span></td>
-            <td>{s.collegeRoll}</td><td>{s.gcRoll}</td><td>{s.department}</td><td>{s.program || DEFAULT_PROGRAM}</td><td>{s.semester || '7th'}</td><td>{s.session}</td><td>{s.shift}</td><td>{s.groupName || '—'}</td>
+            <td>{s.collegeRoll}</td><td>{s.gcRoll || '—'}</td><td>{s.department}</td><td>{s.program || DEFAULT_PROGRAM}</td><td>{s.semester || '7th'}</td><td>{s.session}</td><td>{s.shift}</td><td>{s.groupName || '—'}</td>
             <td>{s.active === false ? <span className="chip absent">Inactive</span> : <span className="chip present">Active</span>}</td>
             <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {s.active !== false && <ResetCodeButton student={s} />}
@@ -1538,7 +1546,17 @@ export function QrCards({ data, refresh, teacher = null }) {
      only (this component renders without `teacher` in the Admin
      portal). Teachers see the current status and keep reissue. */
   const isAdmin = !teacher;
-  const [historyFor, setHistoryFor] = useState(null);
+  /* Bulk teacher data no longer carries QR payloads — a teacher
+     reveals ONE card at a time via the audit-logged card-print
+     route. Admin data still carries payloads. */
+  const [revealed, setRevealed] = useState({});
+  async function revealCard(s) {
+    setMsg(''); setErr('');
+    try {
+      const r = await api.get(`/api/students/${s.id}/card-print`);
+      setRevealed((m) => ({ ...m, [s.id]: r.student }));
+    } catch (ex) { setErr(ex.message); }
+  }
   const [history, setHistory] = useState(null);
   const [f, setF] = useState({ department: '', shift: '' });
   const deptOptions = [...new Set([...academicLists(data).departments, ...data.students.map((x) => x.department)])];
@@ -1608,11 +1626,12 @@ export function QrCards({ data, refresh, teacher = null }) {
       <div className="cards-grid" style={{ marginTop: 14 }}>
         {list.map((s) => (
           <div key={s.id}>
-            <QrCard student={s} />
+            <QrCard student={revealed[s.id] || s} />
             <div className="no-print" style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               {cardChip(s)}
               <span className="muted">v{s.cardVersion || 1}{s.cardIssuanceId ? ` · ${s.cardIssuanceId}` : ''}</span>
               {s.active === false && <span className="chip absent">Inactive — will not scan</span>}
+              {!isAdmin && !revealed[s.id] && <button type="button" className="btn small ghost" onClick={() => revealCard(s)}>Show QR Card</button>}
               {canReissue && <button type="button" className="btn small ghost" onClick={() => reissue(s)}>↻ Reissue Card</button>}
               {isAdmin && (s.cardStatus || 'Active') !== 'Lost' && <button type="button" className="btn small ghost" onClick={() => setCardStatus(s, 'Lost')}>Mark Lost</button>}
               {isAdmin && (s.cardStatus || 'Active') !== 'Deactivated' && <button type="button" className="btn small ghost" onClick={() => setCardStatus(s, 'Deactivated')}>Deactivate Card</button>}
@@ -2131,7 +2150,7 @@ function PasswordField({ label, value, onChange, placeholder }) {
 /* Phase 2 security (DP-H): staff accounts (Admin/HOD/Teacher) need
    8+ characters with a letter and a number; students keep 6. The
    server enforces the same rule — this is the friendly pre-check. */
-export function ChangePassword({ onChanged = null, staff = true }) {
+export function ChangePassword({ onChanged = null, staff = true, strong = false }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -2142,11 +2161,11 @@ export function ChangePassword({ onChanged = null, staff = true }) {
   async function submit(e) {
     e.preventDefault();
     setMsg(''); setErr('');
-    if (staff && (next.length < 8 || !/[A-Za-z]/.test(next) || !/\d/.test(next))) {
-      setErr('Staff password must be at least 8 characters long and include at least one letter and one number (e.g. College2026).');
+    if ((staff || strong) && (next.length < 8 || !/[A-Za-z]/.test(next) || !/\d/.test(next))) {
+      setErr('Password must be at least 8 characters long and include at least one letter and one number (e.g. College2026).');
       return;
     }
-    if (!staff && next.length < 6) { setErr('New password must be at least 6 characters long.'); return; }
+    if (!staff && !strong && next.length < 6) { setErr('New password must be at least 6 characters long.'); return; }
     if (next === current) { setErr('New password must be different from your current password.'); return; }
     if (next !== confirm) { setErr('New password and Confirm New Password do not match.'); return; }
     setBusy(true);
@@ -2164,13 +2183,14 @@ export function ChangePassword({ onChanged = null, staff = true }) {
       <h3>Change Password</h3>
       <p className="muted">Choose a new password for your own account. You will need your current password. {staff
         ? 'Staff password: at least 8 characters, with at least one letter and one number (e.g. College2026).'
+        : strong ? 'New password: at least 8 characters, with at least one letter and one number (e.g. College2026).'
         : 'The new password must be at least 6 characters.'}</p>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <form onSubmit={submit}>
         <div style={{ maxWidth: 420, display: 'grid', gap: 10 }}>
           <PasswordField label="Current Password" value={current} onChange={setCurrent} placeholder="Your current password" />
-          <PasswordField label="New Password" value={next} onChange={setNext} placeholder={staff ? 'At least 8 characters, letter + number' : 'At least 6 characters'} />
+          <PasswordField label="New Password" value={next} onChange={setNext} placeholder={(staff || strong) ? 'At least 8 characters, letter + number' : 'At least 6 characters'} />
           <PasswordField label="Confirm New Password" value={confirm} onChange={setConfirm} placeholder="Type the new password again" />
         </div>
         <button className="btn amber" style={{ marginTop: 14 }} disabled={busy}>
@@ -2248,6 +2268,7 @@ export function MyAssignmentsCard({ teacher }) {
 /* Teacher's own account page: profile summary + change password. */
 export function MyAccount({ teacher, onPasswordChanged = null }) {
   const [email, setEmail] = useState(teacher.email || '');
+  const [emailPassword, setEmailPassword] = useState('');
   const [eMsg, setEMsg] = useState('');
   const [eErr, setEErr] = useState('');
   const [eBusy, setEBusy] = useState(false);
@@ -2255,7 +2276,8 @@ export function MyAccount({ teacher, onPasswordChanged = null }) {
     e.preventDefault();
     setEMsg(''); setEErr(''); setEBusy(true);
     try {
-      await api.put('/api/teacher/profile', { email: email.trim() });
+      await api.put('/api/teacher/profile', { email: email.trim(), currentPassword: emailPassword });
+      setEmailPassword('');
       setEMsg('Email address saved — password-reset OTP codes will be sent here.');
     } catch (ex) { setEErr(ex.message); }
     finally { setEBusy(false); }
@@ -2279,6 +2301,10 @@ export function MyAccount({ teacher, onPasswordChanged = null }) {
             <div style={{ maxWidth: 320 }}>
               <label>Email Address</label>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="e.g. teacher@example.com" required />
+            </div>
+            <div style={{ maxWidth: 320 }}>
+              <label>Current Password (to confirm email change)</label>
+              <input type="password" value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} autoComplete="current-password" required={email.trim().toLowerCase() !== String(teacher.email || '').toLowerCase()} />
             </div>
             <div style={{ flex: '0 0 auto' }}>
               <button className="btn amber" disabled={eBusy}>{eBusy ? 'Saving…' : 'Save Email'}</button>

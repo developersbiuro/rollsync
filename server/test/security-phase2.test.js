@@ -390,9 +390,9 @@ test('verification: reports/exports gates, own-only student, assigned-only teach
   // read a student's summary (after clearing mustChangePassword).
   await req('POST', '/api/teachers', {
     token: admin,
-    body: { name: 'Unassigned Teacher', teacherId: 'T-778', email: 'teacher@example.com', department: 'English', shift: 'Morning', password: 'College2026' },
+    body: { name: 'Unassigned Teacher', teacherId: 'T-778', email: 'unassigned.teacher@example.com', department: 'English', shift: 'Morning', password: 'College2026' },
   });
-  const unassignedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-778', email: 'teacher@example.com', password: 'College2026' } });
+  const unassignedLogin = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-778', email: 'unassigned.teacher@example.com', password: 'College2026' } });
   assert.equal(unassignedLogin.status, 200);
   const unassigned = unassignedLogin.json.token;
   assert.equal((await req('POST', '/api/auth/change-password', {
