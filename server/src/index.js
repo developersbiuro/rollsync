@@ -1419,15 +1419,15 @@ app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date:
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 4,
-    versionName: '1.0.3',
+    versionCode: 5,
+    versionName: '1.0.4',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
-    version: '1.0.3',
+    version: '1.0.4',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Fixes the blank screen on slow connections: branded loading screen with automatic retry. Tap Update Now and RollSync updates itself.',
+  notes: 'Update option now works like the MALAC app: a simple Update available dialog on launch. Tap Update and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
