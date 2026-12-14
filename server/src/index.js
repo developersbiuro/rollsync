@@ -1562,15 +1562,15 @@ app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date:
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 5,
-    versionName: '1.0.4',
+    versionCode: 6,
+    versionName: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Desktop update download fixed: it no longer fails at 100% on slow connections. Tap Update and RollSync updates itself.',
+  notes: 'The app now asks permission only for what it needs, when it needs it — camera for QR scanning, notifications for update alerts. Tap Update and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
