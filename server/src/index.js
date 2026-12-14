@@ -1425,10 +1425,10 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   desktop: {
-    version: '1.0.4',
+    version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Update option now works like the MALAC app: a simple Update available dialog on launch. Tap Update and RollSync updates itself.',
+  notes: 'Desktop update download fixed: it no longer fails at 100% on slow connections. Tap Update and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {
