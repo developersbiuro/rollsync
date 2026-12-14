@@ -8,9 +8,10 @@ const sessions = require('./sessions');
 const throttle = require('./throttle');
 const records = require('./records');
 const crypto = require('crypto');
-const { hashPassword, verifyPassword, staffPasswordError, studentPasswordError } = require('./passwords');
+const { hashPassword, verifyPassword, needsRehash, staffPasswordError, studentPasswordError } = require('./passwords');
 const mfa = require('./mfa');
 const mailer = require('./mailer');
+const passwordReset = require('./passwordReset');
 const stats = require('./stats');
 const whatsapp = require('./whatsapp');
 const { canonicalPkPhone, PHONE_ERROR } = require('./phone');
@@ -19,6 +20,7 @@ const { inferProgrammeDepartment } = require('./seed');
 /* Perf: demo timetable rows load lazily inside the demo-seed handler. */
 
 const app = express();
+app.disable('x-powered-by');
 
 /* INIT GATE — the FIRST middleware, before CORS, body parsing and
    every route (health and logins included). store.init() is async
@@ -50,7 +52,9 @@ app.use(cors({
   origin(origin, cb) {
     if (!origin) return cb(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
-    if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) return cb(null, true);
+    /* Localhost dev origins are accepted only outside production —
+       a production deployment must never trust a localhost Origin. */
+    if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) return cb(null, true);
     return cb(null, false);
   },
 }));
@@ -66,7 +70,63 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  /* API responses carry personal/attendance data — never cache them
+     (a route may still set a stricter private/no-store itself). */
+  if (String(req.path || req.url || '').includes('/api/') || String(req.originalUrl || '').includes('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
   next();
+});
+
+/* General API rate limit (security-complete): per IP + bearer token
+   (token hashed for the key, never stored raw), generous for normal
+   use — 600/min general, 60/min for export/bulk routes. Health and
+   app-version are exempt. Loopback callers outside production are
+   exempt so local development and the test suite (which fires
+   thousands of loopback requests) are never throttled; production
+   traffic arrives via a real client IP and is always limited.
+   In-memory per instance: a coarse abuse brake, not a quota system
+   (credential endpoints keep their shared Mongo throttle). */
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimitBuckets = new Map(); // key -> { count, windowStart }
+function rateLimitKey(req, bucket) {
+  const auth = String(req.headers.authorization || '');
+  const tokenPart = auth ? crypto.createHash('sha256').update(auth).digest('hex').slice(0, 16) : 'anon';
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = fwd || req.ip || 'unknown';
+  return `${bucket}:${ip}:${tokenPart}`;
+}
+app.use((req, res, next) => {
+  const pathOnly = String(req.originalUrl || req.url || '').split('?')[0];
+  if (!pathOnly.includes('/api/')) return next();
+  if (/\/(?:health|app\/version)\/?$/.test(pathOnly)) return next();
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = fwd || req.ip || '';
+  const isLoopback = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(ip);
+  if (isLoopback && process.env.NODE_ENV !== 'production') return next();
+  const strict = /\/(?:exports\/|audit\/export|teacher-attendance\/export|students\/bulk|students\/import-error-report)/.test(pathOnly);
+  const limit = strict ? 60 : 600;
+  const key = rateLimitKey(req, strict ? 'strict' : 'general');
+  const now = Date.now();
+  let bucket = rateLimitBuckets.get(key);
+  if (!bucket || now - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    bucket = { count: 0, windowStart: now };
+    rateLimitBuckets.set(key, bucket);
+    /* Opportunistic cleanup so the map cannot grow unbounded. */
+    if (rateLimitBuckets.size > 10000) {
+      for (const [k, v] of rateLimitBuckets) {
+        if (now - v.windowStart >= RATE_LIMIT_WINDOW_MS) rateLimitBuckets.delete(k);
+      }
+    }
+  }
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((bucket.windowStart + RATE_LIMIT_WINDOW_MS - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    return res.status(429).json({ ok: false, error: `Too many requests — please wait ${retryAfterSec} second(s) and try again.` });
+  }
+  return next();
 });
 
 /* Phase 5 (leave documents): a 5 MB attachment travels as base64
@@ -644,14 +704,52 @@ async function throttleFailure(req, accountKey, accountPolicy) {
   ]);
 }
 
+/* Password re-check throttle (security-complete): endpoints where an
+   already-signed-in user re-proves his password (change-password,
+   MFA setup/send-code/disable/recovery, teacher email change) were
+   unthrottled — a hijacked session could brute-force the password
+   at full speed. Same shared throttle store, 5 failures / 10 min
+   per account (plus the IP policy), cleared on success. */
+const THROTTLE_RECHECK = { limit: 5, windowMs: 10 * 60 * 1000, lockMs: 10 * 60 * 1000 };
+const recheckKey = (req) => `recheck:${req.actor.role}:${req.actor.id}`;
+async function recheckGate(req, res) {
+  /* Per-account only: counting these toward the shared IP policy
+     could lock a whole college NAT out of login. */
+  const acct = await throttle.check(recheckKey(req), THROTTLE_RECHECK);
+  if (acct.blocked) {
+    res.status(429).json({ ok: false, error: `Too many failed password attempts for this account — please wait ${Math.ceil(acct.retryAfterSec / 60)} minute(s) and try again.` });
+    return false;
+  }
+  return true;
+}
+async function recheckFailure(req) {
+  await throttle.failure(recheckKey(req), THROTTLE_RECHECK);
+}
+async function recheckSuccess(req) {
+  await throttle.success(recheckKey(req));
+}
+
+/* Rehash-on-login: after a successful verification against a legacy
+   (weaker) hash, transparently upgrade the stored hash to the
+   current scrypt parameters. Best-effort persistence via the normal
+   document save; a failure here never blocks the login. */
+function maybeRehash(record, field, plain) {
+  try {
+    if (record && needsRehash(record[field])) {
+      record[field] = hashPassword(plain);
+      store.persist();
+    }
+  } catch { /* login must not fail on a rehash hiccup */ }
+}
+
 /* ----------------- Phase 2: student record privacy ------------------ */
 /* A student's password hash and reset-code material must NEVER leave
    the server, in any response, for any role. GC Roll handling stays
    role-dependent exactly as before (admin + the student himself see
    it; teachers do not) — callers pass gcRoll:false where required. */
-function safeStudent(s, { gcRoll = true } = {}) {
+function safeStudent(s, { gcRoll = true, qr = true } = {}) {
   if (!s) return s;
-  const { passwordHash, resetCodeHash, resetCodeExpiresAt, photo, cardToken, ...rest } = s;
+  const { passwordHash, resetCodeHash, resetCodeExpiresAt, passwordReset, passwordResetToken, photo, cardToken, ...rest } = s;
   /* Student photo (2026-12-12, optional): bytes NEVER ride list/
      bootstrap payloads — only the flag; the image is fetched from
      GET /api/students/:id/photo by authorized viewers. */
@@ -672,9 +770,14 @@ function safeStudent(s, { gcRoll = true } = {}) {
   rest.cardVersion = Number.isFinite(s.cardVersion) && s.cardVersion >= 1 ? s.cardVersion : 1;
   rest.cardIssuanceId = s.cardIssuanceId || null;
   /* Versioned QR payload for rendering the e-card. The raw secret
-     token itself never leaves the server as a separate field. */
+     token itself never leaves the server as a separate field.
+     Bulk teacher-facing responses pass qr:false — a teacher must not
+     harvest every student's card secret in one list response; the
+     payload is included only for the student himself, Admin/HOD,
+     and single-card print/reissue flows. */
   ensureCardFields(s);
-  rest.qrPayload = qrPayloadOf(s);
+  if (qr) rest.qrPayload = qrPayloadOf(s);
+  else delete rest.qrPayload;
   return rest;
 }
 
@@ -818,7 +921,7 @@ function safeAdmin(a) {
     password, resetCodeHash, resetCodeExpiresAt,
     mfaSecret, mfaPendingSecret, mfaPendingExpiresAt, mfaLastCounter,
     mfaRecoveryHashes, mfaOtp, mfaPendingEmail, mfaLegacyDisabledAt,
-    passwordResetOtp,
+    passwordResetOtp, passwordReset, passwordResetToken,
     ...rest
   } = a;
   rest.mfaEnabled = a.mfaEnabled === true;
@@ -1092,7 +1195,7 @@ const SESSION_CREATE_FAILED = { ok: false, error: 'Could not create a session �
    the gate prefix-proof. Both login spellings are public: the
    canonical hyphen form (/api/auth/admin-login) and the slash form
    (/api/auth/admin/login), which are registered as aliases below. */
-const PUBLIC_PATH_RE = /\/(?:health|cron\/daily|auth\/(?:admin(?:-login|\/login|-reset-request|\/reset-request|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|teacher(?:-login|\/login|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|student(?:-login|\/login|-activate|\/activate|-reset-password|\/reset-password)))\/?$/;
+const PUBLIC_PATH_RE = /\/(?:health|cron\/daily|auth\/(?:forgot-password\/(?:request|verify|reset)|admin(?:-login|\/login|-reset-request|\/reset-request|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|teacher(?:-login|\/login|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|student(?:-login|\/login|-activate|\/activate|-reset-password|\/reset-password)))\/?$/;
 
 function isPublicPath(url) {
   const p = String(url || '').split('?')[0];
@@ -1192,6 +1295,30 @@ function markingTeacherId(req, res) {
     return null;
   }
   return tid;
+}
+
+/* Who actually marked: markedBy is always the ACTOR (teacher
+   himself, or the Admin/HOD who marked on a teacher's behalf, in
+   which case onBehalfOf carries the lecture teacher's id).
+   Stats/report/export consumers do not read attendance markedBy
+   (they aggregate by lecture teacher), so this attribution change
+   moves no number. */
+function markingFields(req, teacherId) {
+  return {
+    markedBy: req.actor.id,
+    markedByName: req.actor.name || req.actor.id,
+    ...(teacherId && teacherId !== req.actor.id ? { onBehalfOf: teacherId } : {}),
+  };
+}
+async function auditFirstMark(req, lecture, student, newStatus, method, teacherId) {
+  await addAudit({
+    type: 'attendance-mark', ...auditActor(req),
+    studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+    lectureId: lecture.id, ...lectureSnapshot(lecture),
+    oldStatus: '', newStatus,
+    ...(teacherId && teacherId !== req.actor.id ? { onBehalfOf: teacherId } : {}),
+    reason: `Attendance marked ${newStatus} (${method})${teacherId && teacherId !== req.actor.id ? ` on behalf of teacher ${teacherId}` : ''}`,
+  });
 }
 
 /* Attendance / card audit trail: who did what, when, and (for attendance
@@ -1460,9 +1587,10 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
     await auditAuth('login-failed', 'teacher', id, t.name, 'Teacher login refused — account deactivated');
     return res.status(403).json({ ok: false, error: 'This teacher account has been deactivated — contact the Super Admin.' });
   }
+  maybeRehash(t, 'password', password);
   t.lastLogin = new Date().toISOString();
   store.persist();
-  const { password: _pw, passwordResetOtp: _otp, ...safe } = t;
+  const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = t;
   /* Perf (login): throttle-clear, audit append and session create
      are independent writes — one parallel batch instead of three
      sequential Atlas round trips. The session is still durable
@@ -1512,6 +1640,7 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
      every demo account) sign in exactly as before — MFA is never
      forced. A legacy authenticator-app enrolment is migrated off
      here (never a lockout). */
+  maybeRehash(a, 'password', password);
   if (migrateLegacyMfa(a)) {
     store.persist();
     await auditAuth('mfa-legacy-disabled', 'admin', a.id, a.name, `${roleName} authenticator-app MFA switched off (email OTP is the MFA method now) — enrol email OTP in Settings`);
@@ -1598,6 +1727,7 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
       auditAuth('login-failed', 'student', roll, s.name, 'Failed student login — invalid password')]);
     return res.status(401).json({ ok: false, error: 'Invalid College Roll No. or password' });
   }
+  maybeRehash(s, 'passwordHash', password);
   const [token] = await Promise.all([
     issueSession('student', s.id, s.name),
     throttle.success(acctKey),
@@ -1761,7 +1891,7 @@ app.post(['/api/auth/admin-reset-otp-request', '/api/auth/admin/reset-otp-reques
   }
   const generic = {
     ok: true,
-    message: 'If this login ID belongs to an HOD account with an email address on record, a 6-digit OTP code has been emailed to that address. It works once and expires in 10 minutes. If the email does not arrive, use "Request Super Admin approval" below.',
+    message: 'If this login ID belongs to an HOD account with an email address on record, a 6-digit OTP code has been emailed to that address. It works once and expires in 5 minutes. If the email does not arrive, use "Request Super Admin approval" below.',
   };
   const a = adminByLoginId(id);
   const email = a ? String(a.email || a.mfaEmail || '').trim() : '';
@@ -1774,7 +1904,7 @@ app.post(['/api/auth/admin-reset-otp-request', '/api/auth/admin/reset-otp-reques
   const masked = mfa.maskEmail(email);
   const sentMessage = {
     ok: true, maskedEmail: masked,
-    message: `A 6-digit OTP code has been emailed to your registered email ${masked}. It works once and expires in 10 minutes. If the email does not arrive, use "Request Super Admin approval" below.`,
+    message: `A 6-digit OTP code has been emailed to your registered email ${masked}. It works once and expires in 5 minutes. If the email does not arrive, use "Request Super Admin approval" below.`,
   };
   const now = Date.now();
   const live = a.passwordResetOtp;
@@ -1785,22 +1915,8 @@ app.post(['/api/auth/admin-reset-otp-request', '/api/auth/admin/reset-otp-reques
   }
   const code = mfa.generateOtp();
   try {
-    await mailer.sendMail({
-      to: email,
-      subject: 'RollSync password reset OTP code',
-      text: [
-        `Hello ${a.name || ''},`,
-        '',
-        `Your RollSync one-time code is: ${code}`,
-        '',
-        'Use it to reset your HOD account password on the RollSync login screen.',
-        'It works once and expires in 10 minutes.',
-        'If you did not request this code, ignore this email —',
-        'your account is safe, and never share this code with anyone.',
-        '',
-        '— RollSync (Govt. Graduate College Samanabad, Faisalabad)',
-      ].join('\n'),
-    });
+    const mail = passwordReset.resetOtpEmail({ name: a.name, code });
+    await mailer.sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html });
   } catch (err) {
     /* Never fake a send: no OTP is stored, the failure is audited,
        and the conditional message already points at the approval
@@ -1810,7 +1926,7 @@ app.post(['/api/auth/admin-reset-otp-request', '/api/auth/admin/reset-otp-reques
   }
   a.passwordResetOtp = {
     hash: mfa.hashOtp(code),
-    expiresAt: new Date(now + mfa.OTP_TTL_MS).toISOString(),
+    expiresAt: new Date(now + passwordReset.RESET_OTP_TTL_MS).toISOString(),
     sentAt: new Date(now).toISOString(),
     attempts: 0,
   };
@@ -1916,7 +2032,7 @@ app.post(['/api/auth/teacher-reset-otp-request', '/api/auth/teacher/reset-otp-re
   }
   const generic = {
     ok: true,
-    message: 'If this Teacher ID belongs to a teacher account with an email address on record, a 6-digit OTP code has been emailed to that address. It works once and expires in 10 minutes. If the email does not arrive, ask the Super Admin to reset your password.',
+    message: 'If this Teacher ID belongs to a teacher account with an email address on record, a 6-digit OTP code has been emailed to that address. It works once and expires in 5 minutes. If the email does not arrive, ask the Super Admin to reset your password.',
   };
   const t = db().teachers.find((x) => x.teacherId === id);
   const email = t ? String(t.email || '').trim() : '';
@@ -1926,7 +2042,7 @@ app.post(['/api/auth/teacher-reset-otp-request', '/api/auth/teacher/reset-otp-re
   const masked = mfa.maskEmail(email);
   const sentMessage = {
     ok: true, maskedEmail: masked,
-    message: `A 6-digit OTP code has been emailed to your registered email ${masked}. It works once and expires in 10 minutes. If the email does not arrive, ask the Super Admin to reset your password.`,
+    message: `A 6-digit OTP code has been emailed to your registered email ${masked}. It works once and expires in 5 minutes. If the email does not arrive, ask the Super Admin to reset your password.`,
   };
   const now = Date.now();
   const live = t.passwordResetOtp;
@@ -1937,29 +2053,15 @@ app.post(['/api/auth/teacher-reset-otp-request', '/api/auth/teacher/reset-otp-re
   }
   const code = mfa.generateOtp();
   try {
-    await mailer.sendMail({
-      to: email,
-      subject: 'RollSync password reset OTP code',
-      text: [
-        `Hello ${t.name || ''},`,
-        '',
-        `Your RollSync one-time code is: ${code}`,
-        '',
-        'Use it to reset your teacher account password on the RollSync login screen.',
-        'It works once and expires in 10 minutes.',
-        'If you did not request this code, ignore this email —',
-        'your account is safe, and never share this code with anyone.',
-        '',
-        '— RollSync (Govt. Graduate College Samanabad, Faisalabad)',
-      ].join('\n'),
-    });
+    const mail = passwordReset.resetOtpEmail({ name: t.name, code });
+    await mailer.sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html });
   } catch (err) {
     await auditAuth('teacher-reset-otp-failed', 'teacher', t.teacherId, t.name, `Teacher password-reset OTP could not be emailed (${err && err.code === 'MAIL_NOT_CONFIGURED' ? 'email setup pending' : 'SMTP error'}) — Super Admin reset fallback remains`);
     return res.json(generic);
   }
   t.passwordResetOtp = {
     hash: mfa.hashOtp(code),
-    expiresAt: new Date(now + mfa.OTP_TTL_MS).toISOString(),
+    expiresAt: new Date(now + passwordReset.RESET_OTP_TTL_MS).toISOString(),
     sentAt: new Date(now).toISOString(),
     attempts: 0,
   };
@@ -2007,6 +2109,206 @@ app.post(['/api/auth/teacher-reset-redeem', '/api/auth/teacher/reset-redeem'], a
   res.json({ ok: true, message: 'Password updated — log in with your new password.' });
 });
 
+/* Unified Forgot Password (owner spec 2026-12-14): ONE common
+   workflow for Admin (Super Admin + HOD), Teacher and Student —
+   supersedes the HOD/Teacher-only scope above; those routes and
+   the staff-issued code / Super Admin approval fallbacks stay.
+   Step 1 request: registered email → 6-digit OTP emailed ONLY to
+   that registered address, 5 minutes, single-use, scrypt-hashed
+   in record.passwordReset, resend cooldown, account+IP throttle,
+   generic confirmation (no account enumeration; SMTP-unconfigured
+   is the one honest global 503). Step 2 verify: OTP checked with
+   attempt limit, consumed, and exchanged for a single-use reset
+   token (SHA-256 hash in record.passwordResetToken, 5 minutes).
+   Step 3 reset: strong-password policy + match + token, then the
+   password is set (scrypt), every session revoked, OTP/token
+   invalidated, confirmation email sent, all audit-logged. An OTP
+   or token is bound to the account(s) owning that registered
+   email — it can never reset a different account. */
+function resetAccountsByEmail(email) {
+  const norm = String(email || '').trim().toLowerCase();
+  if (!mfa.isValidEmail(norm)) return [];
+  const out = [];
+  for (const a of db().admins || []) {
+    const e = String(a.email || a.mfaEmail || '').trim().toLowerCase();
+    if (e === norm && a.active !== false) {
+      out.push({ role: 'admin', record: a, sessionId: a.id, auditId: a.loginId || a.id, name: a.name });
+    }
+  }
+  for (const t of db().teachers || []) {
+    if (String(t.email || '').trim().toLowerCase() === norm && t.active !== false) {
+      out.push({ role: 'teacher', record: t, sessionId: t.teacherId, auditId: t.teacherId, name: t.name });
+    }
+  }
+  for (const s of db().students || []) {
+    if (String(s.email || '').trim().toLowerCase() === norm && isActive(s)
+      && s.passwordHash && s.authStatus === 'active') {
+      out.push({ role: 'student', record: s, sessionId: s.id, auditId: s.collegeRoll, name: s.name });
+    }
+  }
+  return out;
+}
+const resetAcctKey = (email) => `acct:forgot-password:${crypto.createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex').slice(0, 24)}`;
+const FORGOT_GENERIC = 'If this email address is registered, a 6-digit OTP has been sent to it. It works once and expires in 5 minutes.';
+
+app.post('/api/auth/forgot-password/request', async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const acctKey = resetAcctKey(email);
+  if (!(await throttleGate(req, res, acctKey, THROTTLE_ACCOUNT))) return;
+  await throttleFailure(req, acctKey, THROTTLE_ACCOUNT);
+  if (!mailer.isConfigured()) {
+    return res.status(503).json({
+      ok: false, emailSetupPending: true,
+      error: 'Password reset by email is not available yet — email setup is pending on the server. Contact the Admin (Super Admin / college office) for assisted account recovery.',
+    });
+  }
+  const generic = {
+    ok: true, message: FORGOT_GENERIC,
+    expiresInSeconds: passwordReset.RESET_OTP_TTL_MS / 1000,
+    resendAfterSeconds: passwordReset.RESET_RESEND_COOLDOWN_MS / 1000,
+  };
+  const matches = resetAccountsByEmail(email);
+  const masked = mfa.maskEmail(email);
+  if (!matches.length) {
+    await auditAuth('password-reset-requested', 'system', masked, '', 'Forgot Password OTP requested for an unregistered email — generic reply, no email sent');
+    return res.json(generic);
+  }
+  const now = Date.now();
+  const cooling = matches.some((m) => m.record.passwordReset
+    && new Date(m.record.passwordReset.expiresAt).getTime() > now
+    && now - new Date(m.record.passwordReset.sentAt).getTime() < passwordReset.RESET_RESEND_COOLDOWN_MS);
+  if (cooling) {
+    await auditAuth('password-reset-requested', matches[0].role, matches[0].auditId, matches[0].name, `Forgot Password OTP resend held by cooldown for ${masked} (earlier code still valid)`);
+    return res.json(generic);
+  }
+  const code = passwordReset.generateOtp();
+  const mail = passwordReset.resetOtpEmail({ name: matches[0].name, code });
+  try {
+    await mailer.sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html });
+  } catch (err) {
+    await auditAuth('password-reset-failed', matches[0].role, matches[0].auditId, matches[0].name, `Forgot Password OTP could not be emailed to ${masked} (${err && err.code === 'MAIL_NOT_CONFIGURED' ? 'email setup pending' : 'SMTP error'}) — assisted recovery fallback remains`);
+    return res.json(generic);
+  }
+  const slot = {
+    hash: passwordReset.hashOtp(code),
+    expiresAt: new Date(now + passwordReset.RESET_OTP_TTL_MS).toISOString(),
+    sentAt: new Date(now).toISOString(),
+    attempts: 0,
+  };
+  for (const m of matches) {
+    m.record.passwordReset = { ...slot };
+    delete m.record.passwordResetToken;
+  }
+  store.persist();
+  await store.saveNow();
+  for (const m of matches) {
+    await auditAuth('password-reset-otp-sent', m.role, m.auditId, m.name, `Forgot Password OTP emailed to registered email ${masked}`);
+  }
+  store.persist();
+  return res.json(generic);
+});
+
+app.post('/api/auth/forgot-password/verify', async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const otp = String((req.body || {}).otp || '').trim();
+  const acctKey = resetAcctKey(email);
+  if (!(await throttleGate(req, res, acctKey, THROTTLE_ACCOUNT))) return;
+  const fail = async (status, error) => { await throttleFailure(req, acctKey, THROTTLE_ACCOUNT); return res.status(status).json({ ok: false, error }); };
+  const matches = resetAccountsByEmail(email).filter((m) => m.record.passwordReset);
+  if (!matches.length) return fail(401, 'Invalid or expired OTP code — request a new code and try again.');
+  const now = Date.now();
+  const live = matches.filter((m) => new Date(m.record.passwordReset.expiresAt).getTime() > now);
+  if (!live.length) {
+    for (const m of matches) delete m.record.passwordReset;
+    store.persist();
+    return fail(400, 'This OTP code has expired — request a new code and try again.');
+  }
+  const hit = live.find((m) => passwordReset.verifyOtp(otp, m.record.passwordReset.hash));
+  if (!hit) {
+    for (const m of live) {
+      m.record.passwordReset.attempts = (m.record.passwordReset.attempts || 0) + 1;
+      if (m.record.passwordReset.attempts >= passwordReset.RESET_MAX_ATTEMPTS) delete m.record.passwordReset;
+    }
+    store.persist();
+    await auditAuth('password-reset-failed', live[0].role, live[0].auditId, live[0].name, 'Forgot Password OTP verification failed (invalid code)');
+    return fail(401, 'Invalid or expired OTP code — check the code and try again.');
+  }
+  const token = passwordReset.generateResetToken();
+  for (const m of matches) delete m.record.passwordReset;
+  hit.record.passwordResetToken = {
+    hash: passwordReset.hashResetToken(token),
+    expiresAt: new Date(now + passwordReset.RESET_TOKEN_TTL_MS).toISOString(),
+    attempts: 0,
+  };
+  store.persist();
+  await store.saveNow();
+  await auditAuth('password-reset-otp-verified', hit.role, hit.auditId, hit.name, 'Forgot Password OTP verified; reset token issued');
+  store.persist();
+  return res.json({
+    ok: true, resetToken: token,
+    expiresInSeconds: passwordReset.RESET_TOKEN_TTL_MS / 1000,
+    message: 'OTP verified — set your new password.',
+  });
+});
+
+app.post('/api/auth/forgot-password/reset', async (req, res) => {
+  const { resetToken, newPassword, confirmPassword } = req.body || {};
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const acctKey = resetAcctKey(email);
+  if (!(await throttleGate(req, res, acctKey, THROTTLE_ACCOUNT))) return;
+  const fail = async (status, error, extra = {}) => { await throttleFailure(req, acctKey, THROTTLE_ACCOUNT); return res.status(status).json({ ok: false, error, ...extra }); };
+  if (newPassword !== confirmPassword) return res.status(400).json({ ok: false, error: 'The two passwords do not match.' });
+  const pwErr = passwordReset.resetPasswordError(newPassword);
+  if (pwErr) return res.status(400).json({ ok: false, error: pwErr });
+  const matches = resetAccountsByEmail(email).filter((m) => m.record.passwordResetToken);
+  const now = Date.now();
+  const live = matches.filter((m) => new Date(m.record.passwordResetToken.expiresAt).getTime() > now);
+  if (!live.length) {
+    for (const m of matches) delete m.record.passwordResetToken;
+    store.persist();
+    return fail(400, 'This password reset session has expired — start again from Forgot Password.', { restart: true });
+  }
+  const hit = live.find((m) => passwordReset.verifyResetToken(resetToken, m.record.passwordResetToken.hash));
+  if (!hit) {
+    for (const m of live) {
+      m.record.passwordResetToken.attempts = (m.record.passwordResetToken.attempts || 0) + 1;
+      if (m.record.passwordResetToken.attempts >= passwordReset.RESET_MAX_ATTEMPTS) delete m.record.passwordResetToken;
+    }
+    store.persist();
+    await auditAuth('password-reset-failed', live[0].role, live[0].auditId, live[0].name, 'Forgot Password reset refused (invalid reset token)');
+    return fail(401, 'Invalid password reset session — start again from Forgot Password.', { restart: true });
+  }
+  const rec = hit.record;
+  if (hit.role === 'student') {
+    rec.passwordHash = hashPassword(newPassword);
+    rec.authStatus = 'active';
+  } else {
+    rec.password = hashPassword(newPassword);
+    rec.mustChangePassword = false;
+  }
+  delete rec.passwordReset;
+  delete rec.passwordResetToken;
+  delete rec.passwordResetOtp;
+  delete rec.resetCodeHash;
+  delete rec.resetCodeExpiresAt;
+  store.persist();
+  await sessions.removeForUser(hit.role, hit.sessionId);
+  await store.saveNow();
+  await auditAuth('password-reset-completed', hit.role, hit.auditId, hit.name, 'Password reset via Forgot Password email OTP; all sessions revoked');
+  store.persist();
+  /* Password-change confirmation email (spec §9) — best-effort: the
+     reset itself already succeeded, a mail failure is audited and
+     never reported as a failed reset. */
+  try {
+    const mail = passwordReset.passwordChangedEmail({ name: hit.name });
+    await mailer.sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html });
+  } catch (err) {
+    await auditAuth('password-reset-failed', hit.role, hit.auditId, hit.name, `Password-change confirmation email could not be sent (${err && err.code === 'MAIL_NOT_CONFIGURED' ? 'email setup pending' : 'SMTP error'})`);
+  }
+  await throttle.success(acctKey);
+  return res.json({ ok: true, message: 'Password reset successfully — log in with your new password.' });
+});
+
 /* Everything below this line requires a valid session token. */
 app.use(requireAuth);
 
@@ -2036,10 +2338,13 @@ app.post('/api/auth/change-password', async (req, res) => {
   if (a.role === 'student' && (!a.record.passwordHash || a.record.authStatus !== 'active')) {
     return res.status(400).json({ ok: false, error: 'Your student login is not activated yet — use "First time? Activate your account" on the login screen to set a password first.' });
   }
+  if (!(await recheckGate(req, res))) return;
   const stored = a.role === 'student' ? a.record.passwordHash : a.record.password;
   if (!verifyPassword(currentPassword, stored)) {
+    await recheckFailure(req);
     return res.status(401).json({ ok: false, error: 'Current password is incorrect.' });
   }
+  await recheckSuccess(req);
   /* Phase 2 security (DP-H): staff (Admin/HOD/Teacher) new passwords
      need 8+ characters with a letter and a number; students keep
      the 6-character rule. Existing passwords keep working until
@@ -2131,10 +2436,13 @@ app.post('/api/auth/mfa/setup', async (req, res) => {
   if (a.mfaEnabled === true) {
     return res.status(400).json({ ok: false, error: 'MFA is already enabled for this account — disable it first if you want to set it up again.' });
   }
+  if (!(await recheckGate(req, res))) return;
   const { password } = req.body || {};
   if (!password || !verifyPassword(password, a.password)) {
+    await recheckFailure(req);
     return res.status(401).json({ ok: false, error: 'Current password is incorrect.' });
   }
+  await recheckSuccess(req);
   const email = String((req.body || {}).email || a.email || '').trim().toLowerCase();
   if (!mfa.isValidEmail(email)) {
     return res.status(400).json({ ok: false, error: 'Enter a valid email address — the OTP code will be sent there.' });
@@ -2207,10 +2515,13 @@ app.post('/api/auth/mfa/send-code', async (req, res) => {
   if (!['disable', 'recovery'].includes(purpose)) {
     return res.status(400).json({ ok: false, error: 'Unknown MFA code purpose.' });
   }
+  if (!(await recheckGate(req, res))) return;
   const { password } = req.body || {};
   if (!password || !verifyPassword(password, a.password)) {
+    await recheckFailure(req);
     return res.status(401).json({ ok: false, error: 'Current password is incorrect.' });
   }
+  await recheckSuccess(req);
   if (!mailer.isConfigured()) return emailSetupPending(res);
   try {
     const issued = await issueMfaOtp(a, purpose);
@@ -2232,10 +2543,13 @@ app.post('/api/auth/mfa/disable', async (req, res) => {
   if (a.mfaEnabled !== true) {
     return res.status(400).json({ ok: false, error: 'MFA is not enabled for this account.' });
   }
+  if (!(await recheckGate(req, res))) return;
   const { password, code } = req.body || {};
   if (!password || !verifyPassword(password, a.password)) {
+    await recheckFailure(req);
     return res.status(401).json({ ok: false, error: 'Current password is incorrect.' });
   }
+  await recheckSuccess(req);
   const verdict = verifyMfaCode(a, String(code || '').trim(), ['disable', 'recovery']);
   if (!verdict.ok) {
     store.persist();
@@ -2265,10 +2579,13 @@ app.post('/api/auth/mfa/recovery-codes', async (req, res) => {
   if (a.mfaEnabled !== true) {
     return res.status(400).json({ ok: false, error: 'MFA is not enabled for this account.' });
   }
+  if (!(await recheckGate(req, res))) return;
   const { password, code } = req.body || {};
   if (!password || !verifyPassword(password, a.password)) {
+    await recheckFailure(req);
     return res.status(401).json({ ok: false, error: 'Current password is incorrect.' });
   }
+  await recheckSuccess(req);
   const verdict = verifyMfaCode(a, String(code || '').trim(), ['disable', 'recovery']);
   if (!verdict.ok) {
     store.persist();
@@ -2303,14 +2620,14 @@ app.get('/api/bootstrap', ah(async (req, res) => {
      arrive complete for the admin, active-only for other roles. */
   const academic = academicView(a.role);
   if (a.role === 'admin') {
-    return res.json({ teachers: teachers.map(({ password, passwordResetOtp, ...t }) => t), subjects, students: students.map((s) => safeStudent(s)), academic });
+    return res.json({ teachers: teachers.map(({ password, passwordResetOtp, passwordReset, passwordResetToken, ...t }) => t), subjects, students: students.map((s) => safeStudent(s)), academic });
   }
   if (a.role === 'teacher') {
     const tas = await loadTeachingAssignments();
     return res.json({
       teachers: teachers.map((t) => ({ id: t.id, teacherId: t.teacherId, name: t.name, department: t.department, shift: t.shift })),
       subjects: subjects.filter((x) => x.active !== false),
-      students: students.filter((x) => studentScopeAssigned(a.record, x, tas)).map((x) => safeStudent(x, { gcRoll: false })),
+      students: students.filter((x) => studentScopeAssigned(a.record, x, tas)).map((x) => safeStudent(x, { gcRoll: false, qr: false })),
       academic,
     });
   }
@@ -2345,7 +2662,7 @@ app.get('/api/students', ah(async (req, res) => {
   if (q.status === 'active') list = list.filter((s) => s.active !== false);
   else if (q.status === 'inactive') list = list.filter((s) => s.active === false);
   const forTeacher = req.actor.role === 'teacher';
-  res.json({ ok: true, students: list.map((s) => safeStudent(s, { gcRoll: !forTeacher })) });
+  res.json({ ok: true, students: list.map((s) => safeStudent(s, { gcRoll: !forTeacher, qr: !forTeacher })) });
 }));
 
 app.post('/api/students', async (req, res) => {
@@ -2433,7 +2750,7 @@ app.post('/api/students', async (req, res) => {
     reason: `Student registered (${st.department}, ${st.session}, ${st.shift}); QR ID card issued (version 1)`,
   });
   store.persist();
-  res.json({ ok: true, student: safeStudent(st) });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }) });
 });
 
 /* Bulk CSV import. The client previews and flags rows first; this endpoint
@@ -2449,6 +2766,11 @@ app.post('/api/students/bulk', async (req, res) => {
     return res.status(403).json({ ok: false, error: 'CSV import is disabled for your account — contact the Super Admin.' });
   }
   const rows = Array.isArray(req.body && req.body.students) ? req.body.students : [];
+  /* Bulk cap (security-complete): at most 500 rows per request, so
+     one call cannot monopolise the instance / bloat the document. */
+  if (rows.length > 500) {
+    return res.status(400).json({ ok: false, error: `Too many rows — import at most 500 students per request (you sent ${rows.length}). Split the file and import in batches.` });
+  }
   const required = ['name', 'collegeRoll', 'gcRoll', 'phone', 'email', 'department', 'session', 'shift'];
   const seen = new Set(db().students.map((s) => s.collegeRoll));
   const bulkTeachingAssignments = req.actor.role === 'teacher' ? await loadTeachingAssignments() : [];
@@ -2538,7 +2860,7 @@ app.post('/api/students/bulk', async (req, res) => {
     if (rowGroup.group) { st.groupId = rowGroup.group.id; st.groupName = rowGroup.group.name; }
     db().students.push(st);
     imported++;
-    results.push({ row, collegeRoll: roll, ok: true, student: safeStudent(st) });
+    results.push({ row, collegeRoll: roll, ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }) });
   });
   if (imported) store.persist();
   /* Phase 6: the summary separates duplicate rejections from other
@@ -2915,7 +3237,7 @@ app.post('/api/students/:id/reissue-card', ah(async (req, res) => {
     relatedId: st.id,
   });
   store.persist();
-  res.json({ ok: true, student: safeStudent(st), cardVersion: st.cardVersion, cardStatus: st.cardStatus, cardIssuanceId: st.cardIssuanceId });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }), cardVersion: st.cardVersion, cardStatus: st.cardStatus, cardIssuanceId: st.cardIssuanceId });
 }));
 
 /* Phase 3 (production-readiness): Admin/HOD sets the CURRENT card
@@ -2971,19 +3293,49 @@ app.post('/api/students/:id/card-status', ah(async (req, res) => {
 /* Phase 3: card status/version/issuance + history. Admin/HOD see
    the full issuance + status-event history; the student himself
    sees his current card only; teachers and other students are
-   refused (403 — existence of another student's card record is
-   not revealed beyond the staff roster they already see). */
+   refused here (card PRINT for a teacher is the separate
+   single-student route below). */
 app.get('/api/students/:id/card', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
   if (req.actor.role === 'admin') {
-    return res.json({ ok: true, studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, card: cardView(st), ...cardHistoryView(st) });
+    return res.json({ ok: true, studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, student: safeStudent(st), card: cardView(st), ...cardHistoryView(st) });
   }
   if (req.actor.role === 'student' && req.actor.id === st.id) {
-    return res.json({ ok: true, studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, card: cardView(st) });
+    return res.json({ ok: true, studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, student: safeStudent(st), card: cardView(st) });
   }
   return res.status(403).json({ ok: false, error: 'Forbidden — card history is Admin/HOD only; a student can view his own current card.' });
+}));
+
+/* Single-card print (security-complete): bulk teacher responses no
+   longer carry qrPayload, so printing/viewing ONE card goes through
+   this route — Admin/HOD any student, a teacher only his assigned
+   students (audit-logged, no GC Roll, no history), a student only
+   himself. */
+app.get('/api/students/:id/card-print', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
+  const st = studentById(req.params.id);
+  if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
+  if (req.actor.role === 'admin') {
+    return res.json({ ok: true, student: safeStudent(st), card: cardView(st) });
+  }
+  if (req.actor.role === 'student' && req.actor.id === st.id) {
+    return res.json({ ok: true, student: safeStudent(st), card: cardView(st) });
+  }
+  if (req.actor.role === 'teacher') {
+    if (!studentScopeAssigned(req.actor.record, st, await loadTeachingAssignments())) {
+      return res.status(403).json({ ok: false, error: 'This student is not in your assigned classes.' });
+    }
+    await addAudit({
+      type: 'card-access', ...auditActor(req),
+      studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll,
+      reason: `Teacher viewed/printed QR ID card for ${st.name} (${st.collegeRoll})`,
+    });
+    store.persist();
+    return res.json({ ok: true, student: safeStudent(st, { gcRoll: false }), card: cardView(st) });
+  }
+  return res.status(403).json({ ok: false, error: 'Forbidden — you cannot view this student card.' });
 }));
 
 
@@ -3008,7 +3360,7 @@ app.post('/api/students/:id/photo', ah(async (req, res) => {
   st.photo = studentPhotoRecord(vp, req.actor.id);
   await addAudit({ type: 'student-photo-upload', ...auditActor(req), studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, reason: `Student photo ${req.actor.role === 'student' ? 'uploaded by student himself' : 'uploaded by staff'} (${vp.mime}, ${vp.size} bytes)` });
   store.persist();
-  res.json({ ok: true, student: safeStudent(st) });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }) });
 }));
 app.delete('/api/students/:id/photo', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
@@ -3020,7 +3372,7 @@ app.delete('/api/students/:id/photo', ah(async (req, res) => {
     await addAudit({ type: 'student-photo-remove', ...auditActor(req), studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll, reason: 'Student photo removed' });
     store.persist();
   }
-  res.json({ ok: true, student: safeStudent(st) });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }) });
 }));
 
 /* Staff-issued student password reset code (DP-3): the Super Admin, or
@@ -3146,7 +3498,7 @@ app.put('/api/admins/:id', async (req, res) => {
     const email = String(b.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ ok: false, error: 'Email is required — it cannot be removed (password-reset OTP is sent there).' });
     if (!mfa.isValidEmail(email)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
-    if (email !== String(t.email || '')) { t.email = email; delete t.passwordResetOtp; changed.push('email'); }
+    if (email !== String(t.email || '')) { t.email = email; delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken; changed.push('email'); }
   }
   await addAudit({
     type: 'admin-edit', ...auditActor(req),
@@ -3172,7 +3524,7 @@ app.post('/api/admins/:id/reset-password', async (req, res) => {
   const newSecret = String(password);
   t.password = hashPassword(newSecret);
   t.mustChangePassword = true;
-  delete t.resetCodeHash; delete t.resetCodeExpiresAt; delete t.passwordResetOtp;
+  delete t.resetCodeHash; delete t.resetCodeExpiresAt; delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
   await addAudit({
     type: 'admin-reset', ...auditActor(req),
     reason: `HOD password reset by Super Admin: ${t.name} (${t.loginId || t.id}) — all sessions signed out; must set his own password at next login`,
@@ -3188,7 +3540,7 @@ app.post('/api/admins/:id/deactivate', async (req, res) => {
   const t = adminTargetOr404(req, res); if (!t) return;
   if (refuseRootTarget(res, t)) return;
   t.active = false;
-  delete t.resetCodeHash; delete t.resetCodeExpiresAt; delete t.passwordResetOtp;
+  delete t.resetCodeHash; delete t.resetCodeExpiresAt; delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
   await addAudit({
     type: 'admin-deactivate', ...auditActor(req),
     reason: `HOD account deactivated: ${t.name} (${t.loginId || t.id}) — all sessions signed out; login refused until reactivated`,
@@ -3315,7 +3667,7 @@ app.post('/api/teachers', ah(async (req, res) => {
     reason: `Teacher account created: ${t.name} (${t.teacherId})`,
   });
   store.persist();
-  const { password: _pw, passwordResetOtp: _otp, ...safe } = t;
+  const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = t;
   res.json({ ok: true, teacher: safe });
 }));
 
@@ -3395,9 +3747,9 @@ app.put('/api/teachers/:id', async (req, res) => {
     t.active = b.active;
     activationEvent = b.active ? 'teacher-reactivate' : 'teacher-deactivate';
   }
-  if (changed.includes('email')) delete t.passwordResetOtp;
+  if (changed.includes('email')) delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
   if (activationEvent === 'teacher-deactivate') {
-    delete t.passwordResetOtp;
+    delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
     await addAudit({
       type: 'teacher-deactivate', ...auditActor(req),
       reason: `Teacher deactivated: ${t.name} (${t.teacherId}) — sessions revoked; login, scanning, marking and leave decisions blocked`,
@@ -3417,7 +3769,7 @@ app.put('/api/teachers/:id', async (req, res) => {
     }
     store.persist();
   }
-  const { password: _pw, passwordResetOtp: _otp, ...safe } = t;
+  const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = t;
   res.json({ ok: true, teacher: safe });
 });
 
@@ -3436,7 +3788,7 @@ app.get('/api/admin/teachers', (req, res) => {
   if (q.department) list = list.filter((t) => t.department === String(q.department));
   if (q.status === 'active') list = list.filter((t) => t.active !== false);
   else if (q.status === 'inactive') list = list.filter((t) => t.active === false);
-  res.json({ ok: true, teachers: list.map(({ password, passwordResetOtp, ...t }) => t) });
+  res.json({ ok: true, teachers: list.map(({ password, passwordResetOtp, passwordReset, passwordResetToken, ...t }) => t) });
 });
 
 /* Phase 7 (G-11): there is deliberately NO teacher-delete route.
@@ -3455,7 +3807,7 @@ app.post('/api/teachers/:id/reset-password', async (req, res) => {
   const teacherResetPwErr = staffPasswordError(password);
   if (teacherResetPwErr) return res.status(400).json({ ok: false, error: teacherResetPwErr });
   t.password = hashPassword(String(password));
-  delete t.passwordResetOtp;
+  delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
   /* Phase 7: an Admin-set password is temporary — the teacher must
      replace it with his own at next login. */
   t.mustChangePassword = true;
@@ -3535,7 +3887,9 @@ app.post('/api/admin/reset-demo', async (req, res) => {
      gate runs BEFORE the admin check so the answer is a plain 404,
      exactly like any unknown route. */
   if (!demoResetEnabled()) return res.status(404).json({ ok: false, error: 'Not found' });
-  if (!requireAdmin(req, res)) return;
+  /* Wiping all data is root-only: an HOD's college-wide admin rights
+     do not include demo reset. */
+  if (!requireSuperAdmin(req, res)) return;
   const adminRecord = req.actor.record;
   store.reset();
   /* Phase 3: the record collections are reset to the seed's records
@@ -4520,7 +4874,9 @@ app.get('/api/teacher-attendance/export', ah(async (req, res) => {
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ ok: false, error: 'Month must be YYYY-MM.' });
   const all = (await records.listTeacherAttendance()).filter((r) => r.date.startsWith(month))
     .sort((a, b) => a.date.localeCompare(b.date) || a.teacherName.localeCompare(b.teacherName));
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  /* Formula-injection guard (same as report exports): a remarks /
+     name cell starting with = + - @ must not execute in Excel. */
+  const esc = (v) => `"${String(exportLib.guardCell(String(v ?? ''))).replace(/"/g, '""')}"`;
   const lines = ['Date,Teacher ID,Teacher,Department,Status,Remarks,Marked By'];
   for (const r of all) lines.push([r.date, r.teacherId, r.teacherName, r.department, r.status, r.remarks || '', r.markedByName || r.markedBy || ''].map(esc).join(','));
   await addAudit({ type: 'teacher-attendance-export', ...auditActor(req), reason: `Teacher attendance exported for ${month} (${all.length} records)` });
@@ -4702,7 +5058,7 @@ app.post('/api/lectures/:id/close', ah(async (req, res) => {
   if (unmarked.length && b.markRemainingAbsent) {
     for (const st of unmarked) {
       const { inserted } = await records.insertAttendance({
-        id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', markedBy: lecture.teacherId,
+        id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', ...markingFields(req, lecture.teacherId),
         method: 'Manual', markedAt: new Date().toISOString(),
       });
       if (inserted) markedAbsent++;
@@ -4952,7 +5308,7 @@ function requireLectureOpen(res, lecture) {
    never receive GC Roll numbers (an activation-time identity proof). */
 async function scopeRosterForActor(lecture, actorRole) {
   const roster = await rosterFor(lecture);
-  if (actorRole === 'teacher') return roster.map((x) => safeStudent(x, { gcRoll: false }));
+  if (actorRole === 'teacher') return roster.map((x) => safeStudent(x, { gcRoll: false, qr: false }));
   return roster.map((x) => safeStudent(x));
 }
 
@@ -4984,7 +5340,7 @@ app.post('/api/lectures/roster', ah(async (req, res) => {
   }, x));
   if (!existing) {
     const roster = scopeStudents.map((x) => ({ ...x, status: null }));
-    return res.json({ ok: true, lecture: null, roster: req.actor.role === 'teacher' ? roster.map((x) => safeStudent(x, { gcRoll: false })) : roster.map((x) => safeStudent(x)) });
+    return res.json({ ok: true, lecture: null, roster: req.actor.role === 'teacher' ? roster.map((x) => safeStudent(x, { gcRoll: false, qr: false })) : roster.map((x) => safeStudent(x)) });
   }
   res.json({ ok: true, lecture: existing, roster: await scopeRosterForActor(existing, req.actor.role) });
 }));
@@ -5066,7 +5422,7 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
      "already marked" with the winning record, never a 500 and never
      a second record. */
   const { record, inserted } = await records.insertAttendance({
-    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: newStatus, markedBy: teacherId,
+    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: newStatus, ...markingFields(req, teacherId),
     /* Phase 7 (G-10): every record is born with its method + time. */
     method: 'Manual', markedAt: new Date().toISOString(),
   });
@@ -5074,6 +5430,10 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
   if (!inserted) {
     return res.json({ ok: true, lecture, record, studentName: student.name, alreadyMarked: true });
   }
+  /* First marks are audit-logged too (security-complete), not only
+     corrections: old '' -> new status, actor, lecture, student. */
+  await auditFirstMark(req, lecture, student, newStatus, 'Manual', teacherId);
+  store.persist();
   await maybeWarnLowAttendance(student.id);
   res.json({ ok: true, lecture, record, studentName: student.name });
 }));
@@ -5158,16 +5518,19 @@ app.post('/api/attendance/scan', ah(async (req, res) => {
     store.persist();
     return res.json({ ok: true, corrected: true, lecture, record: rec, studentName: student.name });
   }
+  const scanMethod = String(b.method || '').trim() === 'Photo' ? 'Photo' : 'QR';
   const { record, inserted } = await records.insertAttendance({
-    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: 'Present', markedBy: teacherId,
+    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: 'Present', ...markingFields(req, teacherId),
     /* Phase 7 (G-10): a scan is 'Photo' only when the client says
        the card was read from a photo; otherwise it is a QR scan. */
-    method: String(b.method || '').trim() === 'Photo' ? 'Photo' : 'QR', markedAt: new Date().toISOString(),
+    method: scanMethod, markedAt: new Date().toISOString(),
   });
   store.persist();
   if (!inserted) {
     return res.json({ ok: true, alreadyMarked: true, lecture, record, studentName: student.name, message: `${student.name} is already marked present for this lecture.` });
   }
+  await auditFirstMark(req, lecture, student, 'Present', scanMethod, teacherId);
+  store.persist();
   await maybeWarnLowAttendance(student.id);
   res.json({ ok: true, lecture, record, studentName: student.name });
 }));
@@ -5194,7 +5557,7 @@ app.post('/api/attendance/mark-all-absent', ah(async (req, res) => {
   const roster = await rosterFor(lecture);
   for (const st of roster) {
     if (!st.status && isActive(st)) {
-      const { inserted } = await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', markedBy: teacherId, method: 'Manual', markedAt: new Date().toISOString() });
+      const { inserted } = await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', ...markingFields(req, teacherId), method: 'Manual', markedAt: new Date().toISOString() });
       if (inserted) { marked++; newlyAbsent.push(st.id); }
     }
   }
@@ -5632,7 +5995,7 @@ async function scopedStudentPercentages(data, f, subject, teacherId, actorRole) 
        exactly (it pre-filtered by sameScope before the scaling fix). */
     const agg = stats.summarise(stats.studentRowsIndexed(idx, x, rowIndex).filter((r) => stats.sameScope(r.lecture, x)), policy);
     return {
-      student: safeStudent(x, { gcRoll: actorRole !== 'teacher' }), present: agg.present, late: agg.late, absent: agg.absent, leave: agg.leave,
+      student: safeStudent(x, { gcRoll: actorRole !== 'teacher', qr: actorRole !== 'teacher' }), present: agg.present, late: agg.late, absent: agg.absent, leave: agg.leave,
       notMarked: agg.notMarked, total: agg.eligible, percentage: agg.percentage,
     };
   });
@@ -5664,7 +6027,7 @@ app.get('/api/reports/absent-today', ah(async (req, res) => {
   const seen = new Map();
   absentRecs.forEach((a) => {
     const st = studentById(a.studentId);
-    if (st && !seen.has(st.id)) seen.set(st.id, { student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }), subject: (byId.get(a.lectureId) || {}).subject || '' });
+    if (st && !seen.has(st.id)) seen.set(st.id, { student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }), subject: (byId.get(a.lectureId) || {}).subject || '' });
   });
   res.json({ ok: true, date: today, absent: [...seen.values()] });
 }));
@@ -5827,7 +6190,21 @@ app.put('/api/teacher/profile', ah(async (req, res) => {
     const email = String(body.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ ok: false, error: 'Email is required.' });
     if (!mfa.isValidEmail(email)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
-    if (email !== String(t.email || '')) { changes.push({ field: 'email', from: t.email ?? '', to: email }); t.email = email; delete t.passwordResetOtp; }
+    if (email !== String(t.email || '')) {
+      /* The email receives password-reset OTPs, so changing it
+         (including setting it the first time) requires proving the
+         current password — a hijacked session alone must not be
+         able to redirect account recovery. Throttled like every
+         other password re-check; the change is audit-logged below. */
+      if (!(await recheckGate(req, res))) return;
+      const presented = body.currentPassword !== undefined ? body.currentPassword : body.password;
+      if (!presented || !verifyPassword(presented, t.password)) {
+        await recheckFailure(req);
+        return res.status(403).json({ ok: false, error: 'Enter your current password to change your email address.' });
+      }
+      await recheckSuccess(req);
+      changes.push({ field: 'email', from: t.email ?? '', to: email }); t.email = email; delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
+    }
   }
   if (body.phone !== undefined) {
     const rawPhone = String(body.phone || '').trim();
@@ -5835,7 +6212,7 @@ app.put('/api/teacher/profile', ah(async (req, res) => {
     if (rawPhone && !canon) return res.status(400).json({ ok: false, error: PHONE_ERROR });
     if (canon !== String(t.phone || '')) { changes.push({ field: 'phone', from: t.phone ?? '', to: canon }); t.phone = canon; }
   }
-  const { password: _pw, passwordResetOtp: _otp, ...safe } = t;
+  const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = t;
   if (!changes.length) return res.json({ ok: true, teacher: safe, unchanged: true });
   store.persist();
   await store.saveNow();
@@ -5914,7 +6291,7 @@ app.get('/api/student/:id/summary', ah(async (req, res) => {
     (!q.status || (String(q.status) === 'Cancelled' ? l.lectureStatus === 'Cancelled' : l.status === String(q.status))));
   res.json({
     ok: true,
-    student: safeStudent(s, { gcRoll: !forTeacher }),
+    student: safeStudent(s, { gcRoll: !forTeacher, qr: !forTeacher }),
     /* Phase 7 (G-15): the CONFIGURED defaulter threshold, so the
        portal's warning chips never hardcode 75. */
     threshold: defaulterThreshold(),
@@ -6135,6 +6512,11 @@ app.post('/api/leaves', ah(async (req, res) => {
       return res.status(500).json({ ok: false, error: 'The document could not be saved — please try submitting again.' });
     }
   }
+  await addAudit({
+    type: 'leave-submitted', ...auditActor(req),
+    leaveId: leave.id, studentId: s.id, studentName: s.name, collegeRoll: s.collegeRoll,
+    reason: `Leave application submitted: ${leave.leaveType} from ${leave.fromDate} to ${leave.toDate}${leave.document ? ' (with supporting document)' : ''}`,
+  });
   store.persist();
   /* Phase 5: the Super Admin and the student's assigned teachers are
      notified of the new application. */
@@ -6822,6 +7204,13 @@ app.post('/api/disputes', ah(async (req, res) => {
     createdAt: new Date().toISOString(), decidedAt: null,
   };
   disputesList().push(dispute);
+  await addAudit({
+    type: 'dispute-filed', ...auditActor(req),
+    disputeId: dispute.id, studentId: s.id, studentName: s.name, collegeRoll: s.collegeRoll,
+    lectureId: lecture.id, ...lectureSnapshot(lecture),
+    oldStatus: record.status, newStatus: requestedStatus,
+    reason: `Correction request filed for ${lecture.subject} (${lecture.date}): ${record.status} -> ${requestedStatus} — ${reason}`,
+  });
   store.persist();
   const payload = {
     type: 'attendance-dispute',
@@ -6930,15 +7319,57 @@ app.put('/api/students/:id', ah(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
+  const b = req.body || {};
   if (req.actor.role === 'teacher') {
-    if (!studentScopeAssigned(req.actor.record, st, await loadTeachingAssignments())) {
+    const tas = await loadTeachingAssignments();
+    if (!studentScopeAssigned(req.actor.record, st, tas)) {
       return res.status(403).json({ ok: false, error: 'This student is not in your assigned classes.' });
     }
-    if (req.body && typeof req.body.active === 'boolean' && req.body.active !== (st.active !== false)) {
+    if (typeof b.active === 'boolean' && b.active !== (st.active !== false)) {
       return res.status(403).json({ ok: false, error: 'Only the Super Admin can deactivate or reactivate a student.' });
     }
+    /* Identity fields are Admin-only (security-complete): College
+       Roll is the student's login id and GC Roll is his activation
+       proof — a teacher edit must never rewrite either. Sending the
+       unchanged value (full-form clients) is fine. Checked BEFORE
+       any mutation, like the destination check below. */
+    if (b.collegeRoll !== undefined && String(b.collegeRoll).trim() !== String(st.collegeRoll)) {
+      return res.status(403).json({ ok: false, error: 'Only the Super Admin can change a student\u2019s College Roll No.' });
+    }
+    if (b.gcRoll !== undefined && String(b.gcRoll).trim() !== '' && String(b.gcRoll).trim() !== String(st.gcRoll)) {
+      return res.status(403).json({ ok: false, error: 'Only the Super Admin can change a student\u2019s GC Roll No.' });
+    }
+    /* Destination scope: if the edit moves the student (department /
+       programme / session / semester / shift / group), the
+       DESTINATION must also be inside the teacher's assigned
+       classes — a teacher cannot move a student out of his scope
+       (or into a class he does not teach). */
+    const destProgramRaw = b.program !== undefined ? b.program : b.programme;
+    const destination = {
+      department: b.department !== undefined ? String(b.department).trim() : st.department,
+      program: destProgramRaw !== undefined ? String(destProgramRaw).trim() : st.program,
+      session: b.session !== undefined ? String(b.session).trim() : st.session,
+      semester: b.semester !== undefined ? String(b.semester).trim() : st.semester,
+      shift: b.shift !== undefined ? canonicalShiftName(b.shift) : st.shift,
+      groupId: b.groupId !== undefined ? (String(b.groupId || '').trim() || null) : (st.groupId || null),
+    };
+    if (b.groupId !== undefined || b.groupName !== undefined || b.group !== undefined) {
+      const resolvedDest = resolveStudentGroup({
+        groupId: b.groupId, groupName: b.groupName || b.group,
+        department: destination.department, program: destination.program,
+        session: destination.session, semester: destination.semester, shift: destination.shift,
+      }, st.groupId);
+      if (resolvedDest.error) return res.status(400).json({ ok: false, error: resolvedDest.error });
+      destination.groupId = resolvedDest.group ? resolvedDest.group.id : null;
+    }
+    const scopeMoved = destination.department !== st.department || destination.program !== st.program
+      || destination.session !== st.session || destination.semester !== st.semester
+      || destination.shift !== st.shift || destination.groupId !== (st.groupId || null)
+      || b.groupName !== undefined || b.group !== undefined;
+    if (scopeMoved && !studentScopeAssigned(req.actor.record, destination, tas)) {
+      return res.status(403).json({ ok: false, error: 'You can only move a student to a class in your assigned classes — ask the Super Admin for this change.' });
+    }
   }
-  const b = req.body || {};
   /* Phase 6 cascade: an edit that CHANGES the department/programme/
      semester combination must land on a possible one. An edit that
      leaves a pre-existing (legacy) combination untouched is allowed —
@@ -6970,6 +7401,9 @@ app.put('/api/students/:id', ah(async (req, res) => {
   ];
   for (const [field, raw] of fields) {
     if (raw === undefined) continue;
+    /* Teacher clients do not receive the GC Roll, so their edit form
+       sends it empty — that means "unchanged", never a change. */
+    if (req.actor.role === 'teacher' && (field === 'gcRoll' || field === 'collegeRoll') && String(raw).trim() === '') continue;
     const v = String(raw).trim();
     if (!v) return res.status(400).json({ ok: false, error: `Field "${field}" cannot be empty.` });
     if (field === 'phone' && v !== String(st.phone ?? '')) {
@@ -7022,7 +7456,7 @@ app.put('/api/students/:id', ah(async (req, res) => {
     st.active = b.active;
     if (b.active) delete st.deactivatedAt; else { st.deactivatedAt = new Date().toISOString(); deactivated = true; }
   }
-  if (!changes.length) return res.json({ ok: true, student: safeStudent(st), changed: false });
+  if (!changes.length) return res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }), changed: false });
   /* Phase 7: an edit that moves any of the five enrollment scope
      fields appends an enrollment-history entry (from = the values
      before this edit, reconstructed from the change list). */
@@ -7049,7 +7483,7 @@ app.put('/api/students/:id', ah(async (req, res) => {
      deactivation revokes sessions exactly like the dedicated route. */
   if (deactivated) await sessions.removeForUser('student', st.id);
   await store.saveNow();
-  res.json({ ok: true, student: safeStudent(st), changed: true });
+  res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }), changed: true });
 }));
 
 /* ================= Phase 10B: Subject Offerings ===================== */

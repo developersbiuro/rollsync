@@ -43,7 +43,7 @@ function isConfigured() {
    connection; OTP mail is low-volume, so no pooling is needed.
    Every step waits for the expected reply code and fails with the
    server's own reply text (which never contains our credentials). */
-function smtpSend({ host, port, user, pass, from, secure, tlsCa }, { to, subject, text }) {
+function smtpSend({ host, port, user, pass, from, secure, tlsCa }, { to, subject, text, html }) {
   return new Promise((resolve, reject) => {
     let socket = null;
     let buffer = '';
@@ -147,12 +147,31 @@ function smtpSend({ host, port, user, pass, from, secure, tlsCa }, { to, subject
           `To: <${to}>`,
           `Subject: ${subject}`,
           'MIME-Version: 1.0',
-          'Content-Type: text/plain; charset=utf-8',
-          '',
-        ].join('\r\n');
+        ];
         // Dot-stuffing: a line starting with '.' gets a second dot.
-        const body = String(text || '').replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
-        socket.write(`${headers}\r\n${body}\r\n.\r\n`);
+        const dotStuff = (s) => String(s || '').replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
+        let body;
+        if (html) {
+          /* Branded mail (password reset): multipart/alternative with
+             the plain-text part first, HTML second. */
+          const boundary = `rollsync-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`, '');
+          body = [
+            `--${boundary}`,
+            'Content-Type: text/plain; charset=utf-8',
+            '',
+            dotStuff(text),
+            `--${boundary}`,
+            'Content-Type: text/html; charset=utf-8',
+            '',
+            dotStuff(html),
+            `--${boundary}--`,
+          ].join('\r\n');
+        } else {
+          headers.push('Content-Type: text/plain; charset=utf-8', '');
+          body = dotStuff(text);
+        }
+        socket.write(`${headers.join('\r\n')}\r\n${body}\r\n.\r\n`);
         await expect([250], 'message body');
         send('QUIT');
         done();
@@ -163,14 +182,14 @@ function smtpSend({ host, port, user, pass, from, secure, tlsCa }, { to, subject
   });
 }
 
-async function defaultTransport({ to, subject, text }) {
+async function defaultTransport({ to, subject, text, html }) {
   const c = config();
   if (!c.host || !c.user || !c.pass) {
     const err = new Error('Email is not configured on the server yet (SMTP_HOST / SMTP_USER / SMTP_PASS).');
     err.code = 'MAIL_NOT_CONFIGURED';
     throw err;
   }
-  return smtpSend(c, { to, subject, text });
+  return smtpSend(c, { to, subject, text, html });
 }
 
 let transport = defaultTransport;
@@ -179,8 +198,8 @@ let transport = defaultTransport;
    acceptance, throws otherwise (MAIL_NOT_CONFIGURED when the env
    vars are missing). The OTP itself is only ever inside `text` —
    callers must never log the message. */
-async function sendMail({ to, subject, text }) {
-  return transport({ to, subject, text });
+async function sendMail({ to, subject, text, html }) {
+  return transport({ to, subject, text, html });
 }
 
 module.exports = {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
+import ForgotPassword from './ForgotPassword.jsx';
 import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
 
 function EyeToggle({ show, onToggle }) {
@@ -39,6 +40,11 @@ export default function Login({ onLogin, notice }) {
   const [mfaCode, setMfaCode] = useState('');
   const [mfaMaskedEmail, setMfaMaskedEmail] = useState('');
   const [mfaResendBusy, setMfaResendBusy] = useState(false);
+  /* Unified Forgot Password (owner spec 2026-12-14): one common
+     email-OTP workflow for Admin, Teacher and Student. The older
+     per-role code-entry views below stay as the assisted fallback
+     (staff-issued code / Super Admin approval). */
+  const [showForgot, setShowForgot] = useState(false);
 
   function switchView(v) {
     setMfaNeeded(false);
@@ -186,6 +192,24 @@ export default function Login({ onLogin, notice }) {
     }
   }
 
+  if (showForgot) {
+    return (
+      <ForgotPassword
+        onBack={() => setShowForgot(false)}
+        onSuccess={(message) => {
+          setShowForgot(false);
+          setPassword('');
+          switchView('login');
+          setDone(message);
+        }}
+        onFallback={() => {
+          setShowForgot(false);
+          switchView(mode === 'student' ? 'reset' : 'forgot');
+        }}
+      />
+    );
+  }
+
   const studentView = mode === 'student' && view !== 'login';
   const adminForgot = mode === 'admin' && view === 'forgot';
   const teacherForgot = mode === 'teacher' && view === 'forgot';
@@ -243,7 +267,7 @@ export default function Login({ onLogin, notice }) {
         ) : mode === 'admin' && view === 'forgot' ? (
           <>
             <h3 style={{ margin: '4px 0 2px' }}>HOD password reset</h3>
-            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Login ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 10 minutes). No email on record? Use <b>Request Super Admin approval</b> instead and enter the code he gives you (expires in 30 minutes). <b>Step 2:</b> enter the code and set your new password.</p>
+            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Login ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 5 minutes). No email on record? Use <b>Request Super Admin approval</b> instead and enter the code he gives you (expires in 30 minutes). <b>Step 2:</b> enter the code and set your new password.</p>
             <label>Admin Login ID</label>
             <input value={teacherId} onChange={(e) => setTeacherId(e.target.value)} placeholder="e.g. hod-it" required />
             <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} disabled={otpBusy} onClick={requestAdminOtp}>
@@ -265,7 +289,7 @@ export default function Login({ onLogin, notice }) {
         ) : mode === 'teacher' && view === 'forgot' ? (
           <>
             <h3 style={{ margin: '4px 0 2px' }}>Teacher password reset</h3>
-            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Teacher ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 10 minutes). No email on record? Ask the Super Admin to reset your password. <b>Step 2:</b> enter the code and set your new password.</p>
+            <p className="muted" style={{ marginTop: 0 }}><b>Step 1:</b> enter your Teacher ID and tap <b>Email me an OTP code</b> — a 6-digit code is emailed only to your registered email address on record (shown masked after sending) (it works once and expires in 5 minutes). No email on record? Ask the Super Admin to reset your password. <b>Step 2:</b> enter the code and set your new password.</p>
             <label>Teacher ID</label>
             <input value={teacherId} onChange={(e) => setTeacherId(e.target.value)} placeholder="e.g. T-101" required />
             <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} disabled={otpBusy} onClick={requestTeacherOtp}>
@@ -290,6 +314,9 @@ export default function Login({ onLogin, notice }) {
               <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" required />
               <EyeToggle show={showPassword} onToggle={() => setShowPassword((s) => !s)} />
             </div>
+            <div style={{ textAlign: 'right', marginTop: 6 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
+            </div>
             <p className="muted">Students log in with their College Roll No and the password they set at activation.</p>
           </>
         ) : (
@@ -300,6 +327,9 @@ export default function Login({ onLogin, notice }) {
             <div className="pw-wrap">
               <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" required />
               <EyeToggle show={showPassword} onToggle={() => setShowPassword((s) => !s)} />
+            </div>
+            <div style={{ textAlign: 'right', marginTop: 6 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
             </div>
             {mode === 'admin' && mfaNeeded && (
               <>
@@ -322,7 +352,7 @@ export default function Login({ onLogin, notice }) {
         {mode === 'teacher' && (
           <div style={{ marginTop: 10, textAlign: 'center' }}>
             {view === 'login' ? (
-              <button type="button" className="btn ghost sm" onClick={() => switchView('forgot')}>Forgot password?</button>
+              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
             ) : (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to teacher login</button>
             )}
@@ -332,7 +362,7 @@ export default function Login({ onLogin, notice }) {
         {mode === 'admin' && (
           <div style={{ marginTop: 10, textAlign: 'center' }}>
             {view === 'login' ? (
-              <button type="button" className="btn ghost sm" onClick={() => switchView('forgot')}>Forgot password?</button>
+              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
             ) : (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to admin login</button>
             )}
@@ -344,7 +374,7 @@ export default function Login({ onLogin, notice }) {
             {view === 'login' ? (
               <>
                 <button type="button" className="btn ghost sm" onClick={() => switchView('activate')}>First time? Activate your account</button>{' '}
-                <button type="button" className="btn ghost sm" onClick={() => switchView('reset')}>Forgot password?</button>
+                <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
               </>
             ) : (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to student login</button>
