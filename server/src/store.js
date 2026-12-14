@@ -11,7 +11,7 @@
 
 const crypto = require('crypto');
 const { buildSeed, seedAcademic, seedPeriodTemplates, PERIOD_TEMPLATE_SEEDS, inferProgrammeDepartment } = require('./seed');
-const { isHashed, hashPassword } = require('./passwords');
+const { isHashed, hashPassword, isValidPasswordInput } = require('./passwords');
 const sessions = require('./sessions');
 const throttle = require('./throttle');
 const records = require('./records');
@@ -248,7 +248,7 @@ function migrate(data) {
     }
   });
   [...(data.admins || []), ...(data.teachers || [])].forEach((u) => {
-    if (u.password && !isHashed(u.password)) { u.password = hashPassword(u.password); changed = true; }
+    if (u.password && !isHashed(u.password) && isValidPasswordInput(u.password)) { u.password = hashPassword(u.password); changed = true; }
   });
   /* Phase 3 (GAP-016): the database-managed academic structure is
      seeded/completed from the constants + the values present in the
@@ -394,6 +394,7 @@ let saveInFlight = null; // promise of the currently running Mongo write, if any
    instance saved its pre-removal document over the removal). Such a
    write is skipped and the instance reloads the stored document. */
 let loadedVersion = 0;
+let lastVersionCheckAt = 0;
 const versionOf = (d) => (d && Number.isFinite(Number(d.docVersion)) ? Number(d.docVersion) : 0);
 let readyPromise = Promise.resolve();
 
@@ -554,7 +555,7 @@ async function writeNow() {
       if (!Array.isArray(db.admins)) db.admins = buildSeed().admins;
       if (!Array.isArray(db.audit)) db.audit = [];
       migrate(db);
-      return;
+      return { ok: false, stale: true };
     }
     db.docVersion = loadedVersion + 1;
     const conditional = existing && existing.data && existing.data.docVersion !== undefined;
@@ -566,11 +567,13 @@ async function writeNow() {
       console.warn('[RollSync] concurrent main-document write detected; reloading stored document.');
       const fresh = await DocModel.findOne({ key: 'main' }).lean();
       if (fresh && fresh.data) { db = fresh.data; loadedVersion = versionOf(db); migrate(db); }
-      return;
+      return { ok: false, stale: true };
     }
     loadedVersion = db.docVersion;
+    return { ok: true };
   } catch (err) {
     console.warn('[RollSync] Mongo persist failed: ' + err.message);
+    return { ok: false, error: err.message };
   }
 }
 
@@ -590,14 +593,42 @@ function persist() {
    debounced write can be lost. Session writes do NOT go through here
    any more — they live in their own collection (see sessions.js). */
 async function saveNow() {
-  if (!useMongo || !DocModel) return;
+  if (!useMongo || !DocModel) return { ok: true, demo: true };
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   // An in-flight debounced write may carry an older snapshot — let it
   // land, then write the CURRENT document and wait for that instead.
   if (saveInFlight) { await saveInFlight; saveInFlight = null; }
   saveInFlight = writeNow();
-  await saveInFlight;
+  const result = await saveInFlight;
   saveInFlight = null;
+  return result || { ok: true };
+}
+
+/* Cross-instance freshness (final gap analysis 2026-12-14): a warm
+   serverless instance otherwise serves its cold-start document
+   forever — permission/deactivation changes and forgot-password OTPs
+   written by another instance stay invisible, and a stale mutation
+   is discarded by writeNow while the handler reports success.
+   refreshIfStale() cheaply compares the stored docVersion (throttled
+   to one check per 2 s per instance; auth routes force the check)
+   and reloads the document when another instance has written.
+   Skipped while this instance has an unflushed local save, so local
+   changes are never discarded by the swap. Never rejects. */
+async function refreshIfStale(force = false) {
+  if (!useMongo || !DocModel) return false;
+  if (saveTimer || saveInFlight) return false;
+  const now = Date.now();
+  if (!force && now - lastVersionCheckAt < 2000) return false;
+  lastVersionCheckAt = now;
+  try {
+    const existing = await DocModel.findOne({ key: 'main' }, { 'data.docVersion': 1 }).lean();
+    const storedVersion = existing && existing.data ? versionOf(existing.data) : 0;
+    if (storedVersion <= loadedVersion) return false;
+    return await reload();
+  } catch (err) {
+    console.warn('[RollSync] freshness check failed: ' + err.message);
+    return false;
+  }
 }
 
 /* Re-read the stored document from Mongo and swap it in as this
@@ -663,7 +694,7 @@ module.exports = {
   /* 'mongo' vs 'demo' for the main document — surfaced on /api/health
      so production can be verified with a single curl. */
   useMongo: () => useMongo,
-  init, getDB, persist, saveNow, reload, reset, migrate,
+  init, getDB, persist, saveNow, reload, refreshIfStale, reset, migrate,
   _replaceDB: (data) => { db = data; },
   _setPersistenceForTest: (model) => {
     if (model) { DocModel = model; useMongo = true; } else { DocModel = null; useMongo = false; }

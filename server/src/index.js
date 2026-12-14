@@ -38,6 +38,10 @@ app.disable('x-powered-by');
    promise and the await costs a microtask. */
 app.use(async (req, res, next) => {
   try { await store.ready; } catch { /* init never rejects */ }
+  /* Cross-instance freshness: reload the main document when another
+     serverless instance has written (throttled inside; auth routes
+     force it so OTPs/password changes are never invisible). */
+  try { await store.refreshIfStale(req.path.startsWith('/api/auth/')); } catch { /* never blocks a request */ }
   next();
 });
 
@@ -199,6 +203,17 @@ async function dataView() {
    and an unhandled rejection would take the process down — every
    async handler is registered through this. */
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+/* Final gap analysis 2026-12-14: 36 async routes were registered
+   without ah() (forgot-password, logins, MFA, student/admin/teacher
+   management, export download) — a rejection inside one hung the
+   request instead of reaching the error tail. Wrap EVERY async
+   handler at registration time so no route can miss it again. */
+for (const method of ['get', 'post', 'put', 'delete', 'patch']) {
+  const orig = app[method].bind(app);
+  app[method] = (...args) => (args.length < 2 ? orig(...args)
+    : orig(...args.map((a) => (typeof a === 'function' && a.constructor.name === 'AsyncFunction' ? ah(a) : a))));
+}
 
 /* Academic structure view for bootstrap / dropdown consumers: the
    Super Admin manages the full record set; everyone else receives
@@ -2125,6 +2140,16 @@ app.post(['/api/auth/teacher-reset-redeem', '/api/auth/teacher/reset-redeem'], a
    invalidated, confirmation email sent, all audit-logged. An OTP
    or token is bound to the account(s) owning that registered
    email — it can never reset a different account. */
+/* Gap analysis: one registered email = one account, across roles.
+   Duplicate emails made forgot-password reset only the first match. */
+function emailTakenByAnother(email, except = {}) {
+  const norm = String(email || '').trim().toLowerCase();
+  if (!norm) return false;
+  const hit = (list, kind) => (list || []).some((r) => String(r.email || '').trim().toLowerCase() === norm
+    && !(except.kind === kind && except.id === (r.id || r.teacherId)));
+  return hit(db().admins, 'admin') || hit(db().teachers, 'teacher') || hit(db().students, 'student');
+}
+
 function resetAccountsByEmail(email) {
   const norm = String(email || '').trim().toLowerCase();
   if (!mfa.isValidEmail(norm)) return [];
@@ -2682,6 +2707,15 @@ app.post('/api/students', async (req, res) => {
   for (const f of required) if (!b[f] || !String(b[f]).trim()) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
   const studentEmail = String(b.email).trim().toLowerCase();
   if (!mfa.isValidEmail(studentEmail)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
+  /* Gap analysis: the QR payload embeds the College Roll, so a roll
+     with '.', '_' or spaces would generate a card that can never
+     scan. Restrict to the scan-safe charset at registration. */
+  if (!/^[0-9A-Za-z-]+$/.test(String(b.collegeRoll).trim())) {
+    return res.status(400).json({ ok: false, error: 'College Roll No. may contain only letters, numbers and hyphens (it is printed inside the ID-card QR code).' });
+  }
+  if (emailTakenByAnother(studentEmail)) {
+    return res.status(409).json({ ok: false, error: 'This email is already registered to another account. Each person needs a unique email for password-reset OTP.' });
+  }
   /* BUG-03 (2026-12-11): duplicate College Roll is a conflict (409),
      matching duplicate offerings/assignments/timetable entries and
      the student-edit roll clash below. No record is created. */
@@ -3643,6 +3677,9 @@ app.post('/api/teachers', ah(async (req, res) => {
   /* Phase 10A: profile fields + department memberships. */
   const profile = teacherProfileFields(b, null, String(b.department).trim());
   if (profile.error) return res.status(400).json({ ok: false, error: profile.error });
+  if (emailTakenByAnother(profile.fields.email)) {
+    return res.status(409).json({ ok: false, error: 'This email is already registered to another account. Each person needs a unique email for password-reset OTP.' });
+  }
   if (profile.fields.employeeId && db().teachers.some((x) => String(x.employeeId || '').toLowerCase() === profile.fields.employeeId.toLowerCase()))
     return res.status(409).json({ ok: false, error: `Employee ID "${profile.fields.employeeId}" is already used by another teacher.` });
   const t = {
@@ -4290,7 +4327,7 @@ async function validateTimetable(b, selfId, opts = {}) {
     e.semester === entry.semester && (e.groupId || null) === (entry.groupId || null) && e.subject === entry.subject && e.teacherId === entry.teacherId &&
     e.startTime === entry.startTime && e.endTime === entry.endTime);
   if (dup) return { status: 409, error: 'Duplicate timetable entry — this class, subject, teacher, day and time already exists.' };
-  const tClash = overlapping.find((e) => e.teacherId === entry.teacherId && !groupsDisjoint(e, entry));
+  const tClash = overlapping.find((e) => e.teacherId === entry.teacherId); // disjoint groups never exempt a teacher (one person, one place)
   if (tClash) return { status: 409, error: `Teacher conflict — ${entry.teacherName} already has "${tClash.subject}" on ${entry.day} ${tClash.startTime}–${tClash.endTime} within that period.` };
   const cClash = overlapping.find((e) => e.department === entry.department && e.programme === entry.programme && e.session === entry.session && e.shift === entry.shift && e.semester === entry.semester && !groupsDisjoint(e, entry));
   if (cClash) return { status: 409, error: `Class conflict — this class already has "${cClash.subject}" on ${entry.day} ${cClash.startTime}–${cClash.endTime} within that period.` };
@@ -4300,7 +4337,7 @@ async function validateTimetable(b, selfId, opts = {}) {
      already exactly that intersection). Entries with no room never
      conflict on room. */
   if (entry.room) {
-    const rClash = overlapping.find((e) => String(e.room || '').trim().toLowerCase() === entry.room.toLowerCase() && !groupsDisjoint(e, entry));
+    const rClash = overlapping.find((e) => String(e.room || '').trim().toLowerCase() === entry.room.toLowerCase()); // nor a room
     if (rClash) {
       const rTeacher = db().teachers.find((t) => t.teacherId === rClash.teacherId);
       return { status: 409, error: `Room conflict — Room ${entry.room} is already booked on ${entry.day} ${rClash.startTime}–${rClash.endTime} for "${rClash.subject}" (${rClash.department} / ${rClash.session} / ${rClash.shift}, teacher ${rTeacher ? rTeacher.name : rClash.teacherId}) within that period.` };
@@ -4663,6 +4700,13 @@ for (const action of ['deactivate', 'reactivate']) {
     if (!entry) return res.status(404).json({ ok: false, error: 'Timetable entry not found' });
     const target = action === 'reactivate';
     if ((entry.active !== false) === target) return res.json({ ok: true, entry, changed: false });
+    if (target) {
+      /* Gap analysis F2: reactivation must re-run conflict
+         validation — deactivate A, create overlapping B, reactivate
+         A previously double-booked teacher/class/room. */
+      const v = await validateTimetable(entry, entry.id);
+      if (v.error) return res.status(v.status).json({ ok: false, error: `Cannot reactivate: ${v.error}` });
+    }
     entry.active = target;
     await addAudit({
       type: `timetable-${action}`, ...auditActor(req),
@@ -6160,6 +6204,7 @@ app.put('/api/student/profile', ah(async (req, res) => {
     const email = String(body.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ ok: false, error: 'Email is required.' });
     if (!mfa.isValidEmail(email)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
+    if (emailTakenByAnother(email, { kind: 'student', id: s.id })) return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
     if (email !== String(s.email || '')) { changes.push({ field: 'email', from: s.email ?? '', to: email }); s.email = email; }
   }
   if (!changes.length) return res.json({ ok: true, student: safeStudent(s), unchanged: true });

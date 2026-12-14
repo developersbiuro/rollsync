@@ -119,8 +119,22 @@ async function withSessionRetry(path, doFetch) {
   return res;
 }
 
+/* Final gap analysis 2026-12-14: no fetch timeout meant a hung
+   request left buttons spinning forever. 25 s for API calls, 60 s
+   for file downloads; abort surfaces as a clear retryable error. */
+async function fetchWithTimeout(path, options = {}, ms = 25000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(path, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error('Network is slow — the request timed out. Please check your connection and try again.');
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
 async function rawCall(path, options = {}) {
-  const doFetch = () => fetch(path, {
+  const doFetch = () => fetchWithTimeout(path, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options.headers || {}) },
   });
@@ -171,7 +185,7 @@ async function call(path, options = {}) {
 /* Authenticated file download (server-side exports). Returns the blob
    and the filename the server chose. */
 async function download(path) {
-  const doFetch = () => fetch(path, { headers: { ...authHeaders() } });
+  const doFetch = () => fetchWithTimeout(path, { headers: { ...authHeaders() } }, 60000);
   const res = await withSessionRetry(path, doFetch);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -187,11 +201,11 @@ async function download(path) {
    (e.g. the CSV import error report, whose rows are the payload). */
 async function downloadPost(path, body) {
   clearApiCache();
-  const doFetch = () => fetch(path, {
+  const doFetch = () => fetchWithTimeout(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body || {}),
-  });
+  }, 60000);
   const res = await withSessionRetry(path, doFetch);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
