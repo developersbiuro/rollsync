@@ -1,1 +1,16 @@
-{"dependencies":{"arabic-reshaper":"^1.1.0","cors":"2.8.5","dotenv":"16.4.5","exceljs":"^4.4.0","express":"4.19.2","mongoose":"8.5.1","pdfkit":"^0.15.0"},"description":"RollSync — Smart Attendance System (repo root for the Vercel one-project deploy: static Vite client + Express API function)","name":"qattend","private":true,"version":"1.0.0"}
+{
+ "dependencies": {
+  "arabic-reshaper": "^1.1.0",
+  "cors": "2.8.5",
+  "dotenv": "16.4.5",
+  "exceljs": "^4.4.0",
+  "express": "4.19.2",
+  "mongoose": "8.5.1",
+  "pdfkit": "^0.15.0",
+  "qrcode": "1.5.4"
+ },
+ "description": "RollSync \u2014 Smart Attendance System (repo root for the Vercel one-project deploy: static Vite client + Express API function)",
+ "name": "qattend",
+ "private": true,
+ "version": "1.0.0"
+}

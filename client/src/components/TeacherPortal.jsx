@@ -1560,11 +1560,31 @@ export function QrCards({ data, refresh, teacher = null }) {
     } catch (ex) { setErr(ex.message); }
   }
   const [history, setHistory] = useState(null);
-  const [f, setF] = useState({ department: '', shift: '' });
+  const [f, setF] = useState({ department: '', shift: '', program: '', session: '', semester: '' });
+  const [pdfBusy, setPdfBusy] = useState(false);
   const deptOptions = [...new Set([...academicLists(data).departments, ...data.students.map((x) => x.department)])];
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const list = data.students.filter((s) => (!f.department || s.department === f.department) && (!f.shift || s.shift === f.shift));
+  const list = data.students.filter((s) => (!f.department || s.department === f.department) && (!f.shift || s.shift === f.shift)
+    && (!f.program || s.program === f.program) && (!f.session || s.session === f.session)
+    && (!f.semester || String(s.semester ?? '') === String(f.semester)));
+  /* Owner 2026-12-15: HOD/Admin download print-ready ID cards PDF —
+     bulk for the current filter, or a single card. Audit-logged. */
+  async function downloadCardsPdf(single) {
+    setMsg(''); setErr(''); setPdfBusy(true);
+    try {
+      const p = new URLSearchParams();
+      if (single) p.set('ids', single.id);
+      else Object.entries(f).forEach(([k, v]) => { if (v) p.set(k, v); });
+      const { blob, filename } = await api.download(`/api/students/cards/pdf?${p.toString()}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename || 'RollSync-ID-Cards.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setMsg(single ? `ID card PDF downloaded for ${single.name}.` : `ID cards PDF downloaded — ${list.length} card(s), 8 per A4 page. Print and cut on the dashed guides.`);
+    } catch (ex) { setErr(ex.message); } finally { setPdfBusy(false); }
+  }
 
   /* Reissue = regenerate the same card for a lost/damaged one. The QR still
      carries only the College Roll No.; the reissue is audit-logged. */
@@ -1621,8 +1641,28 @@ export function QrCards({ data, refresh, teacher = null }) {
           <select value={f.shift} onChange={(e) => setF({ ...f, shift: e.target.value })}>
             <option value="">All</option>{academicLists(data).shifts.map((s) => <option key={s} value={s}>{s}</option>)}
           </select></div>
+        <div><label>Programme</label>
+          <select value={f.program} onChange={(e) => setF({ ...f, program: e.target.value })}>
+            <option value="">All</option>{[...new Set(data.students.map((x) => x.program).filter(Boolean))].map((s) => <option key={s} value={s}>{s}</option>)}
+          </select></div>
+        <div><label>Session</label>
+          <select value={f.session} onChange={(e) => setF({ ...f, session: e.target.value })}>
+            <option value="">All</option>{academicLists(data).sessions.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select></div>
+        <div><label>Semester</label>
+          <select value={f.semester} onChange={(e) => setF({ ...f, semester: e.target.value })}>
+            <option value="">All</option>{academicLists(data).semesters.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select></div>
       </div>
-      <p className="muted" style={{ marginTop: 8 }}>Printing is the student's own action — each student prints his own card from the Student Portal. Each QR code carries the College Roll No. with a secret card code. A Lost or Deactivated card is refused when scanned; reissuing creates a new version with a new secret code, so the old card and any shared screenshots stop working. Old cards printed before this update must be reprinted from the Student Portal.</p>
+      {isAdmin && (
+        <div className="no-print" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+          <button type="button" className="btn amber" disabled={pdfBusy || list.length === 0} onClick={() => downloadCardsPdf(null)}>
+            {pdfBusy ? 'Preparing PDF…' : `Download ID Cards PDF (${list.length} student${list.length === 1 ? '' : 's'})`}
+          </button>
+          <span className="muted">Print-ready A4 — 8 cards per page with cut guides, photo and secret QR on each card. Set the filters above for one class/semester, or leave All for every student.</span>
+        </div>
+      )}
+      <p className="muted" style={{ marginTop: 8 }}>Admin/HOD can download the print-ready cards PDF above; each student can also print his own card from the Student Portal. Each QR code carries the College Roll No. with a secret card code. A Lost or Deactivated card is refused when scanned; reissuing creates a new version with a new secret code, so the old card and any shared screenshots stop working. Old cards printed before this update must be reprinted from the Student Portal.</p>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <div className="cards-grid" style={{ marginTop: 14 }}>
@@ -1634,7 +1674,8 @@ export function QrCards({ data, refresh, teacher = null }) {
               <span className="muted">v{s.cardVersion || 1}{s.cardIssuanceId ? ` · ${s.cardIssuanceId}` : ''}</span>
               {s.active === false && <span className="chip absent">Inactive — will not scan</span>}
               {!isAdmin && !revealed[s.id] && <button type="button" className="btn small ghost" onClick={() => revealCard(s)}>Show QR Card</button>}
-              {canReissue && <button type="button" className="btn small ghost" onClick={() => reissue(s)}>↻ Reissue Card</button>}
+              {isAdmin && <button type="button" className="btn small ghost" disabled={pdfBusy} onClick={() => downloadCardsPdf(s)}>Download Card PDF</button>}
+              {canReissue && <button type="button" className="btn small ghost" onClick={() => reissue(s)}>Reissue Card</button>}
               {isAdmin && (s.cardStatus || 'Active') !== 'Lost' && <button type="button" className="btn small ghost" onClick={() => setCardStatus(s, 'Lost')}>Mark Lost</button>}
               {isAdmin && (s.cardStatus || 'Active') !== 'Deactivated' && <button type="button" className="btn small ghost" onClick={() => setCardStatus(s, 'Deactivated')}>Deactivate Card</button>}
               {isAdmin && (s.cardStatus || 'Active') !== 'Active' && <button type="button" className="btn small ghost" onClick={() => setCardStatus(s, 'Active')}>Reactivate Card</button>}

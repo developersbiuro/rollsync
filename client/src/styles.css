@@ -1895,3 +1895,14 @@ input, select, textarea { box-shadow: none; }
   .tt-sheet{border:none;padding:0}
   .tt-sheet .tbl-wrap{overflow:visible}
 }
+
+/* Master architecture: breadcrumb + settings tabs (restrained, human) */
+.breadcrumb{display:flex;gap:8px;align-items:center;font-size:13px;color:#718096;margin:2px 0 14px;flex-wrap:wrap}
+.breadcrumb button{background:none;border:0;padding:0;color:#159b79;font:inherit;cursor:pointer}
+.breadcrumb button:hover{text-decoration:underline}
+.breadcrumb b{color:#243746;font-weight:600}
+.settings-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.settings-tabs button{border:1px solid #e1e7eb;background:#fff;color:#243746;border-radius:8px;padding:8px 14px;font-size:13.5px;cursor:pointer;transition:background .18s,border-color .18s}
+.settings-tabs button:hover{border-color:#22a99a}
+.settings-tabs button.active{background:#142f4a;color:#fff;border-color:#142f4a}
+@media (prefers-reduced-motion:reduce){.settings-tabs button{transition:none}}

@@ -1506,35 +1506,281 @@ function MfaSettingsCard() {
   );
 }
 
+/* Master architecture (2026-12-15): Attendance Corrections — the
+   student correction-request queue (disputes API), decidable here by
+   Admin/HOD. Original + requested status, reason, remarks on reject;
+   acceptance is audit-logged server-side, never a silent overwrite. */
+function AttendanceCorrections() {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
+  const [status, setStatus] = useState('Pending'); const [q, setQ] = useState('');
+  const [remarks, setRemarks] = useState({}); const [busy, setBusy] = useState('');
+  const load = () => api.get('/api/disputes').then((r) => setRows(r.disputes || [])).catch((ex) => { setErr(ex.message); setRows([]); });
+  useEffect(() => { load(); }, []);
+  async function decide(d, decision) {
+    const rem = (remarks[d.id] || '').trim();
+    if (decision === 'Rejected' && !rem) { setErr('Remarks are required when rejecting — tell the student why.'); return; }
+    setBusy(d.id); setErr(''); setMsg('');
+    try {
+      await api.post(`/api/disputes/${d.id}/decision`, { decision, remarks: rem });
+      setMsg(`Request ${decision.toLowerCase()} for ${d.studentName}.`);
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  const shown = (rows || []).filter((d) => (!status || d.status === status)
+    && (!q.trim() || `${d.studentName} ${d.collegeRoll} ${d.subject}`.toLowerCase().includes(q.trim().toLowerCase())));
+  return (
+    <div className="card">
+      <h3>Attendance Corrections</h3>
+      <p className="muted">Correction requests from students. Accepting updates the record with a full audit entry (original status, new status, reason, who decided); rejecting needs remarks for the student.</p>
+      {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
+      <div className="row" style={{ alignItems: 'end' }}>
+        <div style={{ maxWidth: 200 }}><label>Status</label>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option><option>Pending</option><option>Accepted</option><option>Rejected</option>
+          </select></div>
+        <div><label>Search student, roll or subject</label>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" /></div>
+      </div>
+      {rows === null ? <p className="muted">Loading…</p> : shown.length === 0
+        ? <p className="muted">No {status ? status.toLowerCase() + ' ' : ''}correction requests.</p>
+        : (
+          <div className="tbl-wrap" style={{ marginTop: 12 }}><table>
+            <thead><tr><th>Student</th><th>Lecture</th><th>Change</th><th>Reason</th><th>Status</th><th>Decision</th></tr></thead>
+            <tbody>{shown.map((d) => (
+              <tr key={d.id}>
+                <td><b>{d.studentName}</b><br /><span className="muted">Roll {d.collegeRoll}</span></td>
+                <td>{d.subject}<br /><span className="muted">{d.date} • {d.department}</span></td>
+                <td>{d.currentStatus || d.existingStatus || '—'} → <b>{d.requestedStatus}</b></td>
+                <td>{d.reason}</td>
+                <td><span className={`chip ${d.status === 'Accepted' ? 'present' : d.status === 'Rejected' ? 'absent' : 'none'}`}>{d.status}</span>
+                  {d.decidedBy && <><br /><span className="muted">by {d.decidedBy}</span></>}</td>
+                <td>{d.status === 'Pending' ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 220 }}>
+                    <input placeholder="Remarks (required to reject)" value={remarks[d.id] || ''}
+                      onChange={(e) => setRemarks((m) => ({ ...m, [d.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
+                    <button type="button" className="btn small green" disabled={busy === d.id} onClick={() => decide(d, 'Accepted')}>Accept</button>
+                    <button type="button" className="btn small red" disabled={busy === d.id} onClick={() => decide(d, 'Rejected')}>Reject</button>
+                  </div>) : <span className="muted">{d.decisionRemarks || '—'}</span>}</td>
+              </tr>))}
+            </tbody></table></div>)}
+    </div>
+  );
+}
+
+/* Attendance Records — read-only detailed records with search and
+   status/date filters, from the same server report query that powers
+   Reports & Exports (one calculation service, no second copy). */
+function AttendanceRecords() {
+  const [result, setResult] = useState(null); const [err, setErr] = useState('');
+  const [q, setQ] = useState(''); const [status, setStatus] = useState('');
+  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  useEffect(() => {
+    const p = new URLSearchParams();
+    if (from) p.set('from', from); if (to) p.set('to', to); if (status) p.set('status', status);
+    api.get(`/api/reports/query?${p.toString()}`).then(setResult).catch((ex) => setErr(ex.message));
+  }, [from, to, status]);
+  const rows = ((result && result.lectures) || []).filter((r) => !q.trim()
+    || `${r.studentName || ''} ${r.collegeRoll || ''} ${r.subject || ''} ${r.teacherName || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div className="card">
+      <h3>Attendance Records</h3>
+      <p className="muted">Every marked record in scope, newest first. Corrections go through Attendance Corrections — records are never edited silently here.</p>
+      {err && <div className="error">{err}</div>}
+      <div className="row" style={{ alignItems: 'end' }}>
+        <div><label>Search student, roll, subject or teacher</label>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" /></div>
+        <div style={{ maxWidth: 170 }}><label>Status</label>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option><option>Present</option><option>Late</option><option>Absent</option><option>Leave</option>
+          </select></div>
+        <div style={{ maxWidth: 170 }}><label>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div style={{ maxWidth: 170 }}><label>To</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      </div>
+      {!result && !err ? <p className="muted">Loading…</p> : rows.length === 0
+        ? <p className="muted">No attendance records match these filters.</p>
+        : (
+          <div className="tbl-wrap" style={{ marginTop: 12 }}><table>
+            <thead><tr><th>Date</th><th>Student</th><th>Subject</th><th>Teacher</th><th>Class</th><th>Status</th><th>Source</th></tr></thead>
+            <tbody>{rows.slice(0, 300).map((r, i) => (
+              <tr key={r.id || i}>
+                <td style={{ whiteSpace: 'nowrap' }}>{r.date}</td>
+                <td><b>{r.studentName}</b><br /><span className="muted">Roll {r.collegeRoll}</span></td>
+                <td>{r.subject}</td><td>{r.teacherName}</td>
+                <td>{r.department} • {r.shift} • Sem {r.semester}</td>
+                <td><span className={`chip ${String(r.status).toLowerCase()}`}>{r.status}</span></td>
+                <td>{r.source || r.attendanceSource || '—'}</td>
+              </tr>))}
+            </tbody></table>
+            {rows.length > 300 && <p className="muted">Showing first 300 of {rows.length} — narrow the filters or export from Reports &amp; Exports.</p>}
+          </div>)}
+    </div>
+  );
+}
+
+/* Notifications — full-page list of the signed-in user's real
+   notifications (same system as the bell), with mark-read actions. */
+function NotificationsPage() {
+  const [rows, setRows] = useState(null); const [err, setErr] = useState('');
+  const load = () => api.get('/api/notifications?limit=100')
+    .then((r) => setRows(r.notifications || [])).catch((ex) => { setErr(ex.message); setRows([]); });
+  useEffect(() => { load(); }, []);
+  async function markRead(n) {
+    try { await api.post(`/api/notifications/${n.id}/read`, {}); } catch { /* list reload shows truth */ }
+    load();
+  }
+  async function markAll() {
+    try { await api.post('/api/notifications/read-all', {}); } catch { /* reload below */ }
+    load();
+  }
+  const unread = (rows || []).filter((n) => !n.read).length;
+  return (
+    <div className="card">
+      <h3>Notifications</h3>
+      <p className="muted">Timetable publications, leave and correction decisions, announcements and attendance warnings sent to you.</p>
+      {err && <div className="error">{err}</div>}
+      {unread > 0 && <button type="button" className="btn small ghost" onClick={markAll}>Mark all read ({unread})</button>}
+      {rows === null ? <p className="muted">Loading…</p> : rows.length === 0
+        ? <p className="muted">No notifications yet.</p>
+        : rows.map((n) => (
+          <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderBottom: '1px solid #e1e7eb', opacity: n.read ? 0.75 : 1 }}>
+            <div><b>{n.title}</b>{!n.read && <span className="chip present" style={{ marginLeft: 8 }}>New</span>}
+              <div>{n.message}</div>
+              <span className="muted">{String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</span></div>
+            {!n.read && <button type="button" className="btn small ghost" onClick={() => markRead(n)}>Mark read</button>}
+          </div>))}
+    </div>
+  );
+}
+
+/* User Roles & Permissions — the enforced permission matrix (backend
+   is the authority) plus a live data-integrity check. Owner decision
+   kept: HOD is college-wide full admin except HOD-account management. */
+function RolesPermissions({ data }) {
+  const [integrity, setIntegrity] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  async function check() {
+    setBusy(true); setErr('');
+    try { setIntegrity(await api.get('/api/admin/integrity')); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  const matrix = [
+    ['Manage faculties, departments, programmes, sessions', 'Yes', 'Yes', 'No', 'No'],
+    ['Create HOD accounts', 'Yes', 'No', 'No', 'No'],
+    ['Manage teachers & designations', 'Yes', 'Yes', 'Own profile', 'No'],
+    ['Register / edit students', 'Yes', 'Yes', 'Assigned classes', 'Own profile'],
+    ['Subject catalogue, offerings, assignments', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
+    ['Timetable create / publish', 'Yes', 'Yes', 'View own', 'View own'],
+    ['Start Dynamic QR attendance', 'Yes', 'Yes', 'Assigned lectures', 'Scan only'],
+    ['Decide corrections & leave', 'Yes', 'Yes', 'Own lectures', 'Request only'],
+    ['Reports & exports', 'University-wide', 'University-wide', 'Assigned classes', 'Own records'],
+    ['Settings & audit logs', 'Yes', 'Yes', 'No', 'No'],
+  ];
+  return (
+    <div>
+      <div className="card">
+        <h3>User Roles &amp; Permissions</h3>
+        <p className="muted">Enforced by the backend on every API — hiding a menu item is never the only protection. Per the owner&apos;s decision, HODs hold college-wide admin rights (only HOD-account management is Super Admin only); designations such as Course Coordinator grant nothing until a responsibility is explicitly assigned in Teacher Management.</p>
+        <div className="tbl-wrap"><table>
+          <thead><tr><th>Capability</th><th>Admin</th><th>HOD</th><th>Teacher</th><th>Student</th></tr></thead>
+          <tbody>{matrix.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i}>{i === 0 ? <b>{c}</b> : c}</td>)}</tr>)}</tbody>
+        </table></div>
+        <p className="muted" style={{ marginTop: 10 }}>Current accounts: {(data.teachers || []).length} teachers, {(data.students || []).length} students, {(data.subjects || []).length} subjects.</p>
+      </div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3>Data Integrity Check</h3>
+        <p className="muted">Read-only scan for duplicate rolls/employee IDs/emails, orphan references and duplicate attendance. Nothing is changed.</p>
+        {err && <div className="error">{err}</div>}
+        <button type="button" className="btn amber" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Run Integrity Check'}</button>
+        {integrity && (
+          <div style={{ marginTop: 12 }}>
+            <p>{integrity.ok ? <b style={{ color: '#16845b' }}>All checks passed.</b> : <b style={{ color: '#c64f55' }}>Issues found — see below.</b>}</p>
+            <div className="tbl-wrap"><table>
+              <thead><tr><th>Check</th><th>Result</th></tr></thead>
+              <tbody>{integrity.checks.map((c) => (
+                <tr key={c.name}><td>{c.name}</td>
+                  <td>{c.count === 0 ? <span className="chip present">OK</span> : <span className="chip absent">{c.count} issue(s)</span>}
+                    {c.examples && c.examples.length > 0 && <span className="muted"> — {c.examples.join(', ')}</span>}</td></tr>))}
+              </tbody></table></div>
+          </div>)}
+      </div>
+    </div>
+  );
+}
+
+/* My Profile (Admin/HOD): identity + password + MFA. */
+function AdminProfile({ admin }) {
+  const a = admin || {};
+  return (
+    <div>
+      <div className="card">
+        <h3>My Profile</h3>
+        <div className="tbl-wrap"><table><tbody>
+          <tr><td><b>Name</b></td><td>{a.name || '—'}</td></tr>
+          <tr><td><b>Login ID</b></td><td>{a.loginId || '—'}</td></tr>
+          <tr><td><b>Role</b></td><td>{a.role === 'hod' ? 'HOD' : 'Super Admin'}</td></tr>
+          <tr><td><b>Department</b></td><td>{a.department || '—'}</td></tr>
+          <tr><td><b>Email</b></td><td>{a.email || 'Not set — add it so password recovery by email OTP can reach you.'}</td></tr>
+          <tr><td><b>Phone</b></td><td>{a.phone || '—'}</td></tr>
+        </tbody></table></div>
+      </div>
+      <ChangePassword />
+      <MfaSettingsCard />
+    </div>
+  );
+}
+
 /* Settings: own password + defaulter threshold + demo-data reset + audit log.
    GAP-013: the Reset Demo Data card only exists when the server says
    the demo reset is enabled (non-production). In production the
    endpoint 404s and this card never renders. */
 function Settings({ onReset, msg, data, refresh }) {
   const [demoReset, setDemoReset] = useState(false);
+  const [tab, setTab] = useState('attendance');
   useEffect(() => {
     fetch('/api/health').then((r) => r.json()).then((h) => setDemoReset(!!h.demoReset)).catch(() => setDemoReset(false));
   }, []);
+  const tabs = [
+    ['university', 'University'], ['academic', 'Academic'], ['timetable', 'Timetable'],
+    ['attendance', 'Attendance'], ['security', 'Security'], ['export', 'Export'],
+  ];
   return (
     <div>
-      {demoReset && (
-        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div>
-            <h3 style={{ margin: 0 }}>Demo Data</h3>
-            <span className="muted">Restore the original demo seed — every registration, attendance record and leave added since will be lost.</span>
-          </div>
-          <button className="btn red" onClick={onReset}>↺ Reset Demo Data</button>
-        </div>
-      )}
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id}
+            className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
       {msg && <div className="success">{msg}</div>}
-      <ThresholdSetting />
-      <DemoDataCard refresh={refresh} />
-      <WhatsAppAlertsCard />
-      <SystemHealthCard />
-      <AnnouncementCard />
-      <MfaSettingsCard />
-      <ChangePassword />
-      <AuditLog />
+      {tab === 'university' && (
+        <div className="card"><h3>University Settings</h3>
+          <p className="muted">Govt. Graduate College Samanabad, Faisalabad — timezone Asia/Karachi. Institution identity, logo and contact details are managed in Faculty &amp; Department Management and Academic Setup; the supplied RollSync branding is used as-is everywhere.</p>
+          <AnnouncementCard />
+        </div>)}
+      {tab === 'academic' && (
+        <div className="card"><h3>Academic Settings</h3>
+          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; subject catalogue and offerings have their own sections. Deactivation preserves history — academic records are never deleted.</p>
+          <DemoDataCard refresh={refresh} />
+        </div>)}
+      {tab === 'timetable' && (
+        <div className="card"><h3>Timetable Settings</h3>
+          <p className="muted">Working days, shift timings, separate Friday timings and break periods are configured through Period Templates in Academic Setup; teacher/room/group conflict rules are enforced on every save and block publishing while critical conflicts remain.</p>
+          <HolidaysCard />
+        </div>)}
+      {tab === 'attendance' && (<><ThresholdSetting /><WhatsAppAlertsCard /></>)}
+      {tab === 'security' && (<>
+        <SystemHealthCard /><MfaSettingsCard /><ChangePassword />
+        {demoReset && (
+          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div><h3 style={{ margin: 0 }}>Demo Data</h3>
+              <span className="muted">Restore the original demo seed — every registration, attendance record and leave added since will be lost.</span></div>
+            <button className="btn red" onClick={onReset}>Reset Demo Data</button>
+          </div>)}
+      </>)}
+      {tab === 'export' && (
+        <div className="card"><h3>Export Settings</h3>
+          <p className="muted">CSV/XLSX/PDF exports are role-restricted (teachers need the export permission), formula-guarded, and every export is audit-logged with its filters. Export history and downloads live in Reports &amp; Exports; the audit trail itself exports from Audit Logs.</p>
+        </div>)}
     </div>
   );
 }
@@ -2035,6 +2281,13 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'leaves' && <Leaves approverName="Super Admin" isAdmin data={data} />}
       {tab === 'academic' && (<><AcademicStructure data={data} refresh={refresh} /><FacultiesCard data={data} refresh={refresh} /></>)}
       {tab === 'settings' && <Settings onReset={resetDemo} msg={msg} data={data} refresh={refresh} />}
+      {tab === 'faculty' && (<><FacultiesCard data={data} refresh={refresh} /><AcademicStructure data={data} refresh={refresh} /></>)}
+      {tab === 'corrections' && <AttendanceCorrections />}
+      {tab === 'records' && <AttendanceRecords />}
+      {tab === 'notifications' && <NotificationsPage />}
+      {tab === 'audit' && <AuditLog />}
+      {tab === 'roles' && <RolesPermissions data={data} />}
+      {tab === 'profile' && <AdminProfile admin={admin} />}
       </Suspense>
     </div>
   );

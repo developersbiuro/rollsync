@@ -3449,6 +3449,45 @@ app.post('/api/students/:id/card-status', ah(async (req, res) => {
    sees his current card only; teachers and other students are
    refused here (card PRINT for a teacher is the separate
    single-student route below). */
+/* ID cards PDF (owner 2026-12-15): HOD/Admin save student data and
+   download print-ready ID cards — bulk (all/filtered by department,
+   programme, session, semester, shift, group) or single (?ids=).
+   8 CR80 cards per A4 page with cut guides, existing design, photo
+   and secret QR. Admin/HOD only; every download audit-logged. */
+app.get('/api/students/cards/pdf', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const q = req.query || {};
+  let list = (db().students || []).slice();
+  const ids = String(q.ids || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (ids.length) list = list.filter((st) => ids.includes(st.id));
+  const match = (field, val) => !val || String(field ?? '') === String(val);
+  list = list.filter((st) => match(st.department, q.department) && match(st.program, q.program)
+    && match(st.session, q.session) && match(st.semester, q.semester)
+    && match(st.shift, q.shift) && match(st.group, q.group));
+  if (q.activeOnly === '1') list = list.filter((st) => st.active !== false);
+  list.sort((a, b) => String(a.collegeRoll).localeCompare(String(b.collegeRoll), undefined, { numeric: true }));
+  if (list.length > 500) {
+    return res.status(400).json({ ok: false, error: `${list.length} students match — please narrow the filters (maximum 500 cards per PDF).` });
+  }
+  const { buildIdCardsPdf } = require('./idCardsPdf');
+  const subtitle = [q.department, q.program, q.session, q.semester ? `Semester ${q.semester}` : '', q.shift, q.group]
+    .filter(Boolean).join(' · ') || 'All students';
+  const buf = await buildIdCardsPdf(
+    list.map((st) => ({ ...st, qrPayload: qrPayloadOf(st) })),
+    { subtitle: `${subtitle} — ${list.length} card(s)` },
+  );
+  await addAudit({
+    type: 'cards-pdf-download', ...auditActor(req),
+    count: list.length,
+    reason: `ID cards PDF downloaded (${list.length} card(s), ${subtitle})`,
+  });
+  store.persist();
+  const fname = `RollSync-ID-Cards-${subtitle}`.replace(/[^A-Za-z0-9-]+/g, '-').slice(0, 80);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+  res.send(buf);
+}));
+
 app.get('/api/students/:id/card', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
   const st = studentById(req.params.id);
@@ -4154,6 +4193,70 @@ function settingsView() {
     ...whatsappSettingsView(),
   };
 }
+
+/* Master architecture (2026-12-15): read-only data-integrity scan —
+   duplicate identifiers, orphan references, duplicate attendance.
+   Admin/HOD only; changes nothing, returns counts + few examples. */
+app.get('/api/admin/integrity', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const d = db();
+  const dup = (rows, key) => {
+    const seen = new Map(); const bad = [];
+    for (const r of rows || []) {
+      const v = String((r && r[key]) || '').trim().toLowerCase();
+      if (!v) continue;
+      if (seen.has(v)) bad.push(v); else seen.set(v, 1);
+    }
+    return [...new Set(bad)];
+  };
+  const checks = [];
+  const add = (name, examples) => checks.push({ name, count: examples.length, examples: examples.slice(0, 5) });
+  add('Duplicate College Roll numbers', dup(d.students, 'collegeRoll'));
+  add('Duplicate GC Roll numbers (when present)', dup(d.students, 'gcRoll'));
+  add('Duplicate teacher employee IDs', dup(d.teachers, 'teacherId'));
+  add('Duplicate registered emails (students)', dup(d.students, 'email'));
+  add('Duplicate registered emails (teachers)', dup(d.teachers, 'email'));
+  add('Duplicate subject codes in same department', (() => {
+    const seen = new Map(); const bad = [];
+    for (const sub of d.subjects || []) {
+      const code = String(sub.code || '').trim().toLowerCase();
+      if (!code) continue;
+      const k = `${String(sub.department || '').toLowerCase()}|${code}`;
+      if (seen.has(k)) bad.push(code); else seen.set(k, 1);
+    }
+    return [...new Set(bad)];
+  })());
+  const deptNames = new Set(((d.academic && d.academic.departments) || []).map((x) => x.name));
+  add('Students pointing at a missing department',
+    (d.students || []).filter((st) => st.department && deptNames.size && !deptNames.has(st.department)).map((st) => st.collegeRoll));
+  add('Teachers pointing at a missing department',
+    (d.teachers || []).filter((t) => t.department && deptNames.size && !deptNames.has(t.department)).map((t) => t.teacherId));
+  const subjectNames = new Set((d.subjects || []).map((x) => x.name));
+  add('Timetable entries pointing at a missing subject',
+    (d.timetable || []).filter((e) => e.subject && subjectNames.size && !subjectNames.has(e.subject)).map((e) => e.subject));
+  const teacherIds = new Set((d.teachers || []).map((t) => t.teacherId));
+  add('Timetable entries pointing at a missing teacher',
+    (d.timetable || []).filter((e) => e.teacherId && !teacherIds.has(e.teacherId)).map((e) => e.teacherId));
+  try {
+    const lectures = await records.listLectures({});
+    const attendance = await records.listAttendance({});
+    const lectureIds = new Set((lectures || []).map((l) => l.id));
+    const studentIds = new Set((d.students || []).map((st) => st.id));
+    add('Attendance records pointing at a missing lecture',
+      (attendance || []).filter((a) => a.lectureId && !lectureIds.has(a.lectureId)).map((a) => a.lectureId));
+    add('Attendance records pointing at a missing student',
+      (attendance || []).filter((a) => a.studentId && studentIds.size && !studentIds.has(a.studentId)).map((a) => a.studentId));
+    const seenPair = new Map(); const dupPairs = [];
+    for (const a of attendance || []) {
+      const k = `${a.lectureId}|${a.studentId}`;
+      if (seenPair.has(k)) dupPairs.push(k); else seenPair.set(k, 1);
+    }
+    add('Duplicate attendance (same student + lecture)', [...new Set(dupPairs)]);
+  } catch (ex) {
+    checks.push({ name: 'Attendance record checks', count: 1, examples: [String(ex.message || ex).slice(0, 80)] });
+  }
+  res.json({ ok: checks.every((c) => c.count === 0), checks, checkedAt: new Date().toISOString() });
+}));
 
 app.get('/api/settings', (req, res) => {
   if (!requireStaff(req, res)) return;

@@ -77,12 +77,12 @@ export function LatestNews({ goTo, items: itemsProp = null }) {
   return (
     <div className="card dash-card news-latest">
       <div className="dash-head">
-        <h3><span className="dash-ic">{I.news(20)}</span> Latest News</h3>
+        <h3><span className="dash-ic">{I.news(20)}</span> Latest Announcements</h3>
         <button className="link-btn" onClick={() => goTo && goTo('news')}>View All →</button>
       </div>
       {items === null && <p className="muted">Loading…</p>}
       {items !== null && items.length === 0 && (
-        <p className="muted">No news yet — college notices and events will appear here.</p>
+        <p className="muted">No announcements yet — college notices and events will appear here.</p>
       )}
       {(items || []).map((n) => (
         <button key={n.id} className="news-latest-item" onClick={() => goTo && goTo('news')}>
@@ -154,12 +154,12 @@ export function NewsSection({ isAdmin = false }) {
     try {
       if (editingId) {
         await api.put(`/api/news/${editingId}`, payload);
-        setMsg('News updated.');
+        setMsg('Announcement updated.');
       } else {
         const r = await api.post('/api/news', payload);
         setMsg(r.scheduled
-          ? `News scheduled — it will publish and alert the audience on ${form.startsAt}.`
-          : `News published — alert sent to ${r.notified != null ? r.notified : 0} recipient(s).`);
+          ? `Announcement scheduled — it will publish and alert the audience on ${form.startsAt}.`
+          : `Announcement published — alert sent to ${r.notified != null ? r.notified : 0} recipient(s).`);
       }
       setShowForm(false);
       setEditingId(null);
@@ -175,7 +175,7 @@ export function NewsSection({ isAdmin = false }) {
     try {
       if (action === 'delete') await api.del(`/api/news/${item.id}`);
       else await api.post(`/api/news/${item.id}/${action}`, {});
-      setMsg(action === 'delete' ? 'News deleted.' : action === 'archive' ? 'News archived.' : 'News restored to the live list.');
+      setMsg(action === 'delete' ? 'Announcement deleted.' : action === 'archive' ? 'Announcement archived.' : 'Announcement restored to the live list.');
       await load();
     } catch (ex) { setErr(ex.message); }
   }
@@ -193,15 +193,15 @@ export function NewsSection({ isAdmin = false }) {
   return (
     <div>
       <div className="news-head">
-        <h3 className="news-title"><span className="dash-ic">{I.news(22)}</span> College News <HelpButton guide="news" /></h3>
-        {isAdmin && !showForm && <button className="btn amber" onClick={openAdd}>+ Add News</button>}
+        <h3 className="news-title"><span className="dash-ic">{I.news(22)}</span> Announcements <HelpButton guide="news" /></h3>
+        {isAdmin && !showForm && <button className="btn amber" onClick={openAdd}>+ Add Announcement</button>}
       </div>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
 
       {isAdmin && showForm && (
         <form className="card news-form" onSubmit={submit}>
-          <h3>{editingId ? 'Edit News' : 'Add News'}</h3>
+          <h3>{editingId ? 'Edit Announcement' : 'Add Announcement'}</h3>
           <div>
             <label>Title (English or Urdu — انگریزی یا اردو)</label>
             <input value={form.title} maxLength={200} required dir="auto"
@@ -209,7 +209,7 @@ export function NewsSection({ isAdmin = false }) {
               placeholder="e.g. College will remain closed on Friday" />
           </div>
           <div>
-            <label>News text (English or Urdu — انگریزی یا اردو)</label>
+            <label>Announcement text (English or Urdu — انگریزی یا اردو)</label>
             <textarea value={form.body} rows={4} maxLength={5000} required dir="auto"
               onChange={(e) => setForm({ ...form, body: e.target.value })}
               placeholder="Write the full notice here…" />
@@ -251,12 +251,12 @@ export function NewsSection({ isAdmin = false }) {
           </div>
           {!editingId && (
             <p className="muted" style={{ marginTop: 8 }}>
-              Publishing sends an in-app alert to the whole audience — for “All” and “Students”, every student gets the alert. A future start date schedules it: hidden until that date, then published + alerted automatically. Expired news auto-archives.
+              Publishing sends an in-app alert to the whole audience — for “All” and “Students”, every student gets the alert. A future start date schedules it: hidden until that date, then published + alerted automatically. Expired announcements auto-archive.
             </p>
           )}
           <div className="news-actions">
             <button className="btn amber" type="submit" disabled={busy}>
-              {busy ? 'Please wait…' : editingId ? 'Save Changes' : 'Publish News'}
+              {busy ? 'Please wait…' : editingId ? 'Save Changes' : 'Publish Announcement'}
             </button>
             <button className="btn ghost" type="button" disabled={busy}
               onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</button>
@@ -273,7 +273,7 @@ export function NewsSection({ isAdmin = false }) {
         <div className="searchbox news-search">
           {I.search(18)}
           <input value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search news…" aria-label="Search news" />
+            placeholder="Search announcements…" aria-label="Search announcements" />
         </div>
       </div>
 
@@ -282,8 +282,8 @@ export function NewsSection({ isAdmin = false }) {
         <div className="card">
           <p className="muted" style={{ margin: 0 }}>
             {live.length === 0
-              ? 'No news yet — college notices, events and holiday announcements will appear here.'
-              : 'No news matches this filter.'}
+              ? 'No announcements yet — college notices, events and holiday announcements will appear here.'
+              : 'No announcement matches this filter.'}
           </p>
         </div>
       )}

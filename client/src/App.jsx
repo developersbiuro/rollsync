@@ -46,26 +46,34 @@ const KEY = 'qattend_session';
    teachers; My Studies / Leave for students. Headings only; every
    section stays visible, nothing is hidden behind a submenu. */
 const NAV = {
+  /* Master architecture (2026-12-15): exact grouped sidebar.
+     Fingerprint Devices, separate Teacher Attendance and duplicate
+     manual Mark Attendance are removed from primary
+     navigation only — their routes/data are preserved. */
   admin: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'teachers', tab: 'teachers', label: 'Faculty Management', icon: 'users', group: 'People' },
-    { id: 'hods', tab: 'hods', label: 'HODs', icon: 'key', group: 'People' },
-    { id: 'students', tab: 'register', kind: 'student', label: 'Student Register', icon: 'userPlus', group: 'People' },
+    { id: 'faculty', tab: 'faculty', label: 'Faculty & Department Management', icon: 'cap', group: 'People' },
+    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'People' },
+    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'People' },
+    { id: 'students', tab: 'register', kind: 'student', label: 'Student Registration', icon: 'userPlus', group: 'People' },
     { id: 'academic', tab: 'academic', label: 'Academic Setup', icon: 'sliders', group: 'Academics' },
     { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
     { id: 'offerings', tab: 'offerings', label: 'Subject Offerings', icon: 'list', group: 'Academics' },
     { id: 'teaching', tab: 'teaching', label: 'Teaching Assignments', icon: 'users', group: 'Academics' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
-    { id: 'scanner', tab: 'scanner', label: 'Mark Attendance', icon: 'check', group: 'Attendance' },
+    { id: 'corrections', tab: 'corrections', label: 'Attendance Corrections', icon: 'checkCircle', group: 'Attendance' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions', icon: 'qr', group: 'Attendance' },
     { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance' },
-    { id: 'teacher-attendance', tab: 'teacher-attendance', label: 'Teacher Attendance', icon: 'check', group: 'Attendance' },
+    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance' },
     { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Attendance' },
-    { id: 'fingerprint', tab: 'fingerprint', label: 'Fingerprint Devices', icon: 'check', group: 'Attendance' },
     { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance' },
-    { id: 'reports', tab: 'reports', label: 'Reports', icon: 'chart', group: 'Reports & More' },
-    { id: 'news', tab: 'news', label: 'News', icon: 'news', group: 'Reports & More' },
-    { id: 'settings', tab: 'settings', label: 'Settings', icon: 'sliders', group: 'Reports & More' },
+    { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'Reports & Communication' },
+    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports & Communication' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Reports & Communication' },
+    { id: 'audit', tab: 'audit', label: 'Audit Logs', icon: 'file', group: 'Reports & Communication' },
+    { id: 'settings', tab: 'settings', label: 'Settings', icon: 'sliders', group: 'System' },
+    { id: 'roles', tab: 'roles', label: 'User Roles & Permissions', icon: 'key', group: 'System' },
+    { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'System' },
   ],
   teacher: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
@@ -74,16 +82,13 @@ const NAV = {
     { id: 'classes', tab: 'classes', label: 'My Classes', icon: 'users', group: 'My Teaching' },
     { id: 'semesters', tab: 'semesters', label: 'My Semesters', icon: 'calendar', group: 'My Teaching' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Teaching' },
-    { id: 'scanner', tab: 'scanner', label: 'Mark Attendance', icon: 'check', group: 'My Teaching' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Attendance', icon: 'qr', group: 'My Teaching' },
-    { id: 'fingerprint', tab: 'fingerprint', label: 'Fingerprint Attendance', icon: 'check', group: 'My Teaching' },
-    { id: 'register', tab: 'register', label: 'Student Register', icon: 'userPlus', group: 'Students' },
+    { id: 'register', tab: 'register', label: 'Student Registration', icon: 'userPlus', group: 'Students' },
     { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Students' },
-    { id: 'leaves', tab: 'leaves', label: 'Leaves', icon: 'send', group: 'Students' },
-    { id: 'teacher-attendance', tab: 'teacher-attendance', label: 'My Attendance', icon: 'check', group: 'More' },
-    { id: 'news', tab: 'news', label: 'News', icon: 'news', group: 'More' },
-    { id: 'reports', tab: 'reports', label: 'Reports', icon: 'chart', group: 'More' },
-    { id: 'account', tab: 'account', label: 'My Account', icon: 'key', group: 'More' },
+    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Students' },
+    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
+    { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'More' },
+    { id: 'account', tab: 'account', label: 'My Profile', icon: 'key', group: 'More' },
   ],
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
@@ -93,11 +98,10 @@ const NAV = {
     { id: 'attendance', tab: 'attendance', label: 'My Attendance', icon: 'list', group: 'My Studies' },
     { id: 'scan-qr', tab: 'scan-qr', label: 'Scan Attendance QR', icon: 'qr', group: 'My Studies' },
     { id: 'card', tab: 'card', label: 'My QR Card', icon: 'idCard', group: 'My Studies' },
-    { id: 'fingerprint', tab: 'fingerprint', label: 'Fingerprint', icon: 'check', group: 'My Studies' },
     { id: 'apply', tab: 'apply', label: 'Apply Leave', icon: 'file', group: 'Leave' },
     { id: 'myleaves', tab: 'leaves', label: 'My Leaves', icon: 'send', group: 'Leave' },
-    { id: 'news', tab: 'news', label: 'News', icon: 'news', group: 'More' },
-    { id: 'profile', tab: 'profile', label: 'Profile', icon: 'key', group: 'More' },
+    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
+    { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'key', group: 'More' },
   ],
 };
 
@@ -335,7 +339,7 @@ export default function App() {
       dashboard: session.type === 'student' ? null : '/api/dashboard/home',
       teachers: '/api/admin/teachers', hods: '/api/admins',
       offerings: '/api/offerings', teaching: '/api/teaching-assignments',
-      timetable: '/api/timetable', news: '/api/news', leaves: '/api/leaves',
+      timetable: '/api/timetable', news: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', faculty: '/api/faculties',
       'teacher-attendance': '/api/teacher-attendance', settings: '/api/settings',
       lectures: '/api/lectures/mine',
       subjects: session.type === 'student' ? '/api/offerings' : '/api/teaching-assignments/mine',
@@ -454,6 +458,12 @@ export default function App() {
         )}
 
         <div className="page">
+          {(() => { const cur = items.find((i) => isActive(i)); return cur ? (
+            <nav className="breadcrumb no-print" aria-label="Breadcrumb">
+              <button type="button" onClick={() => goTo('dashboard')}>Home</button>
+              <span aria-hidden="true">/</span><span>{cur.group}</span>
+              <span aria-hidden="true">/</span><b aria-current="page">{cur.label}</b>
+            </nav>) : null; })()}
           <Suspense fallback={<div className="card">Loading…</div>}>
           {session.type === 'teacher' && (
             <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
