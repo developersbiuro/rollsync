@@ -10,6 +10,7 @@ import { formatPkPhone } from '../phone.js';
 const OfferingsSection = lazy(() => import('./Offerings.jsx').then((m) => ({ default: m.OfferingsSection })));
 const TeachingAssignmentsSection = lazy(() => import('./TeachingAssignments.jsx').then((m) => ({ default: m.TeachingAssignmentsSection })));
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
+const FingerprintAdmin = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintAdmin })));
 const TeacherAttendanceSection = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.TeacherAttendanceSection })));
 
 /* Super Admin: the audit trail — attendance corrections (with old/new
@@ -1902,6 +1903,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'timetable' && (<><TimetableBuilder data={data} /><HolidaysCard /></>)}
       {tab === 'teacher-attendance' && <TeacherAttendanceSection />}
       {tab === 'cards' && <QrCards data={data} refresh={refresh} />}
+      {tab === 'fingerprint' && <FingerprintAdmin data={data} />}
       {tab === 'offerings' && <OfferingsSection data={data} refresh={refresh} goTo={goTo} />}
       {tab === 'teaching' && <TeachingAssignmentsSection data={data} preset={preset} />}
       {tab === 'news' && <NewsSection isAdmin />}

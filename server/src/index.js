@@ -1210,7 +1210,7 @@ const SESSION_CREATE_FAILED = { ok: false, error: 'Could not create a session �
    the gate prefix-proof. Both login spellings are public: the
    canonical hyphen form (/api/auth/admin-login) and the slash form
    (/api/auth/admin/login), which are registered as aliases below. */
-const PUBLIC_PATH_RE = /\/(?:health|cron\/daily|auth\/(?:forgot-password\/(?:request|verify|reset)|admin(?:-login|\/login|-reset-request|\/reset-request|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|teacher(?:-login|\/login|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|student(?:-login|\/login|-activate|\/activate|-reset-password|\/reset-password)))\/?$/;
+const PUBLIC_PATH_RE = /\/(?:health|cron\/daily|fingerprint\/(?:events|heartbeat)|auth\/(?:forgot-password\/(?:request|verify|reset)|admin(?:-login|\/login|-reset-request|\/reset-request|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|teacher(?:-login|\/login|-reset-otp-request|\/reset-otp-request|-reset-redeem|\/reset-redeem)|student(?:-login|\/login|-activate|\/activate|-reset-password|\/reset-password)))\/?$/;
 
 function isPublicPath(url) {
   const p = String(url || '').split('?')[0];
@@ -5152,7 +5152,7 @@ app.post('/api/lectures/:id/close', ah(async (req, res) => {
     for (const st of unmarked) {
       const { inserted } = await records.insertAttendance({
         id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', ...markingFields(req, lecture.teacherId),
-        method: 'Manual', markedAt: new Date().toISOString(),
+        method: 'Manual', attendanceSource: 'Manual', markedAt: new Date().toISOString(),
       });
       if (inserted) markedAbsent++;
     }
@@ -5300,7 +5300,7 @@ async function backfillLeaveForLecture(lecture) {
        record is stamped with the leave that created it (Phase 5):
        if that leave's approval is later overridden to Rejected, the
        reversal removes exactly these synthesized records. */
-    await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', markedAt: new Date().toISOString() });
+    await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', attendanceSource: 'Leave', markedAt: new Date().toISOString() });
   }
 }
 
@@ -5517,7 +5517,7 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
   const { record, inserted } = await records.insertAttendance({
     id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: newStatus, ...markingFields(req, teacherId),
     /* Phase 7 (G-10): every record is born with its method + time. */
-    method: 'Manual', markedAt: new Date().toISOString(),
+    method: 'Manual', attendanceSource: 'Manual', markedAt: new Date().toISOString(),
   });
   store.persist();
   if (!inserted) {
@@ -5616,7 +5616,7 @@ app.post('/api/attendance/scan', ah(async (req, res) => {
     id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: 'Present', ...markingFields(req, teacherId),
     /* Phase 7 (G-10): a scan is 'Photo' only when the client says
        the card was read from a photo; otherwise it is a QR scan. */
-    method: scanMethod, markedAt: new Date().toISOString(),
+    method: scanMethod, attendanceSource: 'QR', markedAt: new Date().toISOString(),
   });
   store.persist();
   if (!inserted) {
@@ -5650,7 +5650,7 @@ app.post('/api/attendance/mark-all-absent', ah(async (req, res) => {
   const roster = await rosterFor(lecture);
   for (const st of roster) {
     if (!st.status && isActive(st)) {
-      const { inserted } = await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', ...markingFields(req, teacherId), method: 'Manual', markedAt: new Date().toISOString() });
+      const { inserted } = await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: st.id, status: 'Absent', ...markingFields(req, teacherId), method: 'Manual', attendanceSource: 'Manual', markedAt: new Date().toISOString() });
       if (inserted) { marked++; newlyAbsent.push(st.id); }
     }
   }
@@ -5665,6 +5665,298 @@ app.post('/api/attendance/mark-all-absent', ah(async (req, res) => {
   for (const sid of newlyAbsent) await maybeWarnLowAttendance(sid);
   res.json({ ok: true, lecture, marked });
 }));
+
+
+/* ================= Fingerprint attendance (hardware-independent) =====
+   Owner spec 2026-12-15. NO reader model/SDK confirmed yet, so this
+   is the hardware-independent layer only, behind the
+   FINGERPRINT_ATTENDANCE_ENABLED flag (default OFF). QR attendance
+   stays fully active; it is disabled only after real hardware
+   testing + owner approval. RollSync NEVER stores fingerprint
+   images/templates — only the reader's biometric_user_id mapping.
+   A Local Scanner Service (vendor adapter, see
+   server/src/fingerprintAdapter.js) sends verified identification
+   results to POST /api/fingerprint/events with device credentials. */
+const fpEnabled = () => String(process.env.FINGERPRINT_ATTENDANCE_ENABLED || '').toLowerCase() === 'true';
+const FP_ENROLLMENT_STATES = ['Not Enrolled', 'Enrollment Pending', 'Enrolled', 'Enrollment Failed', 'Enrollment Revoked'];
+function fpData() {
+  const d = db();
+  if (!Array.isArray(d.fingerprintDevices)) d.fingerprintDevices = [];
+  if (!Array.isArray(d.fingerprintEnrollments)) d.fingerprintEnrollments = [];
+  if (!Array.isArray(d.fingerprintSessions)) d.fingerprintSessions = [];
+  if (!Array.isArray(d.fingerprintEvents)) d.fingerprintEvents = [];
+  if (!d.counters) d.counters = {};
+  return d;
+}
+const fpHashSecret = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const fpDeviceView = (dev) => dev && ({
+  id: dev.id, name: dev.name, location: dev.location || '', department: dev.department || '',
+  active: dev.active !== false, credentialRevoked: dev.credentialRevoked === true,
+  lastSeenAt: dev.lastSeenAt || null, lastEventAt: dev.lastEventAt || null,
+  createdAt: dev.createdAt, createdBy: dev.createdBy || '',
+});
+const fpEnrollmentView = (e) => e && ({
+  studentId: e.studentId, biometricUserId: e.biometricUserId || '', status: e.status,
+  enrolledAt: e.enrolledAt || null, updatedAt: e.updatedAt || null, updatedBy: e.updatedBy || '',
+});
+function fpRequireEnabled(res) {
+  if (fpEnabled()) return true;
+  res.status(503).json({ ok: false, fingerprintEnabled: false, error: 'Fingerprint attendance is not enabled yet — it activates after a compatible reader is connected and tested. QR attendance remains active.' });
+  return false;
+}
+/* Device authentication: unique revocable credential, stored hashed.
+   Headers: x-device-id + x-device-secret (HTTPS in production). */
+function fpAuthenticateDevice(req, res) {
+  const deviceId = String(req.headers['x-device-id'] || (req.body && req.body.deviceId) || '').trim();
+  const secret = String(req.headers['x-device-secret'] || '').trim();
+  const dev = fpData().fingerprintDevices.find((x) => x.id === deviceId);
+  if (!dev || !secret || dev.credentialRevoked || !dev.credentialHash
+    || !crypto.timingSafeEqual(Buffer.from(fpHashSecret(secret)), Buffer.from(dev.credentialHash))) {
+    res.status(401).json({ ok: false, error: 'Invalid or revoked device credential.' });
+    return null;
+  }
+  if (dev.active === false) {
+    res.status(403).json({ ok: false, error: 'This fingerprint reader is deactivated.' });
+    return null;
+  }
+  return dev;
+}
+
+app.get('/api/fingerprint/status', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
+  const d = fpData();
+  const out = { ok: true, fingerprintEnabled: fpEnabled(), qrAttendanceActive: true };
+  if (req.actor.role === 'student') {
+    const e = d.fingerprintEnrollments.find((x) => x.studentId === req.actor.id);
+    out.enrollment = e ? { status: e.status, enrolledAt: e.enrolledAt || null } : { status: 'Not Enrolled' };
+  }
+  if (req.actor.role === 'admin') {
+    out.devices = d.fingerprintDevices.map(fpDeviceView);
+    out.enrollmentCounts = FP_ENROLLMENT_STATES.reduce((acc, s) => ({ ...acc, [s]: d.fingerprintEnrollments.filter((e) => e.status === s).length }), {});
+  }
+  res.json(out);
+}));
+
+/* ---- Admin: device management ---- */
+app.get('/api/fingerprint/devices', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, fingerprintEnabled: fpEnabled(), devices: fpData().fingerprintDevices.map(fpDeviceView) });
+}));
+app.post('/api/fingerprint/devices', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (!name) return res.status(400).json({ ok: false, error: 'Device name is required (e.g. "IT Lab Reader 1").' });
+  const d = fpData();
+  d.counters.fingerprintDevice = (d.counters.fingerprintDevice || 0) + 1;
+  const secret = crypto.randomBytes(24).toString('hex');
+  const dev = {
+    id: `FPD-${d.counters.fingerprintDevice}`, name,
+    location: String(b.location || '').trim().slice(0, 120),
+    department: String(b.department || '').trim().slice(0, 120),
+    active: true, credentialRevoked: false, credentialHash: fpHashSecret(secret),
+    lastSeenAt: null, lastEventAt: null,
+    createdAt: new Date().toISOString(), createdBy: req.actor.id,
+  };
+  d.fingerprintDevices.push(dev);
+  await addAudit({ type: 'fingerprint-device-registered', ...auditActor(req), reason: `Fingerprint reader registered: ${dev.name} (${dev.id})${dev.location ? ` at ${dev.location}` : ''}` });
+  store.persist();
+  /* The secret is shown ONCE — only its hash is stored. */
+  res.json({ ok: true, device: fpDeviceView(dev), deviceSecret: secret, note: 'Save this device secret now — it is shown only once and stored hashed.' });
+}));
+app.post('/api/fingerprint/devices/:id/:action', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const dev = fpData().fingerprintDevices.find((x) => x.id === req.params.id);
+  if (!dev) return res.status(404).json({ ok: false, error: 'Device not found.' });
+  const action = req.params.action;
+  let secret = null;
+  if (action === 'activate') dev.active = true;
+  else if (action === 'deactivate') dev.active = false;
+  else if (action === 'revoke-credential') { dev.credentialRevoked = true; dev.credentialHash = null; }
+  else if (action === 'rotate-credential') {
+    secret = crypto.randomBytes(24).toString('hex');
+    dev.credentialHash = fpHashSecret(secret); dev.credentialRevoked = false;
+  } else return res.status(400).json({ ok: false, error: 'Unknown device action.' });
+  await addAudit({ type: `fingerprint-device-${action}`, ...auditActor(req), reason: `Fingerprint reader ${dev.name} (${dev.id}): ${action}` });
+  store.persist();
+  res.json({ ok: true, device: fpDeviceView(dev), ...(secret ? { deviceSecret: secret, note: 'Save this device secret now — it is shown only once.' } : {}) });
+}));
+
+/* ---- Admin: enrollment mapping (no templates/images ever) ---- */
+app.get('/api/fingerprint/enrollments', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const list = fpData().fingerprintEnrollments.map((e) => {
+    const st = studentById(e.studentId);
+    return { ...fpEnrollmentView(e), studentName: st ? st.name : '', collegeRoll: st ? st.collegeRoll : '' };
+  });
+  res.json({ ok: true, enrollments: list });
+}));
+app.post('/api/fingerprint/enrollments', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const b = req.body || {};
+  const student = studentById(String(b.studentId || ''));
+  if (!student) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  const status = String(b.status || 'Enrolled');
+  if (!FP_ENROLLMENT_STATES.includes(status)) return res.status(400).json({ ok: false, error: `Invalid enrollment status — use: ${FP_ENROLLMENT_STATES.join(', ')}.` });
+  const biometricUserId = String(b.biometricUserId || '').trim().slice(0, 64);
+  if (status === 'Enrolled' && !biometricUserId)
+    return res.status(400).json({ ok: false, error: 'The reader biometric user ID is required to mark a student Enrolled.' });
+  const d = fpData();
+  if (biometricUserId) {
+    const clash = d.fingerprintEnrollments.find((e) => e.biometricUserId === biometricUserId && e.studentId !== student.id && e.status === 'Enrolled');
+    if (clash) return res.status(409).json({ ok: false, error: 'This biometric user ID is already mapped to another enrolled student. Revoke that enrollment first.' });
+  }
+  let e = d.fingerprintEnrollments.find((x) => x.studentId === student.id);
+  if (!e) { e = { studentId: student.id }; d.fingerprintEnrollments.push(e); }
+  e.biometricUserId = status === 'Enrollment Revoked' ? '' : biometricUserId;
+  e.status = status;
+  e.enrolledAt = status === 'Enrolled' ? new Date().toISOString() : (e.enrolledAt || null);
+  e.updatedAt = new Date().toISOString(); e.updatedBy = req.actor.id;
+  await addAudit({ type: 'fingerprint-enrollment', ...auditActor(req), studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, reason: `Fingerprint enrollment ${status} for ${student.name} (${student.collegeRoll})` });
+  store.persist();
+  res.json({ ok: true, enrollment: fpEnrollmentView(e) });
+}));
+
+/* ---- Teacher/Admin: fingerprint attendance session ---- */
+app.post('/api/fingerprint/sessions', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  if (!fpRequireEnabled(res)) return;
+  const b = req.body || {};
+  const lecture = await records.getLectureById(String(b.lectureId || ''));
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found — open a lecture first.' });
+  if (req.actor.role === 'teacher' && lecture.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This lecture belongs to another teacher.' });
+  if (lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, error: 'Lecture is not open — open the lecture before starting fingerprint attendance.' });
+  const d = fpData();
+  const dev = d.fingerprintDevices.find((x) => x.id === String(b.deviceId || ''));
+  if (!dev) return res.status(404).json({ ok: false, error: 'Select a registered fingerprint reader.' });
+  if (dev.active === false || dev.credentialRevoked)
+    return res.status(409).json({ ok: false, error: 'This reader is deactivated or its credential is revoked.' });
+  const existing = d.fingerprintSessions.find((s) => s.lectureId === lecture.id && s.status === 'Active');
+  if (existing) return res.json({ ok: true, session: existing, alreadyActive: true });
+  d.counters.fingerprintSession = (d.counters.fingerprintSession || 0) + 1;
+  const session = {
+    id: `FPS-${d.counters.fingerprintSession}`, lectureId: lecture.id, deviceId: dev.id,
+    teacherId: lecture.teacherId, startedBy: req.actor.id, status: 'Active',
+    startedAt: new Date().toISOString(), endedAt: null,
+  };
+  d.fingerprintSessions.push(session);
+  await addAudit({ type: 'fingerprint-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Fingerprint attendance started for ${lecture.subject} (${lecture.date}) on reader ${dev.name}` });
+  store.persist();
+  res.json({ ok: true, session, lecture, device: fpDeviceView(dev) });
+}));
+app.post('/api/fingerprint/sessions/:id/end', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const session = fpData().fingerprintSessions.find((s) => s.id === req.params.id);
+  if (!session) return res.status(404).json({ ok: false, error: 'Session not found.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  session.status = 'Ended'; session.endedAt = new Date().toISOString();
+  await addAudit({ type: 'fingerprint-session-end', ...auditActor(req), lectureId: session.lectureId, reason: `Fingerprint attendance session ${session.id} ended` });
+  store.persist();
+  res.json({ ok: true, session });
+}));
+app.get('/api/fingerprint/sessions/:id', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const d = fpData();
+  const session = d.fingerprintSessions.find((s) => s.id === req.params.id);
+  if (!session) return res.status(404).json({ ok: false, error: 'Session not found.' });
+  const lecture = await records.getLectureById(session.lectureId);
+  const events = d.fingerprintEvents.filter((e) => e.sessionId === session.id);
+  const dev = d.fingerprintDevices.find((x) => x.id === session.deviceId);
+  res.json({
+    ok: true, session, lecture, device: fpDeviceView(dev),
+    counts: {
+      scanned: events.filter((e) => e.result === 'marked').length,
+      present: events.filter((e) => e.result === 'marked' && e.attendanceStatus === 'Present').length,
+      late: events.filter((e) => e.result === 'marked' && e.attendanceStatus === 'Late').length,
+      duplicates: events.filter((e) => e.result === 'duplicate').length,
+      rejected: events.filter((e) => e.result === 'rejected').length,
+    },
+    recent: events.slice(-20).reverse().map((e) => ({ at: e.at, result: e.result, studentName: e.studentName || '', collegeRoll: e.collegeRoll || '', attendanceStatus: e.attendanceStatus || '', reason: e.reason || '' })),
+  });
+}));
+
+/* ---- Device: heartbeat + identification event ---- */
+app.post('/api/fingerprint/heartbeat', ah(async (req, res) => {
+  const dev = fpAuthenticateDevice(req, res);
+  if (!dev) return;
+  dev.lastSeenAt = new Date().toISOString();
+  store.persist();
+  res.json({ ok: true, fingerprintEnabled: fpEnabled(), serverTime: dev.lastSeenAt });
+}));
+app.post('/api/fingerprint/events', ah(async (req, res) => {
+  if (!fpRequireEnabled(res)) return;
+  const dev = fpAuthenticateDevice(req, res);
+  if (!dev) return;
+  const b = req.body || {};
+  const d = fpData();
+  const eventId = String(b.eventId || '').trim().slice(0, 80);
+  if (!eventId) return res.status(400).json({ ok: false, error: 'eventId is required (unique per scan).' });
+  /* Idempotency: a re-sent event never creates a second record. */
+  const prior = d.fingerprintEvents.find((e) => e.eventId === eventId);
+  if (prior) return res.json({ ok: true, alreadyProcessed: true, result: prior.result, studentName: prior.studentName || '', attendanceStatus: prior.attendanceStatus || '' });
+  /* Replay protection: event timestamp must be fresh (±5 minutes). */
+  const ts = Date.parse(b.timestamp || '');
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60 * 1000)
+    return res.status(400).json({ ok: false, error: 'Event timestamp is missing or stale — check the scanner PC clock and retry.' });
+  if (b.verified !== true)
+    return res.status(400).json({ ok: false, error: 'Unverified identification results are rejected.' });
+  const logEvent = (result, extra = {}) => {
+    d.fingerprintEvents.push({ eventId, deviceId: dev.id, sessionId: String(b.sessionId || ''), result, at: new Date().toISOString(), ...extra });
+    if (d.fingerprintEvents.length > 5000) d.fingerprintEvents = d.fingerprintEvents.slice(-5000);
+    dev.lastSeenAt = new Date().toISOString(); dev.lastEventAt = dev.lastSeenAt;
+  };
+  const reject = async (status, error, extra = {}) => {
+    logEvent('rejected', { reason: error, ...extra });
+    await addAudit({ type: 'fingerprint-event-rejected', actorRole: 'device', actorId: dev.id, actorName: dev.name, reason: error });
+    store.persist();
+    return res.status(status).json({ ok: false, error });
+  };
+  const session = d.fingerprintSessions.find((s) => s.id === String(b.sessionId || ''));
+  if (!session || session.status !== 'Active') return reject(409, 'Attendance session is not active — ask the teacher to start fingerprint attendance.');
+  if (session.deviceId !== dev.id) return reject(403, 'This reader is not assigned to the active session.');
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open') return reject(409, 'Lecture is closed — attendance can no longer be marked.');
+  const biometricUserId = String(b.biometricUserId || '').trim();
+  const enrollment = d.fingerprintEnrollments.find((e) => e.biometricUserId === biometricUserId && e.status === 'Enrolled');
+  if (!enrollment) return reject(404, 'Unknown fingerprint — this student is not enrolled.');
+  const student = studentById(enrollment.studentId);
+  if (!student || !isActive(student)) return reject(400, 'Student account is inactive — attendance not marked.');
+  if (!stats.sameScope(lecture, student)) return reject(400, 'Student is not enrolled in this class — attendance not marked.', { studentName: student.name, collegeRoll: student.collegeRoll });
+  const existing = await records.findAttendance(lecture.id, student.id);
+  if (existing && (existing.status === 'Present' || existing.status === 'Late')) {
+    logEvent('duplicate', { studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus: existing.status });
+    store.persist();
+    return res.json({ ok: true, duplicate: true, studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus: existing.status, message: `${student.name} is already marked ${existing.status} for this lecture.` });
+  }
+  if (existing && existing.status === 'Leave')
+    return reject(409, 'Approved leave exists for this lecture — fingerprint scan does not overwrite it.', { studentName: student.name, collegeRoll: student.collegeRoll });
+  /* Late rule: configurable minutes after lecture start (settings). */
+  const lateAfter = Number((db().settings || {}).fingerprintLateAfterMinutes);
+  let attendanceStatus = 'Present';
+  const start = lecture.startTime && /^\d{2}:\d{2}/.test(lecture.startTime)
+    ? new Date(`${lecture.date}T${lecture.startTime.slice(0, 5)}:00+05:00`) : null;
+  if (start && Number.isFinite(lateAfter) && lateAfter >= 0 && Date.now() > start.getTime() + lateAfter * 60000) attendanceStatus = 'Late';
+  const { record, inserted } = await records.insertAttendance({
+    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
+    status: attendanceStatus, markedBy: session.teacherId, markedByName: lecture.teacherName || session.teacherId,
+    method: 'Fingerprint', attendanceSource: 'Fingerprint', scannerEventId: eventId, deviceId: dev.id,
+    markedAt: new Date().toISOString(),
+  });
+  if (!inserted) {
+    logEvent('duplicate', { studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus: record.status });
+    store.persist();
+    return res.json({ ok: true, duplicate: true, studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus: record.status });
+  }
+  logEvent('marked', { studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus });
+  await addAudit({ type: 'attendance-mark', actorRole: 'device', actorId: dev.id, actorName: dev.name, studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus: '', newStatus: attendanceStatus, reason: `Attendance marked ${attendanceStatus} (Fingerprint) for ${lecture.subject}` });
+  store.persist();
+  await maybeWarnLowAttendance(student.id);
+  res.json({ ok: true, marked: true, studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus, record });
+}));
+
 
 /* Audit log — Super Admin only. */
 app.get('/api/audit', ah(async (req, res) => {
@@ -6694,7 +6986,7 @@ async function applyLeaveApprovalEffects(req, leave) {
   for (const l of await leaveLecturesFor(st, leave)) {
     const rec = await records.findAttendance(l.id, st.id);
     if (!rec) {
-      await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: l.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', markedAt: new Date().toISOString() });
+      await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: l.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', attendanceSource: 'Leave', markedAt: new Date().toISOString() });
     } else if (rec.status === 'Absent') {
       // An Absent recorded before the approval becomes Leave, and
       // the conversion is written to the audit log.

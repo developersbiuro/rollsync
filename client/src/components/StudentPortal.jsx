@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { HelpButton } from './Help.jsx';
 import { api, LEAVE_REASONS } from '../api.js';
 import QrCard from './QrCard.jsx';
+import { FingerprintStudent } from './Fingerprint.jsx';
 import LeaveLetter, { LeaveDocumentButton } from './LeaveLetter.jsx';
 import { ChangePassword } from './TeacherPortal.jsx';
 import { I, HeroRow, StatCard, AttendanceChart, QuickActions, RecentActivity } from './Dashboard.jsx';
@@ -407,6 +408,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
         </div>
       )}
 
+      {tab === 'fingerprint' && <FingerprintStudent />}
       {tab === 'news' && <NewsSection />}
       {tab === 'subjects' && <StudentMySubjects student={sum.student} />}
       {tab === 'timetable' && <MyTimetable role="student" />}

@@ -14,6 +14,7 @@ import { leaveMessage, senderName } from '../whatsapp.js';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 import { NewsSection, LatestNews } from './News.jsx';
 const MyTimetable = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.MyTimetable })));
+const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintTeacher })));
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
 import {
   I, HeroRow, StatCard, AttendanceChart, QuickActions, TodayLectures, RecentActivity,
@@ -2486,6 +2487,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {tab === 'register' && <Register data={data} refresh={refresh} role="teacher" preset={preset} teacher={teacher} />}
       {tab === 'cards' && <QrCards data={data} refresh={refresh} teacher={teacher} />}
       {tab === 'scanner' && <Scanner data={data} teacher={teacher} />}
+      {tab === 'fingerprint' && <FingerprintTeacher />}
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
       {tab === 'subjects' && <MySubjects teacher={teacher} data={data} />}
       {tab === 'classes' && <MyClasses teacher={teacher} data={data} />}
