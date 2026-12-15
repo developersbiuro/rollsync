@@ -4061,6 +4061,10 @@ function settingsView() {
     lateCountsAsAttended: policy.lateCountsAsAttended,
     excludeApprovedLeave: policy.excludeApprovedLeave,
     workloadWarningAssignments: Number.isFinite(Number((db().settings || {}).workloadWarningAssignments)) ? Number(db().settings.workloadWarningAssignments) : 6,
+    /* Dynamic QR late policy (effective value; null = Late marking
+       disabled). dqLateAfterMinutes is hoisted from the Dynamic QR
+       section below. */
+    lateAfterMinutes: dqLateAfterMinutes(),
     ...whatsappSettingsView(),
   };
 }
@@ -4085,8 +4089,11 @@ app.post('/api/settings', ah(async (req, res) => {
   const hasWaShortage = b.whatsappShortageTemplate !== undefined;
   const hasWaWarning = b.whatsappWarningTemplate !== undefined;
   const hasWorkload = b.workloadWarningAssignments !== undefined;
-  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload) {
-    return res.status(400).json({ ok: false, error: 'Nothing to update — send defaulterThreshold, lateCountsAsAttended, excludeApprovedLeave, workloadWarningAssignments and/or the WhatsApp alert fields.' });
+  /* Dynamic QR: minutes after lecture start (or session start) at
+     which a scan counts Late; explicit null disables Late marking. */
+  const hasLateAfter = b.lateAfterMinutes !== undefined;
+  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload && !hasLateAfter) {
+    return res.status(400).json({ ok: false, error: 'Nothing to update — send defaulterThreshold, lateCountsAsAttended, excludeApprovedLeave, workloadWarningAssignments, lateAfterMinutes and/or the WhatsApp alert fields.' });
   }
   if (!db().settings) db().settings = {};
   const changes = [];
@@ -4134,6 +4141,17 @@ app.post('/api/settings', ah(async (req, res) => {
     if (!Number.isInteger(n) || n < 1 || n > 100) return res.status(400).json({ ok: false, error: 'Workload warning threshold must be a whole number between 1 and 100 active teaching assignments.' });
     if (n !== settingsView().workloadWarningAssignments) changes.push(`workloadWarningAssignments: ${settingsView().workloadWarningAssignments} → ${n}`);
     db().settings.workloadWarningAssignments = n;
+  }
+  if (hasLateAfter) {
+    if (b.lateAfterMinutes === null) {
+      if (dqLateAfterMinutes() !== null) changes.push(`lateAfterMinutes: ${dqLateAfterMinutes()} → disabled`);
+      db().settings.lateAfterMinutes = null;
+    } else {
+      const n = Number(b.lateAfterMinutes);
+      if (!Number.isInteger(n) || n < 0 || n > 240) return res.status(400).json({ ok: false, error: 'Late-after minutes must be a whole number between 0 and 240, or null to disable Late marking.' });
+      if (n !== dqLateAfterMinutes()) changes.push(`lateAfterMinutes: ${dqLateAfterMinutes()} → ${n}`);
+      db().settings.lateAfterMinutes = n;
+    }
   }
   if (changes.length) {
     await addAudit({ type: 'settings-change', ...auditActor(req), reason: `Settings changed — ${changes.join('; ')}` });
@@ -5957,6 +5975,410 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
   res.json({ ok: true, marked: true, studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus, record });
 }));
 
+
+/* ================= Dynamic QR attendance =================
+   Owner-selected method (2026-12-15): the teacher's screen shows a
+   QR that ROTATES every 20 seconds; students scan it with their own
+   signed-in student account and mark THEMSELVES present for that
+   lecture. The token is a shared classroom token (not consumed by
+   one scan — every enrolled student scans the same code), signed
+   with HMAC-SHA256 so it cannot be forged, and bound to ONE
+   attendance session for ONE lecture on ONE date, so a screenshot
+   dies within seconds and can never mark another lecture/day.
+
+   Flag: DYNAMIC_QR_ATTENDANCE_ENABLED — ON by default (the owner
+   selected this method); only an explicit 'false' disables it, in
+   which case every endpoint below answers 503 and the existing
+   QR-card / manual / fingerprint flows are untouched.
+
+   Token: DQ1.<base64url(JSON {sessionId, window})>.<base64url(sig)>
+   where window = floor(serverNowMs / 20000) and sig is
+   HMAC-SHA256(payloadPart, secret). A token is accepted in its own
+   window, plus a 3-second clock grace into the next window
+   (scan started just before rotation); older/future windows are
+   rejected as expired/invalid. Secret: DYNAMIC_QR_SECRET env
+   (recommended in production so every instance agrees), else
+   derived from CRON_SECRET, else a random secret generated once
+   and persisted in the main document (dynamicQrSecret). */
+const dqEnabled = () => String(process.env.DYNAMIC_QR_ATTENDANCE_ENABLED ?? '').trim().toLowerCase() !== 'false';
+const DQ_REFRESH_SECONDS = 20;
+const DQ_GRACE_SECONDS = 3;
+function dqData() {
+  const d = db();
+  if (!Array.isArray(d.attendanceSessions)) d.attendanceSessions = [];
+  if (!d.counters) d.counters = {};
+  return d;
+}
+function dqSecret() {
+  const env = String(process.env.DYNAMIC_QR_SECRET || '').trim();
+  if (env) return env;
+  const cron = String(process.env.CRON_SECRET || '').trim();
+  if (cron) return crypto.createHash('sha256').update(`rollsync-dynamic-qr:${cron}`).digest('hex');
+  const d = db();
+  if (!d.dynamicQrSecret) { d.dynamicQrSecret = crypto.randomBytes(32).toString('hex'); store.persist(); }
+  return d.dynamicQrSecret;
+}
+const dqWindowOf = (nowMs) => Math.floor(nowMs / (DQ_REFRESH_SECONDS * 1000));
+function dqMakeToken(sessionId, nowMs) {
+  const window = dqWindowOf(nowMs);
+  const payload = Buffer.from(JSON.stringify({ sessionId, window })).toString('base64url');
+  const sig = crypto.createHmac('sha256', dqSecret()).update(payload).digest('base64url');
+  return { token: `DQ1.${payload}.${sig}`, window };
+}
+/* Returns { sessionId, window } or null. Signature is compared in
+   constant time; the token itself is never logged or audited. */
+function dqParseToken(token) {
+  const m = /^DQ1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(String(token || '').trim());
+  if (!m) return null;
+  const expected = crypto.createHmac('sha256', dqSecret()).update(m[1]).digest('base64url');
+  const a = Buffer.from(m[2]); const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  let payload;
+  try { payload = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8')); } catch { return null; }
+  if (!payload || typeof payload.sessionId !== 'string' || !Number.isInteger(payload.window)) return null;
+  return payload;
+}
+/* Late policy: settings.lateAfterMinutes (admin-configurable via
+   POST /api/settings; null disables Late marking), falling back to
+   the fingerprint layer's fingerprintLateAfterMinutes when set,
+   else a 10-minute default. Minutes are counted from the lecture
+   startTime when the lecture has one, else from session start. */
+function dqLateAfterMinutes() {
+  const s = db().settings || {};
+  if ('lateAfterMinutes' in s) {
+    if (s.lateAfterMinutes === null) return null;
+    const n = Number(s.lateAfterMinutes);
+    return Number.isFinite(n) && n >= 0 ? n : 10;
+  }
+  const fp = Number(s.fingerprintLateAfterMinutes);
+  return Number.isFinite(fp) && fp >= 0 ? fp : 10;
+}
+function dqAttendanceStatus(lecture, session, nowMs) {
+  const lateAfter = dqLateAfterMinutes();
+  if (lateAfter === null) return 'Present';
+  let startMs = null;
+  if (lecture.startTime && /^\d{2}:\d{2}/.test(lecture.startTime)) {
+    startMs = new Date(`${lecture.date}T${lecture.startTime.slice(0, 5)}:00+05:00`).getTime();
+  } else if (session.startedAt) {
+    startMs = Date.parse(session.startedAt);
+  }
+  return startMs && Number.isFinite(startMs) && nowMs > startMs + lateAfter * 60000 ? 'Late' : 'Present';
+}
+function dqRequireEnabled(res) {
+  if (dqEnabled()) return true;
+  res.status(503).json({ ok: false, dynamicQrEnabled: false, error: 'Dynamic QR attendance is switched off — use the QR ID card scan or manual marking.' });
+  return false;
+}
+const dqSessionView = (s) => s && ({
+  id: s.id, lectureId: s.lectureId, date: s.date, teacherId: s.teacherId, teacherName: s.teacherName || '',
+  subject: s.subject, subjectName: s.subject, subjectId: s.subjectId || null, scope: s.scope || {},
+  classLabel: [s.scope && s.scope.department, s.scope && s.scope.programme, s.scope && s.scope.session, s.scope && s.scope.semester ? `Sem ${s.scope.semester}` : '', s.scope && s.scope.shift, s.scope && s.scope.groupName].filter(Boolean).join(' · '),
+  status: s.status, startedAt: s.startedAt, endedAt: s.endedAt || null,
+  startedBy: s.startedBy || '', endedBy: s.endedBy || null,
+  stats: { marked: (s.stats && s.stats.marked) || 0, duplicates: (s.stats && s.stats.duplicates) || 0, invalid: (s.stats && s.stats.invalid) || 0 },
+});
+const dqLectureView = (l) => l && ({
+  id: l.id, subject: l.subject, subjectId: l.subjectId || null, date: l.date,
+  teacherId: l.teacherId, teacherName: l.teacherName || '',
+  department: l.department, programme: l.programme || null, session: l.session,
+  semester: l.semester || null, shift: l.shift, groupId: l.groupId || null,
+  startTime: l.startTime || null, endTime: l.endTime || null, room: l.room || null,
+  status: lectureStatus(l),
+});
+function dqPushRecent(session, entry) {
+  if (!Array.isArray(session.recentScans)) session.recentScans = [];
+  session.recentScans.push(entry);
+  if (session.recentScans.length > 50) session.recentScans = session.recentScans.slice(-50);
+}
+/* Load a session for token/end/status: staff only; a teacher only
+   his own session (the lecture's teacher), Admin/HOD any. */
+function dqSessionForActor(req, res, id) {
+  if (!requireStaff(req, res)) return null;
+  const session = dqData().attendanceSessions.find((s) => s.id === String(id || ''));
+  if (!session) { res.status(404).json({ ok: false, error: 'Dynamic QR session not found.' }); return null; }
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id) {
+    res.status(403).json({ ok: false, error: 'This Dynamic QR session belongs to another teacher.' });
+    return null;
+  }
+  return session;
+}
+
+app.get('/api/dynamic-qr/status', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
+  res.json({
+    ok: true, dynamicQrEnabled: dqEnabled(),
+    refreshSeconds: DQ_REFRESH_SECONDS, graceSeconds: DQ_GRACE_SECONDS,
+    lateAfterMinutes: dqLateAfterMinutes(),
+  });
+}));
+
+/* Start (or resume) the ONE Dynamic QR session for a lecture.
+   Teacher: assigned-only (his lecture, inside his assigned class
+   scopes — same checks as lecture open). Admin/HOD: any lecture.
+   The lecture must be TODAY's and already Open (open it first via
+   POST /api/lectures/:id/open — this endpoint never auto-opens).
+   One session per lecture EVER: a duplicate start returns the
+   existing Active session; an Ended session is never reused. */
+app.post('/api/dynamic-qr/sessions', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  if (!dqRequireEnabled(res)) return;
+  const b = req.body || {};
+  const lecture = await records.getLectureById(String(b.lectureId || ''));
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found — open a lecture first.' });
+  if (req.actor.role === 'teacher') {
+    if (lecture.teacherId !== req.actor.id)
+      return res.status(403).json({ ok: false, error: 'This lecture is not assigned to you.' });
+    if (!scopeAssigned(req.actor.record, { department: lecture.department, programme: lecture.programme, session: lecture.session, semester: lecture.semester, shift: lecture.shift, groupId: lecture.groupId || null, subject: lecture.subject, offeringId: lecture.offeringId || null, date: lecture.date }, await loadTeachingAssignments()))
+      return res.status(403).json({ ok: false, error: 'This class is not in your assigned classes — ask the Super Admin to update your assignments.' });
+  }
+  if (lecture.date !== todayStr())
+    return res.status(409).json({ ok: false, error: `Dynamic QR attendance is only for today's lectures — this lecture is dated ${lecture.date}.` });
+  const d = dqData();
+  const existing = d.attendanceSessions.find((s) => s.lectureId === lecture.id);
+  if (existing && existing.status === 'Active')
+    return res.json({ ok: true, session: dqSessionView(existing), lecture: dqLectureView(lecture), alreadyActive: true });
+  if (existing)
+    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', session: dqSessionView(existing), error: 'The Dynamic QR session for this lecture has already ended — it cannot be restarted. Mark remaining students manually.' });
+  if (lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting Dynamic QR attendance.' });
+  d.counters.attendanceSession = (d.counters.attendanceSession || 0) + 1;
+  const session = {
+    id: `DQS-${d.counters.attendanceSession}`, lectureId: lecture.id, date: lecture.date,
+    teacherId: lecture.teacherId, teacherName: lecture.teacherName || '',
+    subject: lecture.subject, subjectId: lecture.subjectId || null,
+    scope: {
+      department: lecture.department, programme: lecture.programme || null,
+      session: lecture.session, semester: lecture.semester || null,
+      shift: lecture.shift, groupId: lecture.groupId || null, groupName: lecture.groupName || '',
+    },
+    status: 'Active', startedAt: new Date().toISOString(), endedAt: null,
+    startedBy: req.actor.id, endedBy: null,
+    stats: { marked: 0, duplicates: 0, invalid: 0 }, recentScans: [],
+  };
+  d.attendanceSessions.push(session);
+  await addAudit({ type: 'dynamic-qr-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Dynamic QR attendance started for ${lecture.subject} (${lecture.date})` });
+  store.persist();
+  res.json({ ok: true, session: dqSessionView(session), lecture: dqLectureView(lecture) });
+}));
+
+/* The rotating classroom token for the teacher's display. Poll this
+   (or re-fetch when countdownSeconds hits 0); each response carries
+   serverNow/expiresAt so the client countdown never trusts the
+   device clock. */
+app.get('/api/dynamic-qr/sessions/:id/token', ah(async (req, res) => {
+  if (!dqRequireEnabled(res)) return;
+  const session = dqSessionForActor(req, res, req.params.id);
+  if (!session) return;
+  if (session.status !== 'Active')
+    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', error: 'This Dynamic QR session has ended — the QR code is no longer valid.' });
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — Dynamic QR attendance is closed for this lecture.' });
+  const nowMs = Date.now();
+  const { token, window } = dqMakeToken(session.id, nowMs);
+  const expiresAtMs = (window + 1) * DQ_REFRESH_SECONDS * 1000;
+  session.lastTokenWindow = window;
+  store.persist();
+  res.json({
+    ok: true, token, sessionId: session.id, lectureId: session.lectureId,
+    subject: session.subject, date: session.date,
+    refreshSeconds: DQ_REFRESH_SECONDS, graceSeconds: DQ_GRACE_SECONDS, window,
+    serverNow: new Date(nowMs).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(),
+    countdownSeconds: Math.max(1, Math.ceil((expiresAtMs - nowMs) / 1000)),
+  });
+}));
+
+/* End the session: every outstanding token dies immediately
+   (scan checks session status, not just the signature). */
+app.post('/api/dynamic-qr/sessions/:id/end', ah(async (req, res) => {
+  invalidateDataView();
+  if (!dqRequireEnabled(res)) return;
+  const session = dqSessionForActor(req, res, req.params.id);
+  if (!session) return;
+  if (session.status === 'Ended')
+    return res.json({ ok: true, session: dqSessionView(session), alreadyEnded: true });
+  session.status = 'Ended'; session.endedAt = new Date().toISOString(); session.endedBy = req.actor.id;
+  await addAudit({ type: 'dynamic-qr-session-end', ...auditActor(req), lectureId: session.lectureId, subject: session.subject, date: session.date, reason: `Dynamic QR attendance session ${session.id} ended for ${session.subject} (${session.date})` });
+  store.persist();
+  res.json({ ok: true, session: dqSessionView(session) });
+}));
+
+/* Live counts for the teacher display / admin monitoring. */
+app.get('/api/dynamic-qr/sessions/:id/status', ah(async (req, res) => {
+  if (!dqRequireEnabled(res)) return;
+  const session = dqSessionForActor(req, res, req.params.id);
+  if (!session) return;
+  const lecture = await records.getLectureById(session.lectureId);
+  const roster = lecture ? await rosterFor(lecture) : [];
+  const counts = { present: 0, late: 0, absent: 0, leave: 0, remaining: 0, marked: 0, total: 0 };
+  roster.forEach((s) => {
+    if (!isActive(s) && !s.status) return;
+    counts.total++;
+    if (s.status === 'Present') counts.present++;
+    else if (s.status === 'Late') counts.late++;
+    else if (s.status === 'Absent') counts.absent++;
+    else if (s.status === 'Leave') counts.leave++;
+    else counts.remaining++;
+  });
+  counts.marked = counts.present + counts.late;
+  res.json({
+    ok: true, session: dqSessionView(session), lecture: dqLectureView(lecture), counts,
+    warnings: { duplicates: (session.stats && session.stats.duplicates) || 0, invalid: (session.stats && session.stats.invalid) || 0 },
+    recentScans: (session.recentScans || []).slice(-20).reverse(),
+  });
+}));
+
+/* Admin/HOD monitoring list: filter by date / teacherId / status,
+   with per-session marked + failed-scan (invalid/duplicate) stats. */
+app.get('/api/dynamic-qr/sessions', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  if (!dqRequireEnabled(res)) return;
+  const q = req.query || {};
+  let list = dqData().attendanceSessions.slice().reverse();
+  if (q.date) list = list.filter((s) => s.date === String(q.date));
+  const teacherId = String(q.teacherId || q.teacher || '');
+  if (teacherId) list = list.filter((s) => s.teacherId === teacherId);
+  if (q.status) list = list.filter((s) => String(s.status).toLowerCase() === String(q.status).toLowerCase());
+  const total = list.length;
+  const limit = Math.min(500, Math.max(1, Number(q.limit) || 100));
+  const failedScans = list.reduce((acc, s) => { acc.duplicate += (s.stats && s.stats.duplicates) || 0; acc.invalid += (s.stats && s.stats.invalid) || 0; return acc; }, { duplicate: 0, invalid: 0, expired: 0 });
+  failedScans.total = failedScans.duplicate + failedScans.invalid;
+  res.json({ ok: true, sessions: list.slice(0, limit).map(dqSessionView), total, failedScans });
+}));
+
+/* Student scan. Authenticated student only (the global auth gate
+   already 401s signed-out callers); the student marks only himself
+   — identity comes from the session token, never the body.
+   Per-student rate limit (in-memory per instance, like the general
+   limiter): 60 attempts/min, 20 invalid attempts/min. */
+const dqScanBuckets = new Map(); // studentId -> { count, invalid, windowStart }
+function dqScanBucket(studentId) {
+  const now = Date.now();
+  let bucket = dqScanBuckets.get(studentId);
+  if (!bucket || now - bucket.windowStart >= 60000) {
+    bucket = { count: 0, invalid: 0, windowStart: now };
+    dqScanBuckets.set(studentId, bucket);
+    if (dqScanBuckets.size > 10000) {
+      for (const [k, v] of dqScanBuckets) if (now - v.windowStart >= 60000) dqScanBuckets.delete(k);
+    }
+  }
+  return bucket;
+}
+app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
+  invalidateDataView();
+  if (!dqRequireEnabled(res)) return;
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required — sign in with your student account to mark attendance.' });
+  if (req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can scan the Dynamic QR code to mark his own attendance.' });
+  const student = req.actor.record;
+  const bucket = dqScanBucket(student.id);
+  if (bucket.count >= 60 || bucket.invalid >= 20)
+    return res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many scan attempts — please wait a minute and try again.' });
+  bucket.count++;
+  const nowMs = Date.now();
+  /* Invalid attempts are audited (actor + reason category only —
+     NEVER the token) and counted on the session when it is known. */
+  const reject = async (status, code, error, session = null) => {
+    bucket.invalid++;
+    if (session) {
+      session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
+      session.stats.invalid++;
+      dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: '', result: 'invalid', reason: code, at: new Date(nowMs).toISOString() });
+    }
+    await addAudit({
+      type: 'dynamic-qr-scan-rejected', ...auditActor(req),
+      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      ...(session ? { lectureId: session.lectureId, subject: session.subject, date: session.date } : {}),
+      reason: `Dynamic QR scan rejected (${code}): ${error}`,
+    });
+    store.persist();
+    return res.status(status).json({ ok: false, code, error });
+  };
+  const payload = dqParseToken((req.body || {}).token);
+  if (!payload) return reject(400, 'INVALID_TOKEN', 'This QR code is not valid — scan the current code shown by your teacher.');
+  const curWindow = dqWindowOf(nowMs);
+  const inGrace = payload.window === curWindow - 1 && (nowMs % (DQ_REFRESH_SECONDS * 1000)) < DQ_GRACE_SECONDS * 1000;
+  if (payload.window > curWindow) return reject(400, 'INVALID_TOKEN', 'This QR code is not valid — scan the current code shown by your teacher.');
+  const session = dqData().attendanceSessions.find((s) => s.id === payload.sessionId) || null;
+  if (payload.window !== curWindow && !inGrace)
+    return reject(410, 'TOKEN_EXPIRED', 'This QR code has expired — scan the current code shown by your teacher.', session);
+  if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Dynamic QR attendance.');
+  if (session.status !== 'Active')
+    return reject(409, 'SESSION_ENDED', 'Dynamic QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);
+  if (session.date !== todayStr())
+    return reject(409, 'SESSION_NOT_TODAY', 'This QR code is not for today\'s lecture — scan the current code shown by your teacher.', session);
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lecture.date !== todayStr() || lectureStatus(lecture) !== 'Open')
+    return reject(409, 'LECTURE_NOT_OPEN', 'This lecture is not open — attendance can no longer be marked by QR.', session);
+  if (!isActive(student))
+    return reject(400, 'STUDENT_INACTIVE', 'Your student account is deactivated — attendance cannot be marked.', session);
+  if (!stats.sameScope(lecture, student))
+    return reject(403, 'NOT_IN_CLASS', `You are not enrolled in this class (${lecture.subject}, ${lecture.department} ${lecture.session} ${lecture.shift}) — attendance not marked.`, session);
+
+  const markedView = (record, extra = {}) => ({
+    ok: true, sessionId: session.id, lectureId: lecture.id,
+    subject: lecture.subject, date: lecture.date, status: record.status,
+    time: record.markedAt || null, markedAt: record.markedAt || null,
+    studentName: student.name, collegeRoll: student.collegeRoll, record, ...extra,
+  });
+  const existing = await records.findAttendance(lecture.id, student.id);
+  if (existing && (existing.status === 'Present' || existing.status === 'Late')) {
+    session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
+    session.stats.duplicates++;
+    dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: existing.status, result: 'duplicate', at: new Date(nowMs).toISOString() });
+    store.persist();
+    return res.json(markedView(existing, { alreadyMarked: true, message: `You are already marked ${existing.status} for ${lecture.subject} today.` }));
+  }
+  if (existing && existing.status === 'Leave')
+    return reject(409, 'ON_LEAVE', 'Approved leave is recorded for this lecture — the QR scan does not overwrite it. Ask your teacher if this is wrong.', session);
+  const attendanceStatus = dqAttendanceStatus(lecture, session, nowMs);
+  if (existing) {
+    /* Marked Absent earlier and the student is now in class scanning
+       — correct it, audited, exactly like the QR-card scan flow. */
+    const oldStatus = existing.status;
+    const record = await records.updateAttendance(existing.id, { status: attendanceStatus, method: 'Dynamic QR', attendanceSource: 'Dynamic QR', source: 'Dynamic QR', dynamicQrSessionId: session.id, markedAt: new Date(nowMs).toISOString() });
+    session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
+    session.stats.marked++;
+    dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: attendanceStatus, result: 'marked', at: new Date(nowMs).toISOString() });
+    await addAudit({
+      type: 'attendance-correction', ...auditActor(req),
+      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus, newStatus: attendanceStatus,
+      reason: 'Student scanned the Dynamic QR code in the lecture',
+    });
+    notifyStudent(student, {
+      type: 'attendance-corrected', title: 'Attendance corrected',
+      message: `Your attendance for ${lecture.subject} (${lecture.date}) was changed from ${oldStatus} to ${attendanceStatus}.`,
+      relatedId: lecture.id,
+    });
+    store.persist();
+    await maybeWarnLowAttendance(student.id);
+    return res.json(markedView(record, { marked: true, corrected: true }));
+  }
+  /* First mark. The (lectureId, studentId) unique constraint is the
+     last line of defence: simultaneous duplicate scans converge on
+     ONE record — the loser is answered "already marked". */
+  const { record, inserted } = await records.insertAttendance({
+    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
+    status: attendanceStatus, ...markingFields(req, null),
+    method: 'Dynamic QR', attendanceSource: 'Dynamic QR', source: 'Dynamic QR',
+    dynamicQrSessionId: session.id, markedAt: new Date(nowMs).toISOString(),
+  });
+  session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
+  if (!inserted) {
+    session.stats.duplicates++;
+    dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: record.status, result: 'duplicate', at: new Date(nowMs).toISOString() });
+    store.persist();
+    return res.json(markedView(record, { alreadyMarked: true, message: `You are already marked ${record.status} for ${lecture.subject} today.` }));
+  }
+  session.stats.marked++;
+  dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: attendanceStatus, result: 'marked', at: new Date(nowMs).toISOString() });
+  await auditFirstMark(req, lecture, student, attendanceStatus, 'Dynamic QR', null);
+  store.persist();
+  await maybeWarnLowAttendance(student.id);
+  res.json(markedView(record, { marked: true }));
+}));
 
 /* Audit log — Super Admin only. */
 app.get('/api/audit', ah(async (req, res) => {

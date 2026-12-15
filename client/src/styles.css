@@ -1525,3 +1525,54 @@ tbody tr:hover { background: #F8FAFA; }
   .btn, button.primary, .tabs button { min-height: 44px; }
   th, td { padding: 9px 10px; }
 }
+
+/* Dynamic QR Attendance (teacher session screen, student scanner,
+   admin sessions). Navy #0E2A47 / teal design system; the QR itself
+   stays black on white for reliable scanning at classroom distance. */
+.dqr-subhead { margin: 16px 0 4px; color: var(--navy); }
+.dqr-lecture-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dqr-disabled { text-align: center; padding: 32px 20px; }
+.dqr-disabled-ic { display: inline-flex; color: var(--muted); margin-bottom: 8px; }
+.dqr-session { text-align: center; }
+.dqr-session:fullscreen { overflow-y: auto; background: #fff; padding: 28px; }
+.dqr-session-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; text-align: left; flex-wrap: wrap; }
+.dqr-live { display: inline-flex; align-items: center; gap: 6px; }
+.dqr-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: dqr-pulse 1.6s ease-in-out infinite; }
+@keyframes dqr-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.dqr-qr-wrap { position: relative; display: inline-block; margin: 18px auto 6px; }
+.dqr-qr-box { background: #fff; border: 3px solid var(--navy); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); }
+.dqr-qr-box img { display: block; width: min(72vw, 440px); height: auto; }
+.dqr-session:fullscreen .dqr-qr-box img { width: min(62vh, 560px); }
+.dqr-qr-loading { width: min(72vw, 440px); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 600; }
+.dqr-countdown { position: absolute; right: -22px; bottom: -22px; width: 76px; height: 76px; background: #fff; border-radius: 50%; box-shadow: var(--shadow); }
+.dqr-countdown svg { transform: rotate(-90deg); display: block; }
+.dqr-ring-track { fill: none; stroke: var(--light); stroke-width: 7; }
+.dqr-ring-fill { fill: none; stroke: var(--teal); stroke-width: 7; stroke-linecap: round; }
+.dqr-countdown-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800; color: var(--navy); }
+.dqr-scan-hint { max-width: 560px; margin: 14px auto 10px; color: var(--text); font-size: 15px; }
+.dqr-progress { max-width: 560px; height: 6px; margin: 0 auto 16px; background: var(--light); border-radius: 999px; overflow: hidden; }
+.dqr-progress-fill { height: 100%; background: var(--teal); border-radius: 999px; transition: width .2s linear; }
+.dqr-counts { margin: 10px 0 14px; text-align: center; }
+.dqr-warnings { display: flex; gap: 8px 22px; flex-wrap: wrap; justify-content: center; background: #FBF1DE; border: 1px solid #F0DCAE; color: #7A5A10; border-radius: 9px; padding: 10px 14px; margin: 10px 0; font-size: 14px; }
+.dqr-session-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin: 14px 0 8px; }
+.dqr-student { max-width: 640px; margin: 0 auto 16px; }
+.dqr-open-camera { min-width: 220px; padding: 14px 22px; font-size: 16px; }
+.dqr-camera { position: relative; max-width: 520px; margin: 14px auto 8px; border-radius: 16px; overflow: hidden; background: #000; }
+.dqr-video { display: block; width: 100%; max-height: 62vh; object-fit: cover; }
+.dqr-frame { position: absolute; inset: 12% 14%; pointer-events: none; }
+.dqr-frame span { position: absolute; width: 34px; height: 34px; border: 4px solid var(--teal); }
+.dqr-frame span:nth-child(1) { top: 0; left: 0; border-right: none; border-bottom: none; border-radius: 12px 0 0 0; }
+.dqr-frame span:nth-child(2) { top: 0; right: 0; border-left: none; border-bottom: none; border-radius: 0 12px 0 0; }
+.dqr-frame span:nth-child(3) { bottom: 0; left: 0; border-right: none; border-top: none; border-radius: 0 0 0 12px; }
+.dqr-frame span:nth-child(4) { bottom: 0; right: 0; border-left: none; border-top: none; border-radius: 0 0 12px 0; }
+.dqr-camera-hint { text-align: center; }
+.dqr-success { text-align: center; padding: 18px 8px 6px; }
+.dqr-success-ic { display: inline-flex; color: var(--green); }
+.dqr-success-rows { max-width: 380px; margin: 14px auto; text-align: left; }
+.dqr-success-rows > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 4px; border-bottom: 1px solid var(--light); }
+.dqr-success-rows span:first-child { color: var(--muted); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+@media (max-width: 560px) {
+  .dqr-countdown { right: -6px; bottom: -18px; width: 64px; height: 64px; }
+  .dqr-countdown svg { width: 64px; height: 64px; }
+  .dqr-countdown-num { font-size: 20px; }
+}

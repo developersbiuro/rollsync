@@ -51,7 +51,8 @@ function expireSession() {
      within ~10 s or on the next navigation. */
 const CACHE_STORE_KEY = 'rollsync_get_cache_v1';
 const FRESH_MS = 10000;
-const NO_CACHE = /^\/api\/(auth\/|audit|exports|admin\/storage|admin\/demo-data)/;
+/* dynamic-qr: rotating tokens + live counts must never come from cache. */
+const NO_CACHE = /^\/api\/(auth\/|audit|exports|admin\/storage|admin\/demo-data|dynamic-qr)/;
 let getCache = null; // Map key -> { at, data }
 const inflight = new Map();
 function cacheScope() {

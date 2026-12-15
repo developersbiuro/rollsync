@@ -12,6 +12,7 @@ const TeachingAssignmentsSection = lazy(() => import('./TeachingAssignments.jsx'
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
 const FingerprintAdmin = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintAdmin })));
 const TeacherAttendanceSection = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.TeacherAttendanceSection })));
+const AdminDynamicQrSessions = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.AdminDynamicQrSessions })));
 
 /* Super Admin: the audit trail — attendance corrections (with old/new
    status and the required reason), card reissues and student
@@ -1896,6 +1897,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       <Suspense fallback={<div className="card">Loading…</div>}>
       {tab === 'dashboard' && <Dashboard data={data} goTo={goTo} />}
       {tab === 'scanner' && <AdminScanner data={data} />}
+      {tab === 'dynamic-qr' && <AdminDynamicQrSessions />}
       {tab === 'teachers' && <TeacherManagement data={data} refresh={refresh} goTo={goTo} />}
       {tab === 'hods' && <HodManagement data={data} />}
       {tab === 'register' && <Register data={data} refresh={refresh} role="admin" preset={preset} />}

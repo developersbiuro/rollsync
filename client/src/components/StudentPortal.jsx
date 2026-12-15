@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+const StudentScanQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.StudentScanQr })));
 import { HelpButton } from './Help.jsx';
 import { api, LEAVE_REASONS } from '../api.js';
 import QrCard from './QrCard.jsx';
@@ -350,6 +351,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
   }
 
   const quick = [
+    { label: 'Scan Attendance QR', icon: I.qr(26), onClick: () => goTo && goTo('scan-qr') },
     { label: 'My QR Card', icon: I.idCard(26), onClick: () => goTo && goTo('card') },
     { label: 'Apply Leave', icon: I.file(26), onClick: () => goTo && goTo('apply') },
     { label: 'My Attendance', icon: I.list(26), onClick: () => goTo && goTo('attendance') },
@@ -408,6 +410,11 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
         </div>
       )}
 
+      {tab === 'scan-qr' && (
+        <Suspense fallback={<div className="card">Loading…</div>}>
+          <StudentScanQr student={sum.student} goTo={goTo} />
+        </Suspense>
+      )}
       {tab === 'fingerprint' && <FingerprintStudent />}
       {tab === 'news' && <NewsSection />}
       {tab === 'subjects' && <StudentMySubjects student={sum.student} />}
