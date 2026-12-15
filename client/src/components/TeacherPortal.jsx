@@ -812,10 +812,10 @@ export function CsvImport({ data, refresh, onDone }) {
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ gap: 8 }}>
         <label className="btn ghost" style={{ textAlign: 'center', margin: 0, display: 'inline-block' }}>
-          📄 Choose CSV file<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} />
+          Choose CSV file<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} />
         </label>
         <button type="button" className="btn ghost" disabled={dlBusy === 'template'} onClick={downloadTemplate}>
-          {dlBusy === 'template' ? 'Preparing…' : '⬇ Download sample template'}
+          {dlBusy === 'template' ? 'Preparing…' : 'Download sample template'}
         </button>
       </div>
       {result && (
@@ -825,7 +825,7 @@ export function CsvImport({ data, refresh, onDone }) {
           {rejected.length > 0 && (
             <div style={{ marginTop: 8 }}>
               <button type="button" className="btn ghost" disabled={dlBusy === 'report'} onClick={downloadErrorReport}>
-                {dlBusy === 'report' ? 'Preparing…' : `⬇ Download error report (${rejected.length} rejected row${rejected.length === 1 ? '' : 's'})`}
+                {dlBusy === 'report' ? 'Preparing…' : `Download error report (${rejected.length} rejected row${rejected.length === 1 ? '' : 's'})`}
               </button>
             </div>
           )}
@@ -1416,13 +1416,13 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.55)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
           onClick={() => setDeleting(null)}>
           <div className="card" style={{ maxWidth: 460, width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <h3>{isSuperAdmin ? 'Student Delete Karein?' : 'Delete Approval Mangein?'}</h3>
+            <h3>{isSuperAdmin ? 'Delete this student?' : 'Request delete approval?'}</h3>
             <p><b>{deleting.name}</b> (College Roll {deleting.collegeRoll})</p>
             <p className="muted">{isSuperAdmin
               ? 'This is only for a student registered by mistake. If the student has attendance history, deletion is blocked — use Deactivate instead.'
               : 'The delete request will go to the Super Admin. The student is deleted only after approval, and a student with attendance history cannot be deleted.'}</p>
             {!isSuperAdmin && (
-              <div><label>Wajah (optional)</label>
+              <div><label>Reason (optional)</label>
                 <input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Registered twice by mistake" /></div>
             )}
             <div className="row" style={{ marginTop: 14 }}>
@@ -1874,10 +1874,10 @@ export function Scanner({ data, teacher }) {
           )}
           <div className="row" style={{ marginTop: 12 }}>
             {!camOn
-              ? <button className="btn amber" disabled={!markingOpen} onClick={startCamera}>📷 Scan with Camera</button>
+              ? <button className="btn amber" disabled={!markingOpen} onClick={startCamera}>Scan with Camera</button>
               : <button className="btn red" onClick={stopCamera}>Stop Camera</button>}
             <label className="btn ghost" style={{ textAlign: 'center', margin: 0, ...(markingOpen ? {} : { opacity: 0.5, pointerEvents: 'none' }) }}>
-              🖼 Photo Scan<input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={photoScan} />
+              Photo Scan<input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={photoScan} />
             </label>
             <button className="btn ghost" disabled={!markingOpen} onClick={markAllAbsent}>Mark All Unmarked Absent</button>
           </div>

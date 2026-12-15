@@ -1459,3 +1459,69 @@ button.primary:disabled { opacity: .5; cursor: not-allowed; transform: none; box
      "Attendance Rate 83.6%" never clips. */
   .stat-row { grid-template-columns: 1fr; }
 }
+
+/* ==================================================================
+   HUMAN-CENTERED UI/UX REFINEMENT (owner spec 2026-12-15)
+   Calm university product: spec palette, flat surfaces, consistent
+   type scale, restrained radius/shadow, 150-250ms transitions,
+   reduced-motion respect. Overrides only; no layout/logic change.
+   ================================================================== */
+:root {
+  --navy: #0D233B; --navy2: #142F4A; --deep: #183B56;
+  --teal: #159B79; --teal-dark: #0F7A5F; --teal2: #22A99A;
+  --amber: #159B79; --gold: #D69A35; --maroon: #8A6420;
+  --light: #F5F7F8; --border: #E1E7EB; --muted: #718096;
+  --text: #243746; --red: #C64F55; --green: #16845B;
+  --info: #3285B9; --warning: #D69A35;
+  --shadow: 0 1px 2px rgba(13,35,59,.05), 0 4px 14px rgba(13,35,59,.05);
+}
+body { font-size: 14px; line-height: 1.55; background: var(--light); }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; }
+h2 { font-size: 19px; font-weight: 650; }
+h3 { font-size: 15px; font-weight: 650; }
+.card, .stat, .statcard, .clockcard, .notif-panel { border-radius: 12px; box-shadow: var(--shadow); }
+.hero { border-radius: 14px; background: var(--navy); box-shadow: none; }
+.hero-txt h1 { font-size: 28px; font-weight: 700; }
+.sidebar { background: var(--navy); }
+.side-item { border-radius: 8px; font-size: 14px; font-weight: 550; padding: 10px 12px; transition: background .18s ease, color .18s ease; }
+.side-item.active { background: rgba(34,169,154,.18); color: #fff; box-shadow: inset 3px 0 0 var(--teal2); }
+.side-group { font-weight: 700; letter-spacing: 1px; }
+.topbar2 { background: rgba(245,247,248,.96); border-bottom: 1px solid var(--border); backdrop-filter: none; }
+.searchbox { background: #fff; border: 1px solid var(--border); border-radius: 10px; height: 42px; box-shadow: none; }
+.searchbox:hover, .searchbox:focus-within { transform: none; box-shadow: 0 0 0 3px rgba(21,155,121,.16); border-color: var(--teal); }
+.searchbox svg { background: none; color: var(--muted); box-shadow: none; width: 20px; height: 20px; padding: 0; }
+.iconbtn { border-radius: 10px; box-shadow: none; }
+.userchip .avatar { border: none; background: var(--deep); }
+.btn, button.primary { border-radius: 9px; font-weight: 600; transition: background .18s ease, border-color .18s ease, color .18s ease; box-shadow: none; }
+button.primary { background: var(--teal); border: 1px solid var(--teal); }
+button.primary:hover { background: var(--teal-dark); transform: none; }
+.btn.amber { background: var(--teal); } .btn.amber:hover { background: var(--teal-dark); }
+.btn.gold-btn { background: var(--teal); color: #fff; border-radius: 9px; }
+.btn.gold-btn:hover { background: var(--teal-dark); }
+input, select, textarea { border-radius: 8px; font-size: 14px; min-height: 40px; transition: border-color .18s ease, box-shadow .18s ease; }
+input:focus, select:focus, textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(21,155,121,.16); }
+label { font-size: 13px; font-weight: 600; color: var(--text); }
+table { font-size: 13px; }
+th { font-size: 11.5px; letter-spacing: .6px; color: var(--muted); background: #FAFBFC; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+tbody tr { transition: background .15s ease; }
+tbody tr:hover { background: #F8FAFA; }
+.chip { font-weight: 650; border-radius: 999px; }
+.chip.present { background: #E3F2EB; color: var(--green); }
+.chip.absent, .chip.warn { background: #F9E8E9; color: var(--red); }
+.chip.leave { background: #FBF1DE; color: #96690F; }
+.tabs button { border-radius: 9px; font-weight: 600; transition: background .18s ease, color .18s ease; }
+.tabs button.active { background: var(--navy2); border-color: var(--navy2); }
+.error { background: #FDF1F2; border-color: #F0CDCF; border-radius: 9px; }
+.success { background: #EDF6F1; border-color: #C4E2D3; border-radius: 9px; }
+:focus-visible { outline: 2px solid var(--teal2); outline-offset: 2px; }
+.stat .num, .stat-val { font-weight: 700; }
+.modal, .dialog { border-radius: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 760px) {
+  h1 { font-size: 22px; } .hero-txt h1 { font-size: 23px; }
+  .btn, button.primary, .tabs button { min-height: 44px; }
+  th, td { padding: 9px 10px; }
+}

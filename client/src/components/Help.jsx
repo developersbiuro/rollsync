@@ -26,7 +26,7 @@ export const GUIDES = {
       'Then select Department → Programme → Session → Semester → Shift → Group (the Programme list is filtered automatically by department).',
       'Save. If the College Roll is a duplicate, the system will block it.',
       'If there are many students, use CSV Import — a preview is shown first, then you confirm.',
-      'If a student has attached a document (such as a medical certificate), a 📎 file button appears on the application — pressing it opens the document. Only Admin/HOD and the assigned teacher can view it, and every access is written to the audit log.',
+      'If a student has attached a document (such as a medical certificate), a file button appears on the application — pressing it opens the document. Only Admin/HOD and the assigned teacher can view it, and every access is written to the audit log.',
       'Press the Send on WhatsApp button — your own WhatsApp will open with the message already written. Just press Send, and the message will go from your own number. You can also edit the message before sending.',
       'For a subject, enter the name, code and department in the Subjects tab; "+ Add new subject" is also available from other screens.',
     ],

@@ -125,6 +125,34 @@ export default function App() {
     return () => window.removeEventListener('rollsync-session-expired', onExpired);
   }, []);
 
+  /* Accessibility refinement (2026-12-15): labels focus their field on
+     click, success/error banners announce via aria-live, Escape closes
+     the topmost overlay/modal. Global, behaviour-only. */
+  useEffect(() => {
+    const onClick = (e) => {
+      const label = e.target.closest && e.target.closest('label');
+      if (!label || label.htmlFor) return;
+      const field = label.parentElement && label.parentElement.querySelector('input,select,textarea');
+      if (field) field.focus();
+    };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      const overlays = document.querySelectorAll('.modal-overlay, .drawer-overlay.open');
+      const top = overlays[overlays.length - 1];
+      if (top) top.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    };
+    const tag = () => document.querySelectorAll('.success,.error').forEach((el) => {
+      if (!el.getAttribute('aria-live')) el.setAttribute('aria-live', el.classList.contains('error') ? 'assertive' : 'polite');
+      if (!el.getAttribute('role')) el.setAttribute('role', el.classList.contains('error') ? 'alert' : 'status');
+    });
+    tag();
+    const mo = new MutationObserver(tag);
+    mo.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => { mo.disconnect(); document.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); };
+  }, []);
+
   const refresh = useCallback(() => api.get('/api/bootstrap').then(setData).catch(() => {
     /* Session-expiry 401s are handled centrally in api.js (one silent
        retry, then the bounce above). Any other failure simply leaves

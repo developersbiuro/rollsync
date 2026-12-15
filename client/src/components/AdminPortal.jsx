@@ -174,7 +174,7 @@ function AuditLog() {
           <input type="date" value={toFilter} onChange={(e) => setToFilter(e.target.value)} />
         </div>
         <button type="button" className="btn small" onClick={exportCsv} disabled={exporting}>
-          {exporting ? 'Exporting…' : '⬇ Export CSV'}
+          {exporting ? 'Exporting…' : 'Export CSV'}
         </button>
       </div>
       <div className="tbl-wrap">
@@ -1248,11 +1248,11 @@ function SystemHealthCard() {
             const stale = !b.lastSuccessAt || (Date.now() - new Date(b.lastSuccessAt).getTime()) > 36 * 3600000;
             return (
               <>
-                {b.lastStatus === 'success' ? '✅ Completed' : '⚠️ FAILED'} • {when} ({ageH}h ago)
+                {b.lastStatus === 'success' ? 'Completed' : 'FAILED'} • {when} ({ageH}h ago)
                 {b.lastMethod ? ` • ${b.lastMethod}` : ''}
-                {b.lastStatus === 'success' ? (b.lastEncrypted ? ' • 🔒 Encrypted' : ' • Not encrypted') : ''}
+                {b.lastStatus === 'success' ? (b.lastEncrypted ? ' • Encrypted' : ' • Not encrypted') : ''}
                 {b.lastStatus === 'failure' && b.lastError ? <><br /><span className="muted">{b.lastError}</span></> : null}
-                {stale && b.lastStatus === 'success' ? <><br /><span className="muted">⚠️ No successful backup in over 36 hours — check the backup job.</span></> : null}
+                {stale && b.lastStatus === 'success' ? <><br /><span className="muted">No successful backup in over 36 hours — check the backup job.</span></> : null}
               </>
             );
           })()}</td></tr>
@@ -1260,8 +1260,8 @@ function SystemHealthCard() {
             <tr><td><b>Backup history</b></td><td>
               {info.backupHistory.slice(0, 10).map((h, i) => (
                 <div key={i} className="muted">
-                  {h.status === 'success' ? '✅' : '⚠️'} {String(h.at || '').slice(0, 16).replace('T', ' ')}
-                  {h.method ? ` • ${h.method}` : ''}{h.status === 'success' ? (h.encrypted ? ' • 🔒 Encrypted' : ' • Not encrypted') : ` • ${h.error || 'failed'}`}
+                  {h.status === 'success' ? '' : ''} {String(h.at || '').slice(0, 16).replace('T', ' ')}
+                  {h.method ? ` • ${h.method}` : ''}{h.status === 'success' ? (h.encrypted ? ' • Encrypted' : ' • Not encrypted') : ` • ${h.error || 'failed'}`}
                 </div>
               ))}
             </td></tr>
@@ -1271,17 +1271,17 @@ function SystemHealthCard() {
           {info.readiness && (() => {
             const r = info.readiness;
             return (<>
-              <tr><td><b>Daily cron secret (CRON_SECRET)</b></td><td>{r.cronSecretConfigured ? '✅ Configured — daily lecture generation can run' : '⚠️ Not configured — set CRON_SECRET in Vercel env (generation-on-read still works)'}</td></tr>
-              <tr><td><b>Backup encryption</b></td><td>{r.lastBackupEncrypted ? '🔒 Last backup was encrypted' : '⚠️ Last backup not encrypted — set the backup passphrase in the backup job'}</td></tr>
+              <tr><td><b>Daily cron secret (CRON_SECRET)</b></td><td>{r.cronSecretConfigured ? 'Configured — daily lecture generation can run' : 'Not configured — set CRON_SECRET in Vercel env (generation-on-read still works)'}</td></tr>
+              <tr><td><b>Backup encryption</b></td><td>{r.lastBackupEncrypted ? 'Last backup was encrypted' : 'Last backup not encrypted — set the backup passphrase in the backup job'}</td></tr>
               <tr><td><b>Demo accounts</b></td><td>{r.demoAccountsPresent
-                ? `⚠️ Present (Super Admin demo: ${r.demoAccounts.superAdmin ? 'yes' : 'no'}, demo teachers: ${r.demoAccounts.teachers}, demo student: ${r.demoAccounts.students}) — remove/rotate after teacher testing ends`
-                : '✅ None detected'}</td></tr>
+                ? `Present (Super Admin demo: ${r.demoAccounts.superAdmin ? 'yes' : 'no'}, demo teachers: ${r.demoAccounts.teachers}, demo student: ${r.demoAccounts.students}) — remove/rotate after teacher testing ends`
+                : 'None detected'}</td></tr>
               <tr><td><b>Timetable</b></td><td>{r.timetablePublished} published • {r.timetableDraft} draft</td></tr>
               <tr><td><b>Offerings / Teaching assignments</b></td><td>{r.offerings} / {r.teachingAssignments}</td></tr>
               <tr><td><b>WhatsApp alerts</b></td><td>{r.whatsappAlertsEnabled ? 'Enabled' : 'Off'} • {r.whatsappConfigured ? 'API key saved' : 'no API key saved'} (activation needs owner approval + templates)</td></tr>
               <tr><td><b>MFA (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
-              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? '✅ Configured — OTP emails can be sent' : '⚠️ Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment and HOD/teacher password-reset OTP stay paused until then'}</td></tr>
-              <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? '⚠️ Enabled (demo mode)' : '✅ Disabled in production'}</td></tr>
+              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? 'Configured — OTP emails can be sent' : 'Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment and HOD/teacher password-reset OTP stay paused until then'}</td></tr>
+              <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? 'Enabled (demo mode)' : 'Disabled in production'}</td></tr>
             </>);
           })()}
           {countsRows(info.documentCounts || info.document).map(([k, v]) => (
@@ -1424,7 +1424,7 @@ function MfaSettingsCard() {
       )}
       {emailPending && (
         <div className="demo-box" style={{ textAlign: 'left' }}>
-          <b>⚠️ Email setup pending</b> — email sending is not configured on the server yet, so OTP
+          <b>Email setup pending</b> — email sending is not configured on the server yet, so OTP
           emails cannot be sent and MFA enrolment is paused. Login works exactly as before.
           <br />Owner step: set <b>SMTP_HOST</b>, <b>SMTP_USER</b> and <b>SMTP_PASS</b> in the Vercel environment
           (an App Password for Gmail), then this card will become ready automatically.
@@ -1433,7 +1433,7 @@ function MfaSettingsCard() {
       {status && (
         <p>
           Status: {status.enabled
-            ? <b>✅ ON{status.enrolledAt ? ` since ${String(status.enrolledAt).slice(0, 10)}` : ''} — OTP is sent to {status.email} — {status.recoveryCodesRemaining} recovery code(s) left</b>
+            ? <b>ON{status.enrolledAt ? ` since ${String(status.enrolledAt).slice(0, 10)}` : ''} — OTP is sent to {status.email} — {status.recoveryCodesRemaining} recovery code(s) left</b>
             : <b>OFF — login uses only your password</b>}
         </p>
       )}

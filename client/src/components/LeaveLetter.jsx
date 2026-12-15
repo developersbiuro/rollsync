@@ -28,7 +28,7 @@ export function LeaveDocumentButton({ leave }) {
   return (
     <span className="no-print" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
       <button type="button" className="btn small ghost" onClick={open} disabled={busy}>
-        {busy ? 'Opening…' : `📎 ${leave.document.fileName} (${kb} KB)`}
+        {busy ? 'Opening…' : `${leave.document.fileName} (${kb} KB)`}
       </button>
       {err && <span className="error" style={{ padding: '2px 8px' }}>{err}</span>}
     </span>

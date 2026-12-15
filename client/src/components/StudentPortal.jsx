@@ -417,7 +417,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
           <div className={printLeaveId ? '' : 'print-area'}>
             <QrCard student={sum.student} />
           </div>
-          <button className="btn amber no-print" style={{ marginTop: 10 }} onClick={printCard}>🖨 Print My ID Card</button>
+          <button className="btn amber no-print" style={{ marginTop: 10 }} onClick={printCard}>Print My ID Card</button>
           <p className="no-print" style={{ marginTop: 8 }}>
             <span className={`chip ${(sum.student.cardStatus || 'Active') === 'Active' ? 'present' : (sum.student.cardStatus === 'Lost' ? 'leave' : 'absent')}`}>Card {sum.student.cardStatus || 'Active'}</span>{' '}
             <span className="muted">Version {sum.student.cardVersion || 1}{sum.student.cardIssuanceId ? ` · ${sum.student.cardIssuanceId}` : ''}</span>
@@ -595,7 +595,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                   <button type="button" className="btn small red no-print" onClick={() => withdrawLeave(l)}>Withdraw</button>
                 )}
                 <LeaveDocumentButton leave={l} />
-                <button type="button" className="btn small no-print" onClick={() => printLeave(l.id)}>🖨 Print</button>
+                <button type="button" className="btn small no-print" onClick={() => printLeave(l.id)}>Print</button>
               </span>
             </div>
           ))}

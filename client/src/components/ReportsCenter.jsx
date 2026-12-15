@@ -513,7 +513,7 @@ export default function ReportsCenter({ data }) {
                 </select></div>
               <div style={{ flex: '0 0 auto' }}>
                 <button className="btn ghost" disabled={expBusy} onClick={doPreview}>Preview</button>{' '}
-                <button className="btn amber" disabled={expBusy} onClick={doDownload}>{expBusy ? 'Working…' : '⬇ Download'}</button>
+                <button className="btn amber" disabled={expBusy} onClick={doDownload}>{expBusy ? 'Working…' : 'Download'}</button>
               </div>
             </div>
             {preview && (
