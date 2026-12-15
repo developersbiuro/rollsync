@@ -415,9 +415,19 @@ export function TimetableBuilder({ data }) {
 export function MyTimetable({ role }) {
   const [entries, setEntries] = useState(null);
   const [err, setErr] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const [sheetParams, setSheetParams] = useState(null);
   useEffect(() => {
     api.get('/api/timetable/mine').then((r) => setEntries(r.timetable || [])).catch((ex) => setErr(ex.message));
   }, []);
+  async function showSheet() {
+    try {
+      const first = (entries || [])[0] || {};
+      const params = role === 'student' ? {} : { session: first.session, semester: first.semester, shift: first.shift };
+      const r = await api.get(`/api/timetable/semester?${new URLSearchParams(params)}`);
+      setSheet(r.sheet); setSheetParams(params);
+    } catch (ex) { setErr(ex.message); }
+  }
   if (entries === null && !err) return <div className="card">Loading…</div>;
   const byDay = DAYS.map((d) => [d, (entries || []).filter((e) => e.day === d)]).filter(([, l]) => l.length);
   return (
@@ -428,6 +438,31 @@ export function MyTimetable({ role }) {
         : 'The published timetable for your class, by day. Only the published timetable is shown.'}</p>
       {err && <div className="error">{err}</div>}
       {byDay.length === 0 && !err && <p className="muted">There is no published timetable yet. It will appear here once the Admin/HOD publishes one.</p>}
+      {(() => {
+        const todayName = DAYS[(new Date().getDay() + 6) % 7];
+        const todays = (entries || []).filter((e) => e.day === todayName)
+          .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+        const now = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+        const next = todays.find((e) => e.endTime > now);
+        return todays.length ? (
+          <p className="ok" style={{ marginTop: 10 }}>
+            <b>Today ({todayName}):</b> {todays.map((e) => `${subjectLabel(e)} ${e.startTime}–${e.endTime}${e.room ? ` (Room ${e.room})` : ''}`).join(' · ')}
+            {next ? <><br /><b>Next lecture:</b> {subjectLabel(next)} at {next.startTime}{next.room ? `, Room ${next.room}` : ''}.</> : <><br />All of today's lectures are finished.</>}
+          </p>
+        ) : null;
+      })()}
+      {(entries || []).length > 0 && (
+        <p className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+          {!sheet && <button onClick={showSheet}>View Semester Timetable Sheet</button>}
+          {sheet && <>
+            <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
+            <button onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
+            <button onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
+            <button onClick={() => setSheet(null)}>Close Sheet</button>
+          </>}
+        </p>
+      )}
+      {sheet && <SemesterSheet sheet={sheet} />}
       {byDay.map(([day, list]) => (
         <div key={day} style={{ marginTop: 14 }}>
           <b>{day}</b>
@@ -451,6 +486,235 @@ export function MyTimetable({ role }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ===== Semester timetable sheet (printed college layout) ===== */
+export function SemesterSheet({ sheet }) {
+  if (!sheet) return null;
+  return (
+    <div className="tt-sheet print-area">
+      <div className="tt-sheet-head">
+        <div className="tt-sheet-sem">BS — Semester {sheet.semester} ({sheet.shift})<br /><span>{sheet.session}</span></div>
+        <div className="tt-sheet-college">{sheet.college.toUpperCase()}
+          {sheet.publishedAt && <span> ({String(sheet.publishedAt).slice(0, 10).split('-').reverse().join('-')})</span>}
+          <div className="tt-sheet-sub">{sheet.programme || 'All Programmes'}{sheet.department ? ` · ${sheet.department}` : ''} · {sheet.status === 'draft' ? 'Draft preview' : 'Published'}{sheet.version ? ` · Version ${sheet.version}` : ''}</div>
+        </div>
+      </div>
+      <div className="tbl-wrap">
+        <table className="tt-sheet-table">
+          <thead>
+            <tr>
+              <th>No.</th><th>Programme</th><th>Room</th>
+              {sheet.periods.map((p) => <th key={p.number}>{p.start}–{p.end}<br /><span>{p.number}</span></th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.map((row, i) => (
+              <tr key={`${row.department}|${row.programme}`}>
+                <td>{i + 1}</td>
+                <td><b>{row.programme}</b><br /><span className="muted">{row.department}</span></td>
+                <td>{row.room || '—'}</td>
+                {sheet.periods.map((p) => (
+                  <td key={p.number}>
+                    {(row.cells[String(p.number)] || []).map((c) => (
+                      <div key={c.entryId} className="tt-sheet-cell">
+                        <b>{c.subjectCode}</b>{c.groupName ? ` (${c.groupName})` : ''} {c.teacherName}
+                        <span className="muted"> · {c.day.slice(0, 3)}{c.room && c.room !== row.room ? ` · Room ${c.room}` : ''}</span>
+                      </div>
+                    ))}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {sheet.rows.length === 0 && <tr><td colSpan={3 + sheet.periods.length}>No timetable entries for this semester yet.</td></tr>}
+            {sheet.fridayPeriods.length > 0 && (
+              <tr className="tt-friday">
+                <td colSpan={3}>FRIDAY TIMING</td>
+                {sheet.periods.map((p, i) => <td key={p.number}>{sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}–${sheet.fridayPeriods[i].end}` : ''}</td>)}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="tt-sheet-foot">
+        {sheet.publishedBy && <span>Prepared / published by: <b>{sheet.publishedBy}</b></span>}
+        {sheet.approvedBy && <span>Approved by: <b>{sheet.approvedBy}</b></span>}
+        <span>Generated by RollSync from the published timetable records.</span>
+      </div>
+    </div>
+  );
+}
+
+async function downloadSheet(params, format) {
+  const qs = new URLSearchParams({ ...params, format }).toString();
+  const { blob, filename } = await api.download(`/api/timetable/semester/export?${qs}`);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* ===== Admin/HOD Timetable Management dashboard ===== */
+export function TimetableManagement({ data }) {
+  const lists = academicLists(data);
+  const [mgmt, setMgmt] = useState(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState({ session: '', semester: '', shift: '', department: '', programme: '', status: '' });
+  const [sheet, setSheet] = useState(null);
+  const [sheetParams, setSheetParams] = useState(null);
+  const [copyForm, setCopyForm] = useState(null);
+
+  async function load(f = filter) {
+    try {
+      const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+      setMgmt(await api.get(`/api/timetable/management${qs ? `?${qs}` : ''}`));
+    } catch (ex) { setErr(ex.message); }
+  }
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const applyFilter = (patch) => { const f = { ...filter, ...patch }; setFilter(f); load(f); };
+
+  async function preview(doc, status = 'published') {
+    setErr(''); setBusy(true);
+    try {
+      const params = { session: doc.session, semester: doc.semester, shift: doc.shift, status };
+      const r = await api.get(`/api/timetable/semester?${new URLSearchParams(params)}`);
+      setSheet(r.sheet); setSheetParams(params);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  async function validate() {
+    setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r = await api.post('/api/timetable/validate', {});
+      setMsg(r.checked === 0 ? 'No draft entries to validate.'
+        : r.canPublish ? `Validation passed for ${r.checked} draft entries — no critical conflicts.`
+          : `Validation found ${r.critical} critical conflict(s) — publishing is blocked until they are fixed.`);
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  async function copy() {
+    setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r = await api.post('/api/timetable/copy', copyForm);
+      setMsg(`Copied as draft: ${r.created} entries created${r.skipped.length ? `, ${r.skipped.length} skipped (${r.skipped[0].reason})` : ''}. Review in the builder, validate, then publish.`);
+      setCopyForm(null); await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+
+  if (!mgmt && !err) return <div className="card">Loading…</div>;
+  const s = mgmt?.stats || {};
+  const stat = (n, l) => <div className="tt-stat"><div className="tt-stat-n">{n ?? 0}</div><div className="tt-stat-l">{l}</div></div>;
+  return (
+    <div className="card">
+      <h3>Timetable Management</h3>
+      <p className="muted">Semester-wise timetables: draft, validate, preview and publish. Publishing distributes automatically — every student of that semester/section/group sees it in their portal and teachers see their lectures. Critical conflicts block publishing.</p>
+      {err && <div className="error">{err}</div>}
+      {msg && <div className="ok">{msg}</div>}
+      <div className="tt-stats">
+        {stat(s.publishedTimetables, 'Published timetables')}
+        {stat(s.draftTimetables, 'Draft timetables')}
+        {stat(s.activeSemesters, 'Active semesters')}
+        {stat(s.scheduledLectures, 'Scheduled lectures')}
+        {stat(s.criticalConflicts, 'Critical conflicts')}
+        {stat(s.unassignedOfferings, 'Unassigned offerings')}
+        {stat(s.unscheduledOfferings, 'Unscheduled offerings')}
+      </div>
+      <div className="row" style={{ alignItems: 'end' }}>
+        <div><label>Session</label><select value={filter.session} onChange={(e) => applyFilter({ session: e.target.value })}>
+          <option value="">All sessions</option>{lists.sessions.map((d) => <option key={d}>{d}</option>)}</select></div>
+        <div><label>Semester</label><select value={filter.semester} onChange={(e) => applyFilter({ semester: e.target.value })}>
+          <option value="">All semesters</option>{SEMESTER_VALUES.map((d) => <option key={d}>{d}</option>)}</select></div>
+        <div><label>Shift</label><select value={filter.shift} onChange={(e) => applyFilter({ shift: e.target.value })}>
+          <option value="">All shifts</option>{(lists.shifts.length ? lists.shifts : SHIFTS).map((d) => <option key={d}>{d}</option>)}</select></div>
+        <div><label>Department</label><select value={filter.department} onChange={(e) => applyFilter({ department: e.target.value, programme: '' })}>
+          <option value="">All departments</option>{lists.departments.map((d) => <option key={d}>{d}</option>)}</select></div>
+        <div><label>Status</label><select value={filter.status} onChange={(e) => applyFilter({ status: e.target.value })}>
+          <option value="">All</option><option value="published">Published</option><option value="draft">Draft</option></select></div>
+        <div style={{ flex: '0 0 auto' }}><button disabled={busy} onClick={validate}>Validate Drafts</button></div>
+      </div>
+
+      <div className="tbl-wrap" style={{ marginTop: 12 }}>
+        <table>
+          <thead><tr><th>Semester Timetable</th><th>Programmes</th><th>Entries</th><th>Status</th><th>Version</th><th>Last Published</th><th>Actions</th></tr></thead>
+          <tbody>
+            {(mgmt?.documents || []).map((d) => (
+              <tr key={`${d.session}|${d.semester}|${d.shift}`}>
+                <td><b>Semester {d.semester} ({d.shift})</b><br /><span className="muted">{d.session}</span></td>
+                <td>{d.programmes.join(', ')}</td>
+                <td>{d.published} published{d.draft ? ` · ${d.draft} draft` : ''}</td>
+                <td><span className={`chip ${d.status === 'published' ? 'present' : 'leave'}`}>{d.status}</span></td>
+                <td>{d.version || '—'}</td>
+                <td>{d.publishedAt ? String(d.publishedAt).slice(0, 10) : '—'}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <button className="btn small" disabled={busy} onClick={() => preview(d)}>Preview</button>{' '}
+                  {d.draft > 0 && <button className="btn small" disabled={busy} onClick={() => preview(d, 'draft')}>Draft Preview</button>}{' '}
+                  <button className="btn small ghost" disabled={busy} onClick={() => setCopyForm({
+                    from: { session: d.session, semester: d.semester, shift: d.shift },
+                    to: { session: d.session, semester: d.semester, shift: d.shift },
+                    effectiveFrom: todayLocal(), effectiveTo: plusDays(120),
+                  })}>Copy…</button>
+                </td>
+              </tr>
+            ))}
+            {(mgmt?.documents || []).length === 0 && <tr><td colSpan={7}>No timetables yet — add entries in the builder below, save as draft, then publish.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {copyForm && (
+        <div style={{ background: 'var(--panel2, #f6f8fb)', border: '1px solid var(--line, #dde3ec)', borderRadius: 10, padding: 12, marginTop: 12 }}>
+          <b>Copy timetable as draft</b>
+          <p className="muted" style={{ margin: '4px 0' }}>From Semester {copyForm.from.semester} ({copyForm.from.session}, {copyForm.from.shift}). The copy is a draft — validate and approve before publishing.</p>
+          <div className="row" style={{ alignItems: 'end' }}>
+            <div><label>Target Session</label><select value={copyForm.to.session} onChange={(e) => setCopyForm((c) => ({ ...c, to: { ...c.to, session: e.target.value } }))}>
+              {lists.sessions.map((d) => <option key={d}>{d}</option>)}</select></div>
+            <div><label>Target Semester</label><select value={copyForm.to.semester} onChange={(e) => setCopyForm((c) => ({ ...c, to: { ...c.to, semester: e.target.value } }))}>
+              {SEMESTER_VALUES.map((d) => <option key={d}>{d}</option>)}</select></div>
+            <div><label>Effective From</label><input type="date" value={copyForm.effectiveFrom} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveFrom: e.target.value }))} /></div>
+            <div><label>Effective To</label><input type="date" value={copyForm.effectiveTo} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveTo: e.target.value }))} /></div>
+            <div style={{ flex: '0 0 auto' }}>
+              <button className="primary" disabled={busy} onClick={copy}>Copy as Draft</button>{' '}
+              <button disabled={busy} onClick={() => setCopyForm(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(mgmt?.conflicts || []).length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <b>Conflicts &amp; warnings</b>
+          <ul style={{ margin: '6px 0', paddingLeft: 18 }}>
+            {mgmt.conflicts.slice(0, 20).map((c, i) => (
+              <li key={i} className={c.severity === 'critical' ? '' : 'muted'}>
+                <span className={`chip ${c.severity === 'critical' ? 'absent' : 'leave'}`}>{c.severity}</span> {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(mgmt?.unassignedOfferings || []).length > 0 && (
+        <p className="muted" style={{ marginTop: 10 }}>Unassigned subject offerings: {mgmt.unassignedOfferings.slice(0, 8).map((o) => `${o.subject} (${o.programme} Sem ${o.semester})`).join('; ')}{mgmt.unassignedOfferings.length > 8 ? '; …' : ''} — assign a teacher in Teaching Assignments.</p>
+      )}
+      {(mgmt?.recentPublications || []).length > 0 && (
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>
+          Version history: {mgmt.recentPublications.map((p) => `${p.id} v${p.version || 1} · ${String(p.at).slice(0, 10)} · ${p.by} · ${p.count} entries${p.reason ? ` · ${p.reason}` : ''}`).join('  |  ')}
+        </p>
+      )}
+
+      {sheet && (
+        <div style={{ marginTop: 16 }}>
+          <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
+            <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
+            <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
+            <button onClick={() => setSheet(null)}>Close Preview</button>
+          </div>
+          <SemesterSheet sheet={sheet} />
+        </div>
+      )}
     </div>
   );
 }

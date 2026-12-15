@@ -4480,6 +4480,9 @@ async function validateTimetable(b, selfId, opts = {}) {
   if (!entry.offeringId) {
     warning = 'Legacy entry: no subject offering linked. Link an offering so the teaching assignment is verified.';
   }
+  /* Copy-as-draft: conflicts are allowed into the DRAFT and flagged
+     by validation; publishing stays blocked until resolved. */
+  if (opts.skipConflicts) return { entry, warning };
   const overlapping = timetableList().filter((e) => e.id !== selfId && e.active !== false &&
     e.day === entry.day &&
     e.effectiveFrom <= entry.effectiveTo && entry.effectiveFrom <= e.effectiveTo &&
@@ -4770,6 +4773,15 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
     const v = await validateTimetable({ ...e, status: 'published' }, e.id);
     if (v.error) return res.status(v.status).json({ ok: false, error: `Cannot publish ${e.id} (${e.subject}, ${e.day} ${e.startTime}): ${v.error}` });
   }
+  /* Critical conflicts block publication (teacher/room/group clash,
+     duplicate, missing teacher, invalid time) — understandable
+     messages, nothing is published half-way. */
+  const publishConflicts = ttConflictScan(timetableList())
+    .filter((c) => c.severity === 'critical'
+      && ((c.entryId && drafts.some((d) => d.id === c.entryId)) || (c.entryIds || []).some((id) => drafts.some((d) => d.id === id))));
+  if (publishConflicts.length) {
+    return res.status(409).json({ ok: false, error: `Cannot publish — ${publishConflicts.length} critical conflict(s): ${publishConflicts.slice(0, 3).map((c) => c.message).join(' ')}`, conflicts: publishConflicts });
+  }
   const now = new Date().toISOString();
   for (const e of drafts) {
     e.status = 'published';
@@ -4778,10 +4790,15 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
   }
   if (!db().counters) db().counters = {};
   db().counters.timetablePublication = (db().counters.timetablePublication || 0) + 1;
+  const scopeKeys = [...new Set(drafts.map(ttScopeKey))];
+  const version = timetablePublications().filter((p) => (p.scopeKeys || []).some((k) => scopeKeys.includes(k))).length + 1;
   const publication = {
     id: `PUB-${db().counters.timetablePublication}`, at: now,
     by: req.actor.name || req.actor.id, byId: req.actor.id,
     entryIds: drafts.map((e) => e.id), count: drafts.length,
+    scopeKeys, version,
+    reason: String((req.body && req.body.reason) || '').trim() || null,
+    approvedBy: String((req.body && req.body.approvedBy) || '').trim() || null,
   };
   timetablePublications().push(publication);
   await addAudit({
@@ -4805,8 +4822,26 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
       relatedId: publication.id,
     });
   }
+  /* Automatic distribution: every active student of the published
+     semester/section/group is notified and sees the sheet in their
+     own portal — no manual download or request needed. */
+  const notifiedStudents = new Set();
+  for (const e of drafts) {
+    for (const st of (db().students || [])) {
+      if (st.active === false || notifiedStudents.has(st.id)) continue;
+      if (ttSame(st.department, e.department) && ttSame(st.programme || st.program, e.programme)
+        && ttSame(st.session, e.session) && ttSame(st.semester, e.semester) && ttSame(st.shift, e.shift)
+        && (!e.groupId || e.groupId === st.groupId)) {
+        notifiedStudents.add(st.id);
+        notify({ userId: st.id, userRole: 'student', type: 'timetable-published',
+          title: 'Timetable published',
+          message: `Your Semester ${e.semester} (${e.shift}) timetable has been published (version ${version}). See My Timetable.`,
+          relatedId: publication.id });
+      }
+    }
+  }
   store.persist();
-  res.json({ ok: true, publication, published: drafts.length, generation: gen });
+  res.json({ ok: true, publication, published: drafts.length, generation: gen, notifiedStudents: notifiedStudents.size });
 }));
 
 app.post('/api/timetable', ah(async (req, res) => {
@@ -4846,7 +4881,7 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
   const wasPublished = entryPublished(entry);
   if (wasPublished && changed.length) {
     const { revisions, ...snapshot } = entry;
-    entry.revisions = [...(revisions || []), { ...snapshot, supersededAt: new Date().toISOString(), supersededBy: req.actor.name || req.actor.id }];
+    entry.revisions = [...(revisions || []), { ...snapshot, supersededAt: new Date().toISOString(), supersededBy: req.actor.name || req.actor.id, reason: String((req.body && req.body.reason) || '').trim() || null }];
     entry.revision = (Number(entry.revision) || 1) + 1;
   }
   const keepStatus = entry.status;
@@ -4860,6 +4895,12 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
     store.persist();
   }
   const generation = await runGeneration(req, entry);
+  if (wasPublished && changed.length) {
+    notify({ userId: entry.teacherId, userRole: 'teacher', type: 'timetable-revised',
+      title: 'Timetable updated',
+      message: `${entry.subject} (${entry.day} ${entry.startTime}–${entry.endTime}) was revised (revision ${entry.revision}). See My Timetable.`,
+      relatedId: entry.id });
+  }
   res.json({ ok: true, entry, generation, changed: changed.length > 0, warning: v.warning || null });
 }));
 
@@ -4898,6 +4939,318 @@ app.post('/api/timetable/:id/generate', ah(async (req, res) => {
   res.json({ ok: true, entry, generation });
 }));
 
+
+
+/* ===== Semester-wise Timetable Generator & distribution =====
+   A semester timetable "document" is a derived view over the same
+   timetable entries (no duplicate storage): grouped by session +
+   semester + shift (+ department/programme when filtered), laid out
+   like the college's printed sheet — programme rows, period columns
+   with configurable times, subject-code (group) teacher cells,
+   separate Friday timing row. Publishing distributes automatically:
+   matching students + teachers are notified and read it from their
+   own portal (drafts never reach them). */
+const ttScopeKey = (e) => [e.session, e.semester, e.shift].join('|');
+const ttSame = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+
+function ttConflictScan(entries) {
+  const conflicts = [];
+  const active = entries.filter((e) => e.active !== false);
+  for (const e of active) {
+    if (!e.teacherId) conflicts.push({ severity: 'critical', type: 'missing-teacher', entryId: e.id, message: `${e.subject} (${e.day} ${e.startTime}) has no teacher assigned.` });
+    if (!e.room) conflicts.push({ severity: 'warning', type: 'missing-room', entryId: e.id, message: `${e.subject} (${e.day} ${e.startTime}, ${e.programme} Sem ${e.semester}) has no room assigned.` });
+    if (!e.startTime || !e.endTime || e.endTime <= e.startTime) conflicts.push({ severity: 'critical', type: 'invalid-time', entryId: e.id, message: `${e.subject} on ${e.day} has an invalid lecture time (${e.startTime || '?'}–${e.endTime || '?'}).` });
+    if (e.offeringId && !e.teachingAssignmentId) conflicts.push({ severity: 'warning', type: 'unassigned-offering', entryId: e.id, message: `${e.subject} (${e.programme} Sem ${e.semester}) is scheduled without a linked teaching assignment.` });
+  }
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const a = active[i]; const b = active[j];
+      if (a.day !== b.day) continue;
+      if (!(a.effectiveFrom <= b.effectiveTo && b.effectiveFrom <= a.effectiveTo)) continue;
+      if (!(a.startTime < b.endTime && b.startTime < a.endTime)) continue;
+      const when = `${a.day} ${a.startTime}–${a.endTime}`;
+      if (a.department === b.department && a.programme === b.programme && a.session === b.session
+        && a.semester === b.semester && a.shift === b.shift && (a.groupId || null) === (b.groupId || null)
+        && a.subject === b.subject && a.teacherId === b.teacherId && a.startTime === b.startTime) {
+        conflicts.push({ severity: 'critical', type: 'duplicate', entryIds: [a.id, b.id], message: `Duplicate scheduled lecture: ${a.subject} for ${a.programme} Semester ${a.semester} on ${when}.` });
+        continue;
+      }
+      const split = groupsDisjoint(a, b);
+      if (a.teacherId && a.teacherId === b.teacherId && !split) {
+        conflicts.push({ severity: 'critical', type: 'teacher-clash', entryIds: [a.id, b.id], message: `Teacher ${a.teacherName || a.teacherId} is already assigned to ${a.subject} (${a.programme} Sem ${a.semester}) during this period (${when}); ${b.subject} (${b.programme} Sem ${b.semester}) clashes.` });
+      }
+      if (a.room && ttSame(a.room, b.room) && !split) {
+        conflicts.push({ severity: 'critical', type: 'room-clash', entryIds: [a.id, b.id], message: `Room ${a.room} is already occupied on ${when} by ${a.subject} (${a.programme} Sem ${a.semester}); ${b.subject} (${b.programme} Sem ${b.semester}) clashes.` });
+      }
+      if (a.department === b.department && a.programme === b.programme && a.session === b.session
+        && a.semester === b.semester && a.shift === b.shift && !split) {
+        conflicts.push({ severity: 'critical', type: 'group-clash', entryIds: [a.id, b.id], message: `Semester ${a.semester}, ${a.programme} (${a.shift})${a.groupName ? ` Group ${a.groupName}` : ''} has another lecture at this time (${when}): ${a.subject} and ${b.subject}.` });
+      }
+    }
+  }
+  return conflicts;
+}
+
+function ttPeriodsFor(shift, friday) {
+  const templates = academicList('periodTemplates').filter((t) => t.active !== false);
+  const hit = templates.find((t) => ttSame(t.shift, shift) && t.dayType === (friday ? 'friday' : 'standard'))
+    || templates.find((t) => ttSame(t.shift, shift));
+  return hit ? (hit.periods || []) : [];
+}
+
+function ttSemesterSheet(entries, meta) {
+  const periods = ttPeriodsFor(meta.shift, false);
+  const fridayPeriods = ttPeriodsFor(meta.shift, true);
+  const periodOf = (e) => {
+    if (e.period) return Number(e.period);
+    const hit = periods.find((p) => p.start === e.startTime) || fridayPeriods.find((p) => p.start === e.startTime);
+    return hit ? Number(hit.number) : null;
+  };
+  const rowMap = new Map();
+  for (const e of entries) {
+    const k = [e.department, e.programme].join('|');
+    if (!rowMap.has(k)) rowMap.set(k, { department: e.department, programme: e.programme, rooms: {}, cells: {} });
+    const row = rowMap.get(k);
+    if (e.room) row.rooms[e.room] = (row.rooms[e.room] || 0) + 1;
+    const p = periodOf(e);
+    const cellKey = p === null ? 'custom' : String(p);
+    if (!row.cells[cellKey]) row.cells[cellKey] = [];
+    row.cells[cellKey].push({
+      entryId: e.id, day: e.day, subject: e.subject, subjectCode: e.subjectCode || e.subject,
+      groupName: e.groupName || '', teacherName: e.teacherName || e.teacherId, room: e.room || '',
+      startTime: e.startTime, endTime: e.endTime, lectureType: e.lectureType || 'Theory', status: e.status,
+    });
+  }
+  const rows = [...rowMap.values()].sort((a, b) => `${a.programme}`.localeCompare(`${b.programme}`))
+    .map((r) => ({ ...r, room: Object.entries(r.rooms).sort((x, y) => y[1] - x[1])[0]?.[0] || '', rooms: undefined }));
+  const pubs = timetablePublications().filter((p) => (p.scopeKeys || []).includes(ttScopeKey(meta)));
+  const latest = pubs[pubs.length - 1] || null;
+  return {
+    college: 'Govt. Graduate College Samanabad, Faisalabad',
+    session: meta.session, semester: meta.semester, shift: meta.shift,
+    department: meta.department || '', programme: meta.programme || '',
+    status: meta.status || 'published',
+    version: latest ? latest.version : null,
+    publishedAt: latest ? latest.at : null,
+    publishedBy: latest ? latest.by : null,
+    approvedBy: latest ? (latest.approvedBy || null) : null,
+    periods, fridayPeriods, rows,
+    entryCount: entries.length,
+  };
+}
+
+function ttFilterEntries(q, { publishedOnly = false } = {}) {
+  let list = timetableList().filter((e) => e.active !== false);
+  if (publishedOnly) list = list.filter(entryPublished);
+  for (const f of ['session', 'semester', 'shift', 'department', 'programme', 'teacherId', 'day', 'room']) {
+    if (q[f]) list = list.filter((e) => ttSame(e[f], q[f]));
+  }
+  if (q.group) list = list.filter((e) => ttSame(e.groupName, q.group) || e.groupId === q.group);
+  if (q.status) list = list.filter((e) => (entryPublished(e) ? 'published' : 'draft') === q.status);
+  if (q.faculty) {
+    const deptNames = academicList('departments').filter((d) => d.facultyId === q.faculty || ttSame(d.facultyName, q.faculty)).map((d) => d.name);
+    list = list.filter((e) => deptNames.some((n) => ttSame(n, e.department)));
+  }
+  return list;
+}
+
+/* Admin/HOD Timetable Management dashboard. */
+app.get('/api/timetable/management', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const q = req.query || {};
+  const all = timetableList().filter((e) => e.active !== false);
+  const filtered = ttFilterEntries(q);
+  const conflicts = ttConflictScan(filtered);
+  const [offerings, assignments] = await Promise.all([records.listOfferings(), records.listTeachingAssignments()]);
+  const assignedOfferingIds = new Set(assignments.filter((a) => a.active !== false).map((a) => a.offeringId));
+  const scheduledOfferingIds = new Set(all.map((e) => e.offeringId).filter(Boolean));
+  const unassigned = offerings.filter((o) => o.active !== false && !assignedOfferingIds.has(o.id));
+  const unscheduled = offerings.filter((o) => o.active !== false && assignedOfferingIds.has(o.id) && !scheduledOfferingIds.has(o.id));
+  const docMap = new Map();
+  for (const e of filtered) {
+    const k = ttScopeKey(e);
+    if (!docMap.has(k)) docMap.set(k, { session: e.session, semester: e.semester, shift: e.shift, entries: 0, published: 0, draft: 0, programmes: new Set(), teachers: new Set(), updatedAt: '' });
+    const d = docMap.get(k);
+    d.entries++; if (entryPublished(e)) d.published++; else d.draft++;
+    d.programmes.add(e.programme); d.teachers.add(e.teacherId);
+    const at = e.publishedAt || e.createdAt || '';
+    if (at > d.updatedAt) d.updatedAt = at;
+  }
+  const documents = [...docMap.values()].map((d) => {
+    const pubs = timetablePublications().filter((p) => (p.scopeKeys || []).includes(ttScopeKey(d)));
+    const latest = pubs[pubs.length - 1] || null;
+    return { session: d.session, semester: d.semester, shift: d.shift, entries: d.entries,
+      published: d.published, draft: d.draft, programmes: [...d.programmes], teacherCount: d.teachers.size,
+      status: d.draft && d.published ? 'mixed' : d.draft ? 'draft' : 'published',
+      version: latest ? latest.version : null, publishedAt: latest ? latest.at : null, updatedAt: d.updatedAt };
+  }).sort((a, b) => `${b.updatedAt}`.localeCompare(`${a.updatedAt}`));
+  res.json({ ok: true,
+    stats: {
+      publishedTimetables: documents.filter((d) => d.published > 0).length,
+      draftTimetables: documents.filter((d) => d.draft > 0).length,
+      activeSemesters: new Set(all.filter(entryPublished).map((e) => `${e.session}|${e.semester}`)).size,
+      scheduledLectures: all.filter(entryPublished).length,
+      draftEntries: all.filter((e) => !entryPublished(e)).length,
+      teacherConflicts: conflicts.filter((c) => c.type === 'teacher-clash').length,
+      roomConflicts: conflicts.filter((c) => c.type === 'room-clash').length,
+      groupConflicts: conflicts.filter((c) => c.type === 'group-clash').length,
+      criticalConflicts: conflicts.filter((c) => c.severity === 'critical').length,
+      unassignedOfferings: unassigned.length,
+      unscheduledOfferings: unscheduled.length,
+    },
+    documents, conflicts: conflicts.slice(0, 100),
+    unassignedOfferings: unassigned.slice(0, 50).map((o) => ({ id: o.id, subject: o.subjectName, programme: o.programme, semester: o.semester, session: o.session, shift: o.shift })),
+    recentPublications: timetablePublications().slice(-10).reverse(),
+  });
+}));
+
+/* Validate a set of entries (drafts by default) before publishing. */
+app.post('/api/timetable/validate', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
+  const scope = (req.body && req.body.scope) || {};
+  let entries = ttFilterEntries(scope);
+  if (ids) entries = timetableList().filter((e) => ids.includes(e.id));
+  else if (!Object.keys(scope).length) entries = entries.filter((e) => !entryPublished(e));
+  /* Conflicts are judged against the whole active timetable, not
+     only the selected slice — a draft can clash with a published
+     entry of another class. */
+  const focusIds = new Set(entries.map((e) => e.id));
+  const conflicts = ttConflictScan(timetableList())
+    .filter((c) => (c.entryId && focusIds.has(c.entryId)) || (c.entryIds || []).some((id) => focusIds.has(id)));
+  res.json({ ok: true, checked: entries.length, conflicts,
+    critical: conflicts.filter((c) => c.severity === 'critical').length,
+    canPublish: !conflicts.some((c) => c.severity === 'critical') });
+}));
+
+/* Copy a previous timetable into a new semester/session as DRAFTS. */
+app.post('/api/timetable/copy', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const from = (req.body && req.body.from) || {};
+  const to = (req.body && req.body.to) || {};
+  if (!from.session || !from.semester || !from.shift) return res.status(400).json({ ok: false, error: 'Choose the source timetable (session, semester, shift) to copy from.' });
+  if (!to.session || !to.semester) return res.status(400).json({ ok: false, error: 'Choose the target session and semester.' });
+  const source = ttFilterEntries(from, { publishedOnly: true });
+  if (!source.length) return res.status(400).json({ ok: false, error: 'No published entries found in the source timetable.' });
+  const effectiveFrom = String(req.body.effectiveFrom || todayStr());
+  const effectiveTo = String(req.body.effectiveTo || addDays(effectiveFrom, 120));
+  let created = 0; const skipped = [];
+  for (const e of source) {
+    const body = { ...e, session: to.session, semester: to.semester, shift: to.shift || e.shift,
+      department: to.department || e.department, programme: to.programme || e.programme,
+      groupId: null, offeringId: null, teachingAssignmentId: null,
+      effectiveFrom, effectiveTo, status: 'draft' };
+    const v = await validateTimetable(body, null, { skipConflicts: true });
+    if (v.error) { skipped.push({ subject: e.subject, day: e.day, reason: v.error }); continue; }
+    if (!db().counters) db().counters = {};
+    db().counters.timetable = (db().counters.timetable || 0) + 1;
+    timetableList().push({ id: `TT-${db().counters.timetable}`, ...v.entry, status: 'draft',
+      revision: 1, revisions: [], publishedAt: null, publishedBy: null, active: true,
+      createdAt: new Date().toISOString(), copiedFrom: e.id });
+    created++;
+  }
+  await addAudit({ type: 'timetable-copy', ...auditActor(req),
+    reason: `Timetable copied as draft: ${from.session} Sem ${from.semester} ${from.shift} → ${to.session} Sem ${to.semester} ${to.shift || from.shift}: ${created} draft entries created, ${skipped.length} skipped (validation).` });
+  store.persist();
+  res.json({ ok: true, created, skipped });
+}));
+
+/* Printable semester sheet. Students/teachers only ever get their
+   own scope; Admin/HOD may request any (incl. draft preview). */
+function ttSheetForActor(req, q) {
+  const meta = { session: String(q.session || ''), semester: String(q.semester || ''), shift: String(q.shift || ''),
+    department: String(q.department || ''), programme: String(q.programme || ''), status: String(q.status || 'published') };
+  let entries;
+  if (req.actor.role === 'admin') {
+    entries = ttFilterEntries({ ...meta, status: meta.status === 'all' ? '' : meta.status });
+  } else if (req.actor.role === 'student') {
+    const st = req.actor.record || {};
+    meta.session = st.session; meta.semester = st.semester; meta.shift = st.shift; meta.status = 'published';
+    entries = ttFilterEntries(meta, { publishedOnly: true })
+      .filter((e) => ttSame(e.department, st.department) && ttSame(e.programme, st.programme || st.program)
+        && (!e.groupId || e.groupId === st.groupId));
+  } else if (req.actor.role === 'teacher') {
+    meta.status = 'published';
+    entries = ttFilterEntries(meta, { publishedOnly: true }).filter((e) => e.teacherId === req.actor.id);
+    if (!meta.session && entries[0]) { meta.session = entries[0].session; meta.semester = entries[0].semester; meta.shift = entries[0].shift; }
+  } else return null;
+  if (!meta.session || !meta.semester || !meta.shift) return { error: 'Session, semester and shift are required.' };
+  return { sheet: ttSemesterSheet(entries, meta), entries };
+}
+
+app.get('/api/timetable/semester', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Not signed in.' });
+  const r = ttSheetForActor(req, req.query || {});
+  if (!r) return res.status(403).json({ ok: false, error: 'Not allowed.' });
+  if (r.error) return res.status(400).json({ ok: false, error: r.error });
+  res.json({ ok: true, sheet: r.sheet });
+}));
+
+app.get('/api/timetable/semester/export', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Not signed in.' });
+  const r = ttSheetForActor(req, req.query || {});
+  if (!r) return res.status(403).json({ ok: false, error: 'Not allowed.' });
+  if (r.error) return res.status(400).json({ ok: false, error: r.error });
+  const { sheet } = r;
+  const format = String(req.query.format || 'csv').toLowerCase();
+  const fname = `RollSync-Timetable-${sheet.session}-Sem${sheet.semester}-${sheet.shift}`.replace(/[^A-Za-z0-9-]+/g, '-');
+  const cellText = (lines) => (lines || []).map((c) => `${c.subjectCode}${c.groupName ? ` (${c.groupName})` : ''} ${c.teacherName}`).join('\n');
+  if (format === 'pdf') {
+    const PDFDocument = require('pdfkit');
+    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+    doc.pipe(res);
+    doc.fontSize(15).font('Helvetica-Bold').text(sheet.college.toUpperCase(), { align: 'center' });
+    doc.fontSize(11).text(`${sheet.programme || 'BS'} — Semester ${sheet.semester} (${sheet.shift}) · Session ${sheet.session}${sheet.version ? ` · Version ${sheet.version}` : ''}${sheet.publishedAt ? ` · Published ${String(sheet.publishedAt).slice(0, 10)}` : ''}`, { align: 'center' });
+    doc.moveDown(0.6);
+    const cols = [{ label: 'No.', w: 30 }, { label: 'Programme', w: 110 }, { label: 'Room', w: 45 },
+      ...sheet.periods.map((p) => ({ label: `${p.start}–${p.end}\nPeriod ${p.number}`, w: 0, period: p }))];
+    const usable = doc.page.width - 56;
+    const flex = Math.max(80, (usable - cols.reduce((s, c) => s + c.w, 0)) / Math.max(1, sheet.periods.length));
+    cols.forEach((c) => { if (!c.w) c.w = flex; });
+    const drawRow = (cells, bold) => {
+      const y = doc.y; let x = 28; let h = 0;
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5);
+      cells.forEach((text, i) => { h = Math.max(h, doc.heightOfString(String(text || ''), { width: cols[i].w - 6 }) + 6); });
+      if (y + h > doc.page.height - 40) { doc.addPage(); }
+      const yy = doc.y;
+      cells.forEach((text, i) => {
+        doc.rect(x, yy, cols[i].w, h).stroke('#94a3b8');
+        doc.text(String(text || ''), x + 3, yy + 3, { width: cols[i].w - 6 });
+        x += cols[i].w;
+      });
+      doc.y = yy + h;
+    };
+    drawRow(cols.map((c) => c.label), true);
+    sheet.rows.forEach((row, i) => drawRow([String(i + 1), row.programme, row.room,
+      ...sheet.periods.map((p) => cellText(row.cells[String(p.number)]))], false));
+    if (sheet.fridayPeriods.length) {
+      drawRow(['', 'FRIDAY TIMING', '', ...sheet.periods.map((p, i) => {
+        const f = sheet.fridayPeriods[i];
+        return f ? `${f.start}–${f.end}` : '';
+      })], true);
+    }
+    doc.moveDown(0.8).fontSize(9).font('Helvetica');
+    if (sheet.publishedBy) doc.text(`Prepared / published by: ${sheet.publishedBy}`);
+    if (sheet.approvedBy) doc.text(`Approved by: ${sheet.approvedBy}`);
+    doc.text('Generated by RollSync from the published timetable records.');
+    doc.end();
+    return;
+  }
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [
+    [sheet.college], [`Semester ${sheet.semester} (${sheet.shift})`, `Session ${sheet.session}`, sheet.version ? `Version ${sheet.version}` : '', sheet.publishedAt ? `Published ${String(sheet.publishedAt).slice(0, 10)}` : ''],
+    ['No.', 'Programme', 'Department', 'Room', ...sheet.periods.map((p) => `Period ${p.number} (${p.start}-${p.end})`)],
+    ...sheet.rows.map((row, i) => [i + 1, row.programme, row.department, row.room,
+      ...sheet.periods.map((p) => cellText(row.cells[String(p.number)]))]),
+    ['', 'FRIDAY TIMING', '', '', ...sheet.periods.map((p, i) => sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}-${sheet.fridayPeriods[i].end}` : '')],
+  ];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${fname}.csv"`);
+  res.send('\ufeff' + lines.map((l) => l.map(esc).join(',')).join('\r\n'));
+}));
 
 /* ================= Phase 5: background cron ===================== */
 /* Daily maintenance, invoked by Vercel Cron (vercel.json `crons`,

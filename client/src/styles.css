@@ -1872,3 +1872,26 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 input, select, textarea { box-shadow: none; }
 .tbl-wrap table th { background: #f5f7f8; }
 .tbl-wrap table th, table th { color: #41546e; }
+
+/* Semester timetable sheet — printed college layout */
+.tt-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.tt-stat{background:var(--panel2,#f6f8fb);border:1px solid var(--line,#dde3ec);border-radius:10px;padding:10px;text-align:center}
+.tt-stat-n{font-size:22px;font-weight:700;color:var(--navy,#142f4a)}
+.tt-stat-l{font-size:12px;color:var(--muted,#718096)}
+.tt-sheet{border:1.5px solid #243746;background:#fff;padding:14px;color:#243746}
+.tt-sheet-head{display:flex;gap:0;border:1px solid #243746;margin-bottom:0}
+.tt-sheet-sem{padding:8px 12px;border-right:1px solid #243746;font-weight:700;text-align:center;min-width:170px}
+.tt-sheet-sem span{font-weight:400}
+.tt-sheet-college{flex:1;padding:8px 12px;font-weight:800;font-size:17px;text-align:center;letter-spacing:.02em}
+.tt-sheet-sub{font-weight:400;font-size:12.5px;color:#4a5a6a;margin-top:2px}
+.tt-sheet-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.tt-sheet-table th,.tt-sheet-table td{border:1px solid #243746;padding:6px 8px;vertical-align:top;text-align:left}
+.tt-sheet-table th{background:#eef2f5;text-align:center}
+.tt-sheet-cell{line-height:1.45}
+.tt-friday td{font-weight:700;text-align:center;background:#f7f9fa}
+.tt-sheet-foot{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:#4a5a6a}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  .tt-sheet{border:none;padding:0}
+  .tt-sheet .tbl-wrap{overflow:visible}
+}

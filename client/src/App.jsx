@@ -55,7 +55,7 @@ const NAV = {
     { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
     { id: 'offerings', tab: 'offerings', label: 'Subject Offerings', icon: 'list', group: 'Academics' },
     { id: 'teaching', tab: 'teaching', label: 'Teaching Assignments', icon: 'users', group: 'Academics' },
-    { id: 'timetable', tab: 'timetable', label: 'Timetable Builder', icon: 'calendar', group: 'Academics' },
+    { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
     { id: 'scanner', tab: 'scanner', label: 'Mark Attendance', icon: 'check', group: 'Attendance' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions', icon: 'qr', group: 'Attendance' },
     { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance' },

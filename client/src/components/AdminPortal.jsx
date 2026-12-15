@@ -10,6 +10,7 @@ import { formatPkPhone } from '../phone.js';
 const OfferingsSection = lazy(() => import('./Offerings.jsx').then((m) => ({ default: m.OfferingsSection })));
 const TeachingAssignmentsSection = lazy(() => import('./TeachingAssignments.jsx').then((m) => ({ default: m.TeachingAssignmentsSection })));
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
+const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableManagement })));
 const FingerprintAdmin = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintAdmin })));
 const TeacherAttendanceSection = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.TeacherAttendanceSection })));
 const AdminDynamicQrSessions = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.AdminDynamicQrSessions })));
@@ -2023,7 +2024,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'hods' && <HodManagement data={data} />}
       {tab === 'register' && <Register data={data} refresh={refresh} role="admin" preset={preset} />}
       {tab === 'lectures' && <LecturesView data={data} />}
-      {tab === 'timetable' && (<><TimetableBuilder data={data} /><HolidaysCard /></>)}
+      {tab === 'timetable' && (<><TimetableManagement data={data} /><TimetableBuilder data={data} /><HolidaysCard /></>)}
       {tab === 'teacher-attendance' && <TeacherAttendanceSection />}
       {tab === 'cards' && <QrCards data={data} refresh={refresh} />}
       {tab === 'fingerprint' && <FingerprintAdmin data={data} />}
