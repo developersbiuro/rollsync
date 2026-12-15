@@ -418,6 +418,31 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'fingerprint' && <FingerprintStudent />}
       {tab === 'news' && <NewsSection />}
       {tab === 'subjects' && <StudentMySubjects student={sum.student} />}
+      {tab === 'semester' && (
+        <div>
+          <div className="card">
+            <h3>My Semester</h3>
+            <p className="muted">
+              {sum.student.department} · {sum.student.program} · Session {sum.student.session} ·
+              {' '}{sum.student.semester} Semester · {sum.student.shift}
+              {sum.student.groupName ? ` · Group ${sum.student.groupName}` : ''}
+            </p>
+            <div className="stat-row">
+              <StatCard color="gold" icon={I.checkCircle(26)} label="Semester Attendance" value={`${sum.overall.percentage}%`} />
+              <StatCard color="teal" icon={I.check(26)} label="Present" value={sum.overall.present} />
+              <StatCard color="red" icon={I.xCircle(26)} label="Absent" value={absentCount} />
+              <StatCard color="navy" icon={I.book(26)} label="Total Lectures" value={sum.overall.total} />
+            </div>
+            <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Attended</th><th>%</th></tr></thead>
+              <tbody>{sum.subjects.map((s) => (
+                <tr key={s.name}><td>{s.name}</td><td>{s.attended != null ? s.attended : s.present + (s.late || 0)}/{s.total}</td>
+                  <td><span className={`chip ${s.percentage < threshold ? 'warn' : 'present'}`}>{s.percentage}%</span></td></tr>))}
+              </tbody></table></div>
+            {sum.subjects.length === 0 && <p className="muted">No lectures recorded this semester yet.</p>}
+          </div>
+          <StudentMySubjects student={sum.student} />
+        </div>
+      )}
       {tab === 'timetable' && <MyTimetable role="student" />}
 
       {tab === 'card' && (

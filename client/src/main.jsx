@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
+import './tailwind.css';
 
 /* PWA install prompt can fire before React mounts — capture it early
    and hand it to the InstallPrompt banner via a window slot + event. */

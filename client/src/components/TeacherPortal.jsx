@@ -2460,6 +2460,78 @@ export function MyClasses({ teacher, data }) {
   );
 }
 
+/* University platform: My Semesters — assignments grouped session →
+   semester, plus workload summary and explicitly assigned
+   responsibilities (coordinator/advisor scope from the backend). */
+export function MySemesters({ teacher, data }) {
+  const [teaching, setTeaching] = useState(null);
+  const [workload, setWorkload] = useState(null);
+  const [resp, setResp] = useState(null);
+  useEffect(() => {
+    api.get('/api/teaching-assignments/mine').then((r) => setTeaching(r.assignments || [])).catch(() => setTeaching([]));
+    api.get(`/api/teachers/${teacher.teacherId}/workload`).then(setWorkload).catch(() => setWorkload(null));
+    api.get('/api/teacher/responsibilities').then(setResp).catch(() => setResp(null));
+  }, [teacher.teacherId]);
+  const bySession = new Map();
+  const add = (session, semester, label) => {
+    const s = session || 'Current session';
+    if (!bySession.has(s)) bySession.set(s, new Map());
+    const sem = semester ? `${semester} Sem` : 'Semester not set';
+    if (!bySession.get(s).has(sem)) bySession.get(s).set(sem, []);
+    if (label && !bySession.get(s).get(sem).includes(label)) bySession.get(s).get(sem).push(label);
+  };
+  (teaching || []).forEach((a) => add(a.session, a.semester, a.subjectLabel || a.subjectName));
+  (teacher.assignments || []).forEach((a) => (a.subjects || []).forEach((n) => add(a.session, a.semester, n)));
+  const respList = (resp && resp.responsibilities) || [];
+  return (
+    <div>
+      <div className="card">
+        <h3>My Semesters</h3>
+        <p className="muted">Your assigned subjects grouped by academic session and semester.</p>
+        {teaching === null && <p className="muted">Loading…</p>}
+        {teaching !== null && bySession.size === 0 && <p className="muted">No semester assignments yet.</p>}
+        {[...bySession.entries()].map(([session, sems]) => (
+          <div key={session} className="py-2">
+            <b>Academic Session {session}</b>
+            {[...sems.entries()].map(([sem, subs]) => (
+              <div key={sem} className="my-1.5 ml-3">
+                <b>{sem}:</b> <span className="muted">{subs.join(', ') || '—'}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {workload && (
+        <div className="card">
+          <h3>My Workload</h3>
+          <p className="muted">
+            {workload.subjectCount ?? 0} subject(s) · {workload.sectionCount ?? 0} section(s) ·
+            {' '}{workload.weeklyLectures ?? 0} lecture(s)/week · Theory {workload.theoryHours ?? 0}h ·
+            {' '}Practical {workload.practicalHours ?? 0}h
+            {workload.conflictsCount ? ` · ${workload.conflictsCount} timetable conflict(s)` : ' · No timetable conflicts'}
+          </p>
+        </div>
+      )}
+      <div className="card">
+        <h3>My Responsibilities</h3>
+        {respList.length === 0 && <p className="muted">No additional responsibility (Course Coordinator, Program Coordinator or Academic Advisor) is assigned to you. A designation alone does not grant extra access — the Admin assigns responsibilities explicitly.</p>}
+        {respList.map((r, i) => (
+          <div key={r.id || i} style={{ padding: '8px 0', borderTop: i ? '1px dashed var(--line, #dde3ec)' : 'none' }}>
+            <b>{String(r.type || '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</b>
+            <span className="muted"> — {[r.subjectName, r.program, r.department].filter(Boolean).join(' · ') || 'Assigned scope'}</span>
+            {Array.isArray(r.advisees) && r.advisees.length > 0 && (
+              <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                Advisees: {r.advisees.map((s) => `${s.name} (${s.collegeRoll})${typeof s.percentage === 'number' ? ` ${s.percentage}%` : ''}`).join(', ')}
+              </div>
+            )}
+            {r.summary && <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{r.summary}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------- Portal -------------------------------- */
 /* Tab state lives in the app shell (sidebar navigation); this component
    simply renders the view the shell selected. */
@@ -2493,6 +2565,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
       {tab === 'subjects' && <MySubjects teacher={teacher} data={data} />}
       {tab === 'classes' && <MyClasses teacher={teacher} data={data} />}
+      {tab === 'semesters' && <MySemesters teacher={teacher} data={data} />}
       {tab === 'timetable' && <MyTimetable role="teacher" />}
       {tab === 'teacher-attendance' && <MyTeacherAttendance />}
       {tab === 'news' && <NewsSection />}

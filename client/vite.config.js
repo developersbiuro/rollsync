@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { PWA_MANIFEST, serviceWorkerSource } from './pwa.js';
 import { PWA_ICONS } from './pwaIcons.js';
 import { ROLLSYNC_APK_BASE64 } from './apkAsset.js';
@@ -42,7 +43,7 @@ function rollsyncPwa() {
 
 // The dev server proxies /api to the Express server on port 5000.
 export default defineConfig({
-  plugins: [react(), rollsyncPwa()],
+  plugins: [react(), tailwindcss(), rollsyncPwa()],
   server: {
     port: 5173,
     proxy: {

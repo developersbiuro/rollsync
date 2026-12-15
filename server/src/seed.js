@@ -40,6 +40,18 @@ const SEMESTER_VALUES_LIST = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '
    reference timetable (Govt. Graduate College Samanabad, Evening:
    periods 7-10; Friday periods are shorter and start earlier). */
 const SHIFTS_LIST = ['Morning', 'Evening'];
+/* University platform: the configurable teacher-designation list.
+   This is only the DEFAULT — the live list lives in
+   settings.designations and the Admin/HOD edits it in Settings.
+   A designation is a label only: it grants no access by itself
+   (coordinator/advisor scope comes from teacher.responsibilities,
+   assigned explicitly by Admin/HOD). */
+const DEFAULT_DESIGNATIONS = [
+  'Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer',
+  'Visiting Lecturer', 'Lab Instructor', 'Teaching Assistant',
+  'Research Supervisor', 'Course Coordinator', 'Program Coordinator',
+  'Academic Advisor',
+];
 /* Owner rule (2026-12-10): Morning = 6 lectures, Evening = 3
    lectures. Evening keeps the date sheet's period numbering/times
    for its 3 standard lectures (Period 7-9); the sheet's Period-10
@@ -327,6 +339,9 @@ function buildSeed() {
        add more (a teacher may serve several departments — this is
        what the 10C teaching-assignment validation will read). */
     t.employeeId = ''; t.email = ''; t.phone = ''; t.designation = '';
+    /* University platform: explicit coordinator/advisor
+       responsibilities — empty until Admin/HOD assigns one. */
+    t.responsibilities = [];
     t.qualification = ''; t.employmentStatus = '';
     t.departmentMemberships = t.department ? [t.department] : [];
     t.assignments = [...byScope.values()];
@@ -452,6 +467,8 @@ function buildSeed() {
      editable records. */
   const seededTemplates = seedPeriodTemplates(seededAcademic.counter);
   seededAcademic.academic.periodTemplates = seededTemplates.templates;
+  /* University platform: departments start unattached to any faculty. */
+  (seededAcademic.academic.departments || []).forEach((d) => { if (d.facultyId === undefined) d.facultyId = null; });
 
   return {
     admins,
@@ -489,12 +506,17 @@ function buildSeed() {
        they live in their own collection (records layer); this array
        is the demo/rollback copy. */
     offerings: [],
+    /* University platform: faculties (a department may optionally
+       belong to one via department.facultyId). Starts EMPTY —
+       faculties are real academic structure the Admin/HOD adds;
+       nothing is seeded or invented. */
+    faculties: [],
     /* Phase 10C: teaching assignments (teacher x offering). Starts
        EMPTY — legacy checkbox scopes keep working untouched; new
        assignments are added by Admin/HOD or the demo seed. */
     teachingAssignments: [],
-    settings: { defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6 },
-    counters: { student: students.length, subject: subjects.length, lecture: lecSeq, attendance: attSeq, leave: leaves.length, audit: 0, export: 0, academic: seededTemplates.counter, timetable: 0, notification: 0, dispute: 0, holiday: 0, adminResetRequest: 0, news: 0, offering: 0, teachingAssignment: 0 },
+    settings: { defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
+    counters: { student: students.length, subject: subjects.length, lecture: lecSeq, attendance: attSeq, leave: leaves.length, audit: 0, export: 0, academic: seededTemplates.counter, timetable: 0, notification: 0, dispute: 0, holiday: 0, adminResetRequest: 0, news: 0, offering: 0, teachingAssignment: 0, faculty: 0, responsibility: 0 },
     /* Phase 10A stamp: the reference period templates were seeded
        with this dataset — migrate() must not re-seed them over an
        Admin's later edits/deactivations. */
@@ -502,4 +524,4 @@ function buildSeed() {
   };
 }
 
-module.exports = { buildSeed, DEPARTMENTS, PROGRAMS, SESSIONS_LIST, SEMESTER_VALUES_LIST, SHIFTS_LIST, PERIOD_TEMPLATE_SEEDS, seedPeriodTemplates, seedAcademic, inferProgrammeDepartment };
+module.exports = { buildSeed, DEPARTMENTS, PROGRAMS, SESSIONS_LIST, SEMESTER_VALUES_LIST, SHIFTS_LIST, DEFAULT_DESIGNATIONS, PERIOD_TEMPLATE_SEEDS, seedPeriodTemplates, seedAcademic, inferProgrammeDepartment };

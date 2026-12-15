@@ -4,6 +4,27 @@ import Login from './components/Login.jsx';
 import AppVersionLine, { isInstalledApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
 const DownloadPage = lazy(() => import('./components/DownloadPage.jsx'));
+/* Public website for unauthenticated browser visitors — code-split
+   like the portals so login / the installed app never download it. */
+const PublicSite = lazy(() => import('./components/PublicSite.jsx'));
+
+/* Public pages by path. Unauthenticated BROWSER visitors see these;
+   /login shows the existing Login, the installed app goes straight
+   to Login, an authenticated session is unchanged, and /download
+   keeps its existing handling below. */
+const PUBLIC_PAGES = {
+  '/': 'home',
+  '/about': 'about',
+  '/features': 'features',
+  '/how-it-works': 'how-it-works',
+  '/contact': 'contact',
+  '/privacy': 'privacy',
+  '/terms': 'terms',
+};
+const normalizePath = (pathname) => {
+  const p = String(pathname || '/').replace(/\/+$/, '');
+  return p === '' ? '/' : p;
+};
 /* Perf: portals are code-split — the login/first paint no longer
    downloads and parses every section of every portal (the single
    bundle was ~477 KB gzipped). Each portal chunk loads on first
@@ -51,6 +72,7 @@ const NAV = {
     { id: 'lectures', tab: 'lectures', label: 'My Lectures', icon: 'clock', group: 'My Teaching' },
     { id: 'subjects', tab: 'subjects', label: 'My Subjects', icon: 'book', group: 'My Teaching' },
     { id: 'classes', tab: 'classes', label: 'My Classes', icon: 'users', group: 'My Teaching' },
+    { id: 'semesters', tab: 'semesters', label: 'My Semesters', icon: 'calendar', group: 'My Teaching' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Teaching' },
     { id: 'scanner', tab: 'scanner', label: 'Mark Attendance', icon: 'check', group: 'My Teaching' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Attendance', icon: 'qr', group: 'My Teaching' },
@@ -66,6 +88,7 @@ const NAV = {
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
     { id: 'subjects', tab: 'subjects', label: 'My Subjects', icon: 'book', group: 'My Studies' },
+    { id: 'semester', tab: 'semester', label: 'My Semester', icon: 'calendar', group: 'My Studies' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Studies' },
     { id: 'attendance', tab: 'attendance', label: 'My Attendance', icon: 'list', group: 'My Studies' },
     { id: 'scan-qr', tab: 'scan-qr', label: 'Scan Attendance QR', icon: 'qr', group: 'My Studies' },
@@ -81,9 +104,35 @@ const NAV = {
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 export default function App() {
+  /* Current path drives the public-site / login routing below.
+     PublicSite links carry real hrefs; plain clicks are intercepted
+     and routed here with pushState so Back/Forward, direct loads
+     and refreshes (SPA fallback) all land on the right page. */
+  const [path, setPath] = useState(() => normalizePath(window.location.pathname));
+  useEffect(() => {
+    const onPop = () => setPath(normalizePath(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  /* PublicSite sets its own per-page title; restore the app title
+     everywhere else (login, portals) after in-app navigation. */
+  useEffect(() => {
+    if (!PUBLIC_PAGES[path]) document.title = 'RollSync — Smart Attendance System';
+  }, [path]);
+  const navigate = useCallback((to) => {
+    if (normalizePath(window.location.pathname) !== to) {
+      window.history.pushState(null, '', to);
+    }
+    setPath(to);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   /* Public app-download page: rollsync.malac.pp.ua/download — no
-     login required, works on direct load/refresh (SPA fallback). */
-  if (window.location.pathname.replace(/\/+$/, '') === '/download') {
+     login required, works on direct load/refresh (SPA fallback).
+     Unchanged: nothing routes into or out of /download in-app
+     (links to it are plain anchors), so this early return still
+     only ever happens on a fresh page load. */
+  if (path === '/download') {
     return (<><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></>);
   }
 
@@ -126,6 +175,10 @@ export default function App() {
       localStorage.removeItem(KEY);
       setSession(null);
       setLoginNotice('Session expired — please log in again.');
+      /* Land on /login (not the public home page) so the notice is
+         seen on the login screen, exactly as before. */
+      window.history.replaceState(null, '', '/login');
+      setPath('/login');
     };
     window.addEventListener('rollsync-session-expired', onExpired);
     return () => window.removeEventListener('rollsync-session-expired', onExpired);
@@ -234,6 +287,10 @@ export default function App() {
     localStorage.setItem(KEY, JSON.stringify(stamped));
     setNav({ tab: 'dashboard', preset: null });
     setLoginNotice('');
+    /* The portal lives at / — normalise the URL after signing in
+       from /login so refreshes and logout behave as before. */
+    window.history.replaceState(null, '', '/');
+    setPath('/');
     setSession(stamped);
   }
   function logout() {
@@ -242,9 +299,26 @@ export default function App() {
     localStorage.removeItem(KEY);
     setLoginNotice('');
     setSession(null);
+    /* Back to the login screen, as before — not the public home
+       page (the installed app shows Login either way). */
+    navigate('/login');
   }
 
-  if (!session) return (<><InstallPrompt /><Login onLogin={onLogin} notice={loginNotice} /></>);
+  if (!session) {
+    /* Installed app: straight to Login, exactly as today — the
+       public website is for browser visitors only. */
+    if (isInstalledApp() || path === '/login' || !PUBLIC_PAGES[path]) {
+      return (<><InstallPrompt /><Login onLogin={onLogin} notice={loginNotice} /></>);
+    }
+    return (
+      <>
+        <InstallPrompt />
+        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0D233B' }} />}>
+          <PublicSite page={PUBLIC_PAGES[path]} onNavigate={navigate} />
+        </Suspense>
+      </>
+    );
+  }
 
   const who = session.type === 'teacher' ? session.teacher : session.type === 'admin' ? session.admin : session.student;
   /* Phase 8 (Part 2): an HOD signs in through the same admin session;

@@ -530,7 +530,7 @@ function TeacherManagement({ data, refresh, goTo }) {
             <div><label>Employee ID</label><input value={profile.form.employeeId} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, employeeId: e.target.value } }))} /></div>
             <div><label>Email</label><input value={profile.form.email} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, email: e.target.value } }))} /></div>
             <div><label>Phone</label><PhoneInput value={profile.form.phone} onChange={(v) => setProfile((x) => ({ ...x, form: { ...x.form, phone: v } }))} /></div>
-            <div><label>Designation</label><input value={profile.form.designation} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, designation: e.target.value } }))} placeholder="e.g. Lecturer" /></div>
+            <div><label>Designation</label><select value={profile.form.designation} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, designation: e.target.value } }))}><option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}{profile.form.designation && !(data.designations || []).includes(profile.form.designation) && <option value={profile.form.designation}>{profile.form.designation} (legacy)</option>}</select></div>
             <div><label>Qualification</label><input value={profile.form.qualification} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, qualification: e.target.value } }))} placeholder="e.g. MS Computer Science" /></div>
             <div><label>Employment Status</label>
               <select value={profile.form.employmentStatus} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, employmentStatus: e.target.value } }))}>
@@ -1849,6 +1849,127 @@ function HodManagement({ data }) {
   );
 }
 
+
+/* University platform: Faculties (University → Faculty → Department)
+   and explicit teacher responsibilities. Designations are labels;
+   coordinator/advisor access exists only via these assignments. */
+function FacultiesCard({ data, refresh }) {
+  const [form, setForm] = useState({ name: '', code: '' });
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const faculties = data.faculties || [];
+  async function add(e) {
+    e.preventDefault(); setMsg(''); setErr('');
+    try { await api.post('/api/faculties', form); setForm({ name: '', code: '' }); setMsg('Faculty added.'); refresh(); }
+    catch (ex) { setErr(ex.message); }
+  }
+  async function toggle(f) {
+    setMsg(''); setErr('');
+    try { await api.post(`/api/faculties/${f.id}/${f.active === false ? 'reactivate' : 'deactivate'}`, {}); refresh(); }
+    catch (ex) { setErr(ex.message); }
+  }
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3>Faculties</h3>
+      <p className="muted">University → Faculty → Department. Link a department to its faculty in Academic Structure; deactivating a faculty keeps history.</p>
+      {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
+      <form onSubmit={add} className="flex flex-wrap gap-2 items-end">
+        <div><label>Faculty name</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Faculty of Sciences" required /></div>
+        <div><label>Code (optional)</label><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="e.g. FS" /></div>
+        <button className="btn primary" type="submit">Add Faculty</button>
+      </form>
+      {faculties.length === 0 && <p className="muted" style={{ marginTop: 10 }}>No faculties yet.</p>}
+      {faculties.map((f) => (
+        <div key={f.id} className="flex flex-wrap items-center gap-2 py-2" style={{ borderTop: '1px dashed var(--line, #dde3ec)' }}>
+          <b>{f.name}</b>{f.code ? <span className="muted">({f.code})</span> : null}
+          <span className="muted">{f.departmentCount ?? 0} department(s)</span>
+          <span className={`chip ${f.active === false ? 'none' : 'present'}`}>{f.active === false ? 'Inactive' : 'Active'}</span>
+          <button className="btn small" onClick={() => toggle(f)}>{f.active === false ? 'Reactivate' : 'Deactivate'}</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ResponsibilitiesCard({ data, refresh }) {
+  const [form, setForm] = useState({ teacherId: '', type: 'course-coordinator', subjectId: '', program: '', department: '' });
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [workload, setWorkload] = useState(null);
+  const teachers = (data.teachers || []).filter((t) => t.active !== false);
+  async function assign(e) {
+    e.preventDefault(); setMsg(''); setErr('');
+    try {
+      await api.post(`/api/teachers/${form.teacherId}/responsibilities`, form);
+      setMsg('Responsibility assigned.'); refresh();
+    } catch (ex) { setErr(ex.message); }
+  }
+  async function remove(t, r) {
+    setMsg(''); setErr('');
+    try { await api.post(`/api/teachers/${t.teacherId}/responsibilities/${r.id}/remove`, {}); setMsg('Responsibility removed.'); refresh(); }
+    catch (ex) { setErr(ex.message); }
+  }
+  async function showWorkload(id) {
+    setErr('');
+    try { setWorkload(await api.get(`/api/teachers/${id}/workload`)); } catch (ex) { setErr(ex.message); }
+  }
+  const withResp = teachers.filter((t) => Array.isArray(t.responsibilities) && t.responsibilities.length);
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3>Responsibilities &amp; Workload</h3>
+      <p className="muted">Course Coordinator, Program Coordinator and Academic Advisor access is assigned explicitly here — a designation alone grants nothing. Check workload before assigning more.</p>
+      {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
+      <form onSubmit={assign} className="flex flex-wrap gap-2 items-end">
+        <div><label>Teacher</label>
+          <select value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })} required>
+            <option value="">Select teacher</option>
+            {teachers.map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
+          </select></div>
+        <div><label>Responsibility</label>
+          <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+            <option value="course-coordinator">Course Coordinator</option>
+            <option value="program-coordinator">Program Coordinator</option>
+            <option value="academic-advisor">Academic Advisor</option>
+          </select></div>
+        {form.type === 'course-coordinator' && (
+          <div><label>Subject</label>
+            <select value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })} required>
+              <option value="">Select subject</option>
+              {(data.subjects || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select></div>
+        )}
+        {form.type !== 'academic-advisor' && (
+          <div><label>Programme</label>
+            <select value={form.program} onChange={(e) => setForm({ ...form, program: e.target.value })}>
+              <option value="">Any</option>
+              {academicLists(data).programmes.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select></div>
+        )}
+        <button className="btn primary" type="submit">Assign</button>
+        {form.teacherId && <button className="btn" type="button" onClick={() => showWorkload(form.teacherId)}>View Workload</button>}
+      </form>
+      {workload && (
+        <p className="muted" style={{ marginTop: 10 }}>
+          <b>{workload.teacher.name}</b>: {workload.subjectCount} subject(s), {workload.sectionCount} section(s),
+          {' '}{workload.weeklyLectures} lecture(s)/week, theory {workload.theoryHours}h, practical {workload.practicalHours}h
+          {workload.conflictsCount ? `, ${workload.conflictsCount} timetable conflict(s)` : ', no timetable conflicts'}
+          {workload.overWorkloadWarning ? ' — over the workload warning threshold' : ''}.
+        </p>
+      )}
+      {withResp.length === 0 && <p className="muted" style={{ marginTop: 10 }}>No responsibilities assigned yet.</p>}
+      {withResp.map((t) => (
+        <div key={t.teacherId} className="py-2" style={{ borderTop: '1px dashed var(--line, #dde3ec)' }}>
+          <b>{t.name}</b>
+          {t.responsibilities.map((r) => (
+            <span key={r.id} className="chip present" style={{ marginLeft: 8 }}>
+              {String(r.type).replace(/-/g, ' ')}{r.subjectName ? `: ${r.subjectName}` : ''}{r.program ? ` · ${r.program}` : ''}
+              <button className="link-btn" style={{ marginLeft: 6 }} onClick={() => remove(t, r)}>Remove</button>
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function AdminPortal({ data, refresh, tab = 'dashboard', preset = null, goTo, admin }) {
   const [epoch, setEpoch] = useState(0);
   const [msg, setMsg] = useState('');
@@ -1898,7 +2019,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'dashboard' && <Dashboard data={data} goTo={goTo} />}
       {tab === 'scanner' && <AdminScanner data={data} />}
       {tab === 'dynamic-qr' && <AdminDynamicQrSessions />}
-      {tab === 'teachers' && <TeacherManagement data={data} refresh={refresh} goTo={goTo} />}
+      {tab === 'teachers' && (<><TeacherManagement data={data} refresh={refresh} goTo={goTo} /><ResponsibilitiesCard data={data} refresh={refresh} /></>)}
       {tab === 'hods' && <HodManagement data={data} />}
       {tab === 'register' && <Register data={data} refresh={refresh} role="admin" preset={preset} />}
       {tab === 'lectures' && <LecturesView data={data} />}
@@ -1911,7 +2032,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'news' && <NewsSection isAdmin />}
       {tab === 'reports' && <ReportsCenter data={data} />}
       {tab === 'leaves' && <Leaves approverName="Super Admin" isAdmin data={data} />}
-      {tab === 'academic' && <AcademicStructure data={data} refresh={refresh} />}
+      {tab === 'academic' && (<><AcademicStructure data={data} refresh={refresh} /><FacultiesCard data={data} refresh={refresh} /></>)}
       {tab === 'settings' && <Settings onReset={resetDemo} msg={msg} data={data} refresh={refresh} />}
       </Suspense>
     </div>

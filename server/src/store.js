@@ -10,7 +10,7 @@
  */
 
 const crypto = require('crypto');
-const { buildSeed, seedAcademic, seedPeriodTemplates, PERIOD_TEMPLATE_SEEDS, inferProgrammeDepartment } = require('./seed');
+const { buildSeed, seedAcademic, seedPeriodTemplates, PERIOD_TEMPLATE_SEEDS, inferProgrammeDepartment, DEFAULT_DESIGNATIONS } = require('./seed');
 const { isHashed, hashPassword, isValidPasswordInput } = require('./passwords');
 const sessions = require('./sessions');
 const throttle = require('./throttle');
@@ -119,6 +119,41 @@ function migrate(data) {
   if (!Number.isFinite(Number(data.settings.workloadWarningAssignments))) {
     data.settings.workloadWarningAssignments = 6; changed = true;
   }
+  /* University platform: the configurable designation list. A
+     missing/empty/invalid stored value gains the defaults; a stored
+     list is only trimmed + de-duplicated (the Admin's own list is
+     never fought). Existing teacher.designation values are NOT
+     rewritten — legacy values outside the list stay readable and
+     editable (validation applies to NEW values only). */
+  {
+    const raw = data.settings.designations;
+    const clean = Array.isArray(raw)
+      ? [...new Map(raw.map((v) => String(v || '').trim()).filter(Boolean)
+        .map((v) => [v.toLowerCase(), v])).values()]
+      : [];
+    if (!clean.length) { data.settings.designations = [...DEFAULT_DESIGNATIONS]; changed = true; }
+    else if (JSON.stringify(clean) !== JSON.stringify(raw)) { data.settings.designations = clean; changed = true; }
+  }
+  /* University platform: faculties live in the main document.
+     Starts empty — no faculty is invented by migration, and no
+     department is attached to one automatically. */
+  if (!Array.isArray(data.faculties)) { data.faculties = []; changed = true; }
+  if (!data.counters) data.counters = {};
+  if (!Number.isFinite(Number(data.counters.faculty))) {
+    data.counters.faculty = (data.faculties || []).reduce((m, f) => {
+      const n = Number(String((f && f.id) || '').replace('FAC-', ''));
+      return Number.isFinite(n) && n > m ? n : m;
+    }, 0);
+    changed = true;
+  }
+  if (!Number.isFinite(Number(data.counters.responsibility))) {
+    data.counters.responsibility = (data.teachers || []).reduce((m, t) => (
+      (Array.isArray(t.responsibilities) ? t.responsibilities : []).reduce((mm, r) => {
+        const n = Number(String((r && r.id) || '').replace('RESP-', ''));
+        return Number.isFinite(n) && n > mm ? n : mm;
+      }, m)), 0);
+    changed = true;
+  }
   /* Phase 4: lectures that predate the lifecycle gain its fields in
      the document copy too (status Closed — they were held and marked
      under the old flow). The collections get the same treatment from
@@ -210,6 +245,10 @@ function migrate(data) {
       t.departmentMemberships = t.department ? [t.department] : [];
       changed = true;
     }
+    /* University platform: explicit coordinator/advisor
+       responsibilities. Existing teachers start with none — a
+       designation string alone never grants scoped access. */
+    if (!Array.isArray(t.responsibilities)) { t.responsibilities = []; changed = true; }
     if (!t.permissions || typeof t.permissions !== 'object') {
       t.permissions = { canRegisterStudents: true, canImportStudents: true, canReissueCards: true, canApproveLeaves: true, canViewReports: true, canCreateLectures: true, canExportReports: true };
       changed = true;
@@ -294,6 +333,13 @@ function migrate(data) {
     data.migrations.cascadeStrictV7 = new Date().toISOString();
     changed = true;
   }
+  /* University platform: a department may optionally belong to a
+     faculty (department.facultyId). Existing departments start
+     unattached (null); a stored facultyId is preserved as-is even
+     if its faculty was later deactivated — history is not rewritten. */
+  ((data.academic && data.academic.departments) || []).forEach((d) => {
+    if (d.facultyId === undefined) { d.facultyId = null; changed = true; }
+  });
   (data.subjects || []).forEach((x) => {
     if (typeof x.code !== 'string') { x.code = ''; changed = true; }
     if (typeof x.programme !== 'string') { x.programme = ''; changed = true; }

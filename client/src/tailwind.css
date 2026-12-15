@@ -1,0 +1,25 @@
+/* Tailwind CSS v4 — adopted 2026-12-15 at the owner's request
+   ("tailwind css use kro, website humanize ho").
+   Preflight is deliberately NOT imported: the existing hand-written
+   design system in styles.css stays the base, and Tailwind utilities
+   are layered on top for new/redesigned surfaces so nothing already
+   working shifts. Theme tokens mirror the settled palette. */
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css";
+
+@theme {
+  --color-navy-950: #0d233b;
+  --color-navy-900: #142f4a;
+  --color-navy-800: #183b56;
+  --color-brand-600: #159b79;
+  --color-brand-500: #22a99a;
+  --color-paper: #f5f7f8;
+  --color-line: #e1e7eb;
+  --color-ink: #243746;
+  --color-ink-soft: #718096;
+  --color-ok: #16845b;
+  --color-warn: #d69a35;
+  --color-bad: #c64f55;
+  --color-info: #3285b9;
+  --font-sans: "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
