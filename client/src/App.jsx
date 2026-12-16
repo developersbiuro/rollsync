@@ -3,6 +3,7 @@ import { api } from './api.js';
 import Login from './components/Login.jsx';
 import AppVersionLine, { isInstalledApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
+import { ToastProvider, toast } from './components/ui.jsx';
 const DownloadPage = lazy(() => import('./components/DownloadPage.jsx'));
 /* Public website for unauthenticated browser visitors — code-split
    like the portals so login / the installed app never download it. */
@@ -110,6 +111,21 @@ const NAV = {
 
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
+/* Phase C (item 11): hash deep links inside the portal, e.g.
+   #/admin/audit, #/teacher/lectures, #/student/attendance.
+   Hash routing is deliberate: the public paths (/about, /login,
+   /download, …), the APK WebView and the desktop app keep working
+   exactly as before (no server rewrites, no pathname changes),
+   while Back/Forward, refresh and shared links land on the right
+   section. Role guard: a link naming another role's section (or an
+   unknown section) falls back to that user's own dashboard — the
+   server still enforces every permission on the API itself. */
+const parseHashRoute = () => {
+  const m = String(window.location.hash || '').match(/^#\/(admin|teacher|student)\/([a-z0-9-]+)$/);
+  return m ? { role: m[1], id: m[2] } : null;
+};
+const hashFor = (role, id) => `#/${role}/${id}`;
+
 export default function App() {
   /* Current path drives the public-site / login routing below.
      PublicSite links carry real hrefs; plain clicks are intercepted
@@ -140,7 +156,7 @@ export default function App() {
      (links to it are plain anchors), so this early return still
      only ever happens on a fresh page load. */
   if (path === '/download') {
-    return (<><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></>);
+    return (<ToastProvider><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></ToastProvider>);
   }
 
   const [session, setSession] = useState(() => {
@@ -209,7 +225,7 @@ export default function App() {
   const [loginNotice, setLoginNotice] = useState('');
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
-    const on = () => setOnline(true); const off = () => setOnline(false);
+    const on = () => { setOnline(true); toast('Back online — RollSync is connected again.', 'success'); }; const off = () => setOnline(false);
     window.addEventListener('online', on); window.addEventListener('offline', off);
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
@@ -244,7 +260,7 @@ export default function App() {
     };
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      const overlays = document.querySelectorAll('.modal-overlay, .drawer-overlay.open');
+      const overlays = document.querySelectorAll('.modal-overlay, .help-overlay, .drawer-overlay.open');
       const top = overlays[overlays.length - 1];
       if (top) top.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     };
@@ -300,6 +316,31 @@ export default function App() {
       .catch(() => {});
   }, [session]);
   useEffect(loadUnread, [loadUnread, data, nav.tab]);
+
+  /* Phase C deep links: apply the hash route for the signed-in
+     role (on login/session-restore and on Back/Forward), guarded
+     against other roles' sections. */
+  useEffect(() => {
+    if (!session) return undefined;
+    const applyHash = () => {
+      const route = parseHashRoute();
+      const items = (NAV[session.type] || []).filter((item) => item.id !== 'hods'
+        || (session.type === 'admin' && session.admin && session.admin.role === 'superadmin'));
+      const item = route && route.role === session.type ? items.find((i) => i.id === route.id) : null;
+      if (item) {
+        setNav((cur) => (cur.tab === item.tab && ((cur.preset && cur.preset.kind) || null) === (item.kind || null)
+          ? cur : { tab: item.tab, preset: item.kind ? { kind: item.kind } : null }));
+      } else {
+        /* No route / wrong role / unknown section: normalise to
+           this user's dashboard link without a history entry. */
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hashFor(session.type, 'dashboard')}`);
+        setNav((cur) => (cur.tab === 'dashboard' && !cur.preset ? cur : { tab: 'dashboard', preset: null }));
+      }
+    };
+    applyHash();
+    window.addEventListener('hashchange', applyHash);
+    return () => window.removeEventListener('hashchange', applyHash);
+  }, [session]);
 
   const toggleNotifs = useCallback(() => {
     setNotifOpen((open) => !open);
@@ -359,15 +400,15 @@ export default function App() {
     /* Installed app: straight to Login, exactly as today — the
        public website is for browser visitors only. */
     if (isInstalledApp() || path === '/login' || !PUBLIC_PAGES[path]) {
-      return (<><InstallPrompt /><Login onLogin={onLogin} notice={loginNotice} /></>);
+      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={loginNotice} /></ToastProvider>);
     }
     return (
-      <>
+      <ToastProvider>
         <InstallPrompt />
         <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0D233B' }} />}>
           <PublicSite page={PUBLIC_PAGES[path]} onNavigate={navigate} />
         </Suspense>
-      </>
+      </ToastProvider>
     );
   }
 
@@ -400,6 +441,16 @@ export default function App() {
     setNav({ tab, preset });
     setDrawer(false);
     window.scrollTo({ top: 0 });
+    /* Keep the URL shareable/back-button friendly (hash only —
+       pathname, public routes and the installed apps untouched). */
+    const item = items.find((i) => i.tab === tab && (i.kind || null) === ((preset && preset.kind) || null))
+      || items.find((i) => i.tab === tab);
+    if (item) {
+      const next = `${window.location.pathname}${window.location.search}${hashFor(session.type, item.id)}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== next) {
+        window.history.pushState(null, '', next);
+      }
+    }
   };
   const isActive = (item) => item.tab === nav.tab && (item.kind || null) === ((nav.preset && nav.preset.kind) || null);
 
@@ -411,6 +462,7 @@ export default function App() {
   }
 
   return (
+    <ToastProvider>
     <div className="shell">
       <InstallPrompt />
       {drawer && <div className="drawer-overlay no-print" onClick={() => setDrawer(false)} />}
@@ -539,5 +591,6 @@ export default function App() {
         </nav>
       )}
     </div>
+    </ToastProvider>
   );
 }

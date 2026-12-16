@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from './ui.jsx';
 import { isInstalledApp } from './AppVersionLine.jsx';
 
 /* Install App banner + offline/update notices (PWA).
@@ -36,6 +37,9 @@ export default function InstallPrompt() {
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
+  const iosModalRef = useRef(null);
+  const closeIos = useCallback(() => setShowIosSteps(false), []);
+  useFocusTrap(iosModalRef, showIosSteps, closeIos);
 
   useEffect(() => {
     const onAvailable = () => setPromptEvent(window.__rollsyncInstallPrompt || null);
@@ -111,7 +115,7 @@ export default function InstallPrompt() {
       {showIosSteps && (
         <div className="help-overlay" role="dialog" aria-modal="true" aria-label="Install RollSync on iPhone"
           onClick={() => setShowIosSteps(false)}>
-          <div className="help-modal" onClick={(e) => e.stopPropagation()}>
+          <div ref={iosModalRef} className="help-modal" onClick={(e) => e.stopPropagation()}>
             <div className="help-head">
               <h3 style={{ margin: 0 }}>Install on iPhone / iPad</h3>
               <button type="button" className="btn small ghost" onClick={() => setShowIosSteps(false)} aria-label="Close">✕</button>

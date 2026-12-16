@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { useFocusTrap } from './ui.jsx';
 
 /* Phase 10C owner rule: every section carries its own ? Help button
    opening THAT section's guide. Central registry: edit guide text
@@ -319,6 +320,9 @@ export const GUIDES = {
 
 export function HelpButton({ guide }) {
   const [open, setOpen] = useState(false);
+  const modalRef = useRef(null);
+  const close = useCallback(() => setOpen(false), []);
+  useFocusTrap(modalRef, open, close);
   const g = GUIDES[guide];
   if (!g) return null;
   return (
@@ -328,7 +332,7 @@ export function HelpButton({ guide }) {
       {open && (
         <div className="help-overlay" role="dialog" aria-modal="true" aria-label={g.title}
           onClick={() => setOpen(false)}>
-          <div className="help-modal" onClick={(e) => e.stopPropagation()}>
+          <div ref={modalRef} className="help-modal" onClick={(e) => e.stopPropagation()}>
             <div className="help-head">
               <h3 style={{ margin: 0 }}>{g.title}</h3>
               <button type="button" className="btn small ghost" onClick={() => setOpen(false)} aria-label="Close help">✕</button>

@@ -38,6 +38,57 @@ function isConfigured() {
   return Boolean(c.host && c.user && c.pass);
 }
 
+/* Phase C (item 13): honest SMTP configuration status for the
+   Admin System Health card. Names/booleans/port only — the host is
+   shown (it is not a secret and helps the owner spot a typo), the
+   user is masked, the password is NEVER returned in any form. */
+function status() {
+  const c = config();
+  const missing = [];
+  if (!c.host) missing.push('SMTP_HOST');
+  if (!c.user) missing.push('SMTP_USER');
+  if (!c.pass) missing.push('SMTP_PASS');
+  const maskedUser = c.user
+    ? c.user.replace(/^(.).*(@.*)$/, '$1•••$2')
+    : '';
+  return {
+    configured: missing.length === 0,
+    missing,
+    host: c.host || '',
+    port: c.port,
+    secure: c.secure,
+    user: maskedUser,
+    from: c.from ? c.from.replace(/^(.).*(@.*)$/, '$1•••$2') : '',
+  };
+}
+
+/* Phase C (item 13): one clear, user-facing sentence per failure
+   kind. Raw SMTP replies stay in server logs/audit; the person
+   waiting for an OTP gets told what actually happened and what to
+   do next. Never includes credentials or the message body. */
+function friendlyError(err) {
+  const msg = String((err && err.message) || err || '');
+  if ((err && err.code === 'MAIL_NOT_CONFIGURED') || /not configured/i.test(msg)) {
+    return 'Email sending is not set up on the server yet — email setup is pending (the owner must set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel). No code was sent; please use the assisted recovery option or contact the Admin.';
+  }
+  if (/535|BadCredentials|AUTH|password refused|username refused/i.test(msg)) {
+    return 'The mail server rejected the sign-in — the SMTP password is wrong or expired. For Gmail this must be an App Password, not the account password. Ask the owner to update SMTP_PASS in Vercel, then try again.';
+  }
+  if (/ENOTFOUND|ECONNREFUSED|EAI_AGAIN|connection failed/i.test(msg)) {
+    return 'RollSync could not reach the mail server (connection failed) — check SMTP_HOST/SMTP_PORT and try again in a few minutes.';
+  }
+  if (/timeout|timed out/i.test(msg)) {
+    return 'The mail server timed out before accepting the email — please try again in a few minutes.';
+  }
+  if (/RCPT TO refused|550|mailbox unavailable|no such user/i.test(msg)) {
+    return 'The mail server refused the recipient address — the registered email on the account may be wrong. Ask the Admin to correct it, then try again.';
+  }
+  if (/STARTTLS|certificate|TLS/i.test(msg)) {
+    return 'The secure connection to the mail server failed (TLS) — check SMTP_PORT/SMTP_SECURE (587 = STARTTLS, 465 = implicit TLS) and try again.';
+  }
+  return 'The email could not be sent right now — please try again shortly, or contact the Admin for assisted recovery.';
+}
+
 /* Minimal SMTP conversation: greeting → EHLO → (STARTTLS → EHLO) →
    AUTH LOGIN → MAIL FROM → RCPT TO → DATA → QUIT. One message per
    connection; OTP mail is low-volume, so no pooling is needed.
@@ -204,6 +255,8 @@ async function sendMail({ to, subject, text, html }) {
 
 module.exports = {
   isConfigured,
+  status,
+  friendlyError,
   sendMail,
   /* Test seam: inject a recording fake (or a local fake-SMTP-backed
      transport) — production code never calls the setter. Pass null

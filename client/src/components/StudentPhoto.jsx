@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from './ui.jsx';
 import { api } from '../api.js';
 
 /* Student photo (owner 2026-12-12): OPTIONAL everywhere. Browse a
@@ -53,6 +54,9 @@ function PhotoCropper({ file, onDone, onCancel }) {
   const [zoom, setZoom] = useState(1);
   const [off, setOff] = useState({ x: 0, y: 0 });
   const drag = useRef(null);
+  const modalRef = useRef(null);
+  const cancel = useCallback(() => onCancel(), [onCancel]);
+  useFocusTrap(modalRef, true, cancel);
   const pointers = useRef(new Map());
   const pinch = useRef(null);
   useEffect(() => {
@@ -123,8 +127,8 @@ function PhotoCropper({ file, onDone, onCancel }) {
     img.src = src;
   }
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.6)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div className="card" style={{ maxWidth: 360, width: '100%', textAlign: 'center' }}>
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-[rgba(10,20,40,0.6)] p-4" role="dialog" aria-modal="true" aria-label="Crop Photo (ID Card Size)">
+      <div ref={modalRef} className="card w-full max-w-[360px] text-center">
         <h3 style={{ marginTop: 0 }}>Crop Photo (ID Card Size)</h3>
         <p className="muted" style={{ margin: '0 0 10px' }}>The photo has been auto-cropped to ID card size — drag or zoom to adjust it as you like.</p>
         <div

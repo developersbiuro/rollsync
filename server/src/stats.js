@@ -1,4 +1,5 @@
 'use strict';
+const { parsePagination, paginate, applySort } = require('./pagination');
 
 /* ------------------------------------------------------------------ */
 /* Shared attendance computation — ONE implementation of the college  */
@@ -364,14 +365,40 @@ function runReportQuery(db, filters = {}, actorTeacherId = null) {
   /* Phase 7 (G-19): documented safety cap on the detailed rows sent
      to a client — beyond 10,000 rows the response is truncated and
      flagged (`truncated: true`) rather than streamed unbounded;
-     summary/aggregates/totals always cover the FULL result. */
+     summary/aggregates/totals always cover the FULL result.
+     Phase C (item 10): when the caller asks for a page
+     (page/pageSize), ONLY the detailed rows are searched, sorted
+     and paginated server-side — summary/teacherWise/monthly/
+     semesterWise/totals still cover the full filtered result, so
+     Reports Center groupings and exports (which never send page
+     parameters) are byte-for-byte the historic shape. */
   const DETAILED_CAP = 10000;
-  const truncated = detailed.length > DETAILED_CAP;
+  let detailedOut = detailed;
+  const search = String(filters.search || '').trim().toLowerCase();
+  if (search) {
+    detailedOut = detailedOut.filter((r) =>
+      `${r.studentName || ''} ${r.collegeRoll || ''} ${r.subject || ''} ${r.teacherName || ''}`.toLowerCase().includes(search));
+  }
+  detailedOut = applySort(detailedOut, filters, {
+    date: 'date', studentName: 'studentName', subject: 'subject',
+    status: 'status', collegeRoll: 'collegeRoll', teacherName: 'teacherName',
+  });
+  const pg = parsePagination(filters, { defaultPageSize: 50, maxPageSize: 500 });
+  const detailedTotal = detailedOut.length;
+  let pageMeta = null;
+  if (pg) {
+    const sliced = paginate(detailedOut, pg);
+    detailedOut = sliced.items;
+    pageMeta = { page: sliced.page, pageSize: sliced.pageSize, totalPages: sliced.totalPages };
+  }
+  const truncated = !pg && detailedOut.length > DETAILED_CAP;
 
   return {
     from: f.from, to: f.to,
-    lectures: truncated ? detailed.slice(0, DETAILED_CAP) : detailed,
+    lectures: truncated ? detailedOut.slice(0, DETAILED_CAP) : detailedOut,
     truncated,
+    detailedTotal,
+    ...(pageMeta || {}),
     allRows: detailedAll,
     summary,
     teacherWise,

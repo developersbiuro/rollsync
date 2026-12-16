@@ -7,6 +7,7 @@ const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 const AdminTeacherLeaveQueue = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.AdminTeacherLeaveQueue })));
 import { NewsSection } from './News.jsx';
 import PhoneInput from './PhoneInput.jsx';
+import { PaginationControls, toast } from './ui.jsx';
 import { formatPkPhone } from '../phone.js';
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
 const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableManagement })));
@@ -22,61 +23,32 @@ function AuditLog() {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
-  /* Phase 7 (G-07): server-side actor + date-range filters, and
-     limit/offset paging (200 per page) with a Load more button. The
-     action-type filter keeps its existing client-side behaviour over
-     the loaded rows. */
+  /* Phase C (item 10): true server-side pagination + sorting
+     (page/pageSize/sort/order on GET /api/audit); the action-type
+     filter is server-side too, so counts are exact at any size. */
   const [actorFilter, setActorFilter] = useState('');
   const [fromFilter, setFromFilter] = useState('');
   const [toFilter, setToFilter] = useState('');
   const [total, setTotal] = useState(0);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const AUDIT_PAGE = 200;
-  const auditQs = (offset) => {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [sort, setSort] = useState('at');
+  const [order, setOrder] = useState('desc');
+  useEffect(() => { setPage(1); }, [actorFilter, fromFilter, toFilter, typeFilter, pageSize, sort, order]);
+  useEffect(() => {
     const p = new URLSearchParams();
     if (actorFilter.trim()) p.set('actor', actorFilter.trim());
     if (fromFilter) p.set('from', fromFilter);
     if (toFilter) p.set('to', toFilter);
-    p.set('limit', String(AUDIT_PAGE));
-    p.set('offset', String(offset));
-    return p.toString();
-  };
-  useEffect(() => {
-    setRows(null);
-    api.get(`/api/audit?${auditQs(0)}`)
-      .then((r) => { setRows(r.audit || []); setTotal(r.total != null ? r.total : (r.audit || []).length); })
-      .catch((ex) => setErr(ex.message));
-  }, [actorFilter, fromFilter, toFilter]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* Phase 9A: export the audit log as CSV with the current filters
-     (Admin-only on the server; the export itself is audit-logged). */
-  const [exporting, setExporting] = useState(false);
-  async function exportCsv() {
-    setExporting(true); setErr('');
-    try {
-      const p = new URLSearchParams();
-      if (actorFilter.trim()) p.set('actor', actorFilter.trim());
-      if (fromFilter) p.set('from', fromFilter);
-      if (toFilter) p.set('to', toFilter);
-      if (typeFilter) p.set('type', typeFilter);
-      const qs = p.toString();
-      const { blob, filename } = await api.download(`/api/audit/export${qs ? `?${qs}` : ''}`);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
-      URL.revokeObjectURL(url);
-    } catch (ex) { setErr(ex.message); }
-    finally { setExporting(false); }
-  }
-  async function loadMore() {
-    if (!rows) return;
-    setLoadingMore(true);
-    try {
-      const r = await api.get(`/api/audit?${auditQs(rows.length)}`);
-      setRows((prev) => [...(prev || []), ...(r.audit || [])]);
-      if (r.total != null) setTotal(r.total);
-    } catch (ex) { setErr(ex.message); }
-    finally { setLoadingMore(false); }
-  }
+    if (typeFilter) p.set('type', typeFilter);
+    p.set('page', String(page)); p.set('pageSize', String(pageSize));
+    p.set('sort', sort); p.set('order', order);
+    let cancelled = false;
+    api.get(`/api/audit?${p.toString()}`)
+      .then((r) => { if (!cancelled) { setRows(r.audit || []); setTotal(r.total != null ? r.total : (r.audit || []).length); } })
+      .catch((ex) => { if (!cancelled) setErr(ex.message); });
+    return () => { cancelled = true; };
+  }, [actorFilter, fromFilter, toFilter, typeFilter, page, pageSize, sort, order]);
   const label = {
     'login-success': 'Signed in',
     'login-failed': 'Failed sign-in attempt',
@@ -150,13 +122,13 @@ function AuditLog() {
   };
   if (err) return <div className="card"><h3>Audit Log</h3><div className="error">{err}</div></div>;
   if (!rows) return <div className="card">Loading…</div>;
-  const typeOptions = [...new Set(rows.map((a) => a.type))].sort();
-  const shown = typeFilter ? rows.filter((a) => a.type === typeFilter) : rows;
+  const typeOptions = Object.keys(label).sort();
+  const shown = rows;
   return (
     <div className="card">
-      <h3>Audit Log — {shown.length}{typeFilter ? ` of ${rows.length}` : ''} <HelpButton guide="audit" /></h3>
+      <h3>Audit Log — {total} entr{total === 1 ? 'y' : 'ies'} <HelpButton guide="audit" /></h3>
       <p className="muted">Every attendance change made after marking is recorded here with the old status, new status, the reason given, who made it and when. Sign-ins (successful and failed), registrations, imports, card reissues, settings changes and student deactivations are recorded too. Entries are append-only — they cannot be edited or deleted.</p>
-      <div className="row" style={{ marginBottom: 10, alignItems: 'end' }}>
+      <div className="row mb-2.5 items-end">
         <div>
           <label>Filter by action</label>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
@@ -194,12 +166,15 @@ function AuditLog() {
         </tbody></table>
       </div>
       {rows.length === 0 && <p className="muted">No audit entries yet — corrections, reissues and deactivations will appear here.</p>}
-      {total > rows.length && (
-        <p style={{ marginTop: 10 }}>
-          <span className="muted">Showing {rows.length} of {total} entries. </span>
-          <button type="button" className="btn small ghost" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Load more'}</button>
-        </p>
-      )}
+      <PaginationControls page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total}
+        pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="entries"
+        sort={sort} order={order} onSort={(sv, ov) => { setSort(sv); setOrder(ov); }}
+        sortOptions={[
+          { value: 'at', order: 'desc', label: 'Newest first' },
+          { value: 'at', order: 'asc', label: 'Oldest first' },
+          { value: 'actorName', order: 'asc', label: 'Actor A–Z' },
+          { value: 'type', order: 'asc', label: 'Action A–Z' },
+        ]} />
     </div>
   );
 }
@@ -1277,7 +1252,15 @@ function SystemHealthCard() {
               <tr><td><b>Offerings / Teaching assignments</b></td><td>{r.offerings} / {r.teachingAssignments}</td></tr>
               <tr><td><b>WhatsApp alerts</b></td><td>{r.whatsappAlertsEnabled ? 'Enabled' : 'Off'} • {r.whatsappConfigured ? 'API key saved' : 'no API key saved'} (activation needs owner approval + templates)</td></tr>
               <tr><td><b>MFA (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
-              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? 'Configured — OTP emails can be sent' : 'Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment and HOD/teacher password-reset OTP stay paused until then'}</td></tr>
+              <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailStatus && r.emailStatus.configured
+                ? `Configured (${r.emailStatus.host || 'SMTP'}:${r.emailStatus.port}${r.emailStatus.secure ? ', TLS' : ', STARTTLS'}) — OTP emails can be sent`
+                : `Email setup pending — missing ${(r.emailStatus && r.emailStatus.missing && r.emailStatus.missing.length ? r.emailStatus.missing.join(', ') : 'SMTP_HOST, SMTP_USER, SMTP_PASS')} in Vercel env (owner step: Gmail App Password as SMTP_PASS); MFA enrolment and password-reset OTP stay paused until then`}</td></tr>
+              {r.monitoring && (
+                <tr><td><b>Error monitoring</b></td><td>
+                  Structured JSON error logs on (Vercel logs) • webhook {r.monitoring.webhookConfigured ? 'configured (ERROR_WEBHOOK_URL)' : 'not configured (optional ERROR_WEBHOOK_URL)'} • this instance: {r.monitoring.requests} requests, {r.monitoring.errors5xx} server errors
+                  {r.monitoring.lastError ? <><br /><span className="muted">Last error: {String(r.monitoring.lastError.at).slice(0, 16).replace('T', ' ')} {r.monitoring.lastError.method} {r.monitoring.lastError.path} — {r.monitoring.lastError.message}</span></> : null}
+                </td></tr>
+              )}
               <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? 'Enabled (demo mode)' : 'Disabled in production'}</td></tr>
               <tr><td><b>Demo logins</b></td><td>{r.demoLoginsEnabled === false ? 'Switched OFF (ENABLE_DEMO_LOGINS=false) — seeded demo credentials refused' : 'On (default — for teacher testing; set ENABLE_DEMO_LOGINS=false after rotating the Super Admin password to switch off)'}</td></tr>
               <tr><td><b>Settings secret encryption</b></td><td>{r.settingsEncryption === 'configured'
@@ -1575,45 +1558,71 @@ function AttendanceRecords() {
   const [result, setResult] = useState(null); const [err, setErr] = useState('');
   const [q, setQ] = useState(''); const [status, setStatus] = useState('');
   const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  /* Phase C (item 10): server-side pagination + sorting + search
+     over the detailed records (GET /api/reports/query?page=…).
+     Summary/totals on that endpoint still cover the full result. */
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [sort, setSort] = useState('date');
+  const [order, setOrder] = useState('desc');
+  useEffect(() => { setPage(1); }, [q, status, from, to, pageSize, sort, order]);
   useEffect(() => {
     const p = new URLSearchParams();
     if (from) p.set('from', from); if (to) p.set('to', to); if (status) p.set('status', status);
-    api.get(`/api/reports/query?${p.toString()}`).then(setResult).catch((ex) => setErr(ex.message));
-  }, [from, to, status]);
-  const rows = ((result && result.lectures) || []).filter((r) => !q.trim()
-    || `${r.studentName || ''} ${r.collegeRoll || ''} ${r.subject || ''} ${r.teacherName || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+    if (q.trim()) p.set('search', q.trim());
+    p.set('page', String(page)); p.set('pageSize', String(pageSize));
+    p.set('sort', sort); p.set('order', order);
+    let cancelled = false;
+    api.get(`/api/reports/query?${p.toString()}`)
+      .then((r) => { if (!cancelled) setResult(r); })
+      .catch((ex) => { if (!cancelled) setErr(ex.message); });
+    return () => { cancelled = true; };
+  }, [from, to, status, q, page, pageSize, sort, order]);
+  const rows = (result && result.lectures) || [];
+  const total = result && result.detailedTotal != null ? result.detailedTotal : rows.length;
   return (
     <div className="card">
       <h3>Attendance Records</h3>
       <p className="muted">Every marked record in scope, newest first. Corrections go through Attendance Corrections — records are never edited silently here.</p>
       {err && <div className="error">{err}</div>}
-      <div className="row" style={{ alignItems: 'end' }}>
+      <div className="row items-end">
         <div><label>Search student, roll, subject or teacher</label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" /></div>
-        <div style={{ maxWidth: 170 }}><label>Status</label>
+        <div className="max-w-[170px]"><label>Status</label>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option><option>Present</option><option>Late</option><option>Absent</option><option>Leave</option>
+            <option value="">All</option><option>Present</option><option>Late</option><option>Absent</option><option>Leave</option><option>Not Marked</option>
           </select></div>
-        <div style={{ maxWidth: 170 }}><label>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div style={{ maxWidth: 170 }}><label>To</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="max-w-[170px]"><label>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="max-w-[170px]"><label>To</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
       {!result && !err ? <p className="muted">Loading…</p> : rows.length === 0
         ? <p className="muted">No attendance records match these filters.</p>
         : (
-          <div className="tbl-wrap" style={{ marginTop: 12 }}><table>
+          <div className="tbl-wrap mt-3"><table>
             <thead><tr><th>Date</th><th>Student</th><th>Subject</th><th>Teacher</th><th>Class</th><th>Status</th><th>Source</th></tr></thead>
-            <tbody>{rows.slice(0, 300).map((r, i) => (
-              <tr key={r.id || i}>
-                <td style={{ whiteSpace: 'nowrap' }}>{r.date}</td>
+            <tbody>{rows.map((r, i) => (
+              <tr key={r.id || `${r.lectureId}-${r.studentId}-${i}`}>
+                <td className="whitespace-nowrap">{r.date}</td>
                 <td><b>{r.studentName}</b><br /><span className="muted">Roll {r.collegeRoll}</span></td>
                 <td>{r.subject}</td><td>{r.teacherName}</td>
                 <td>{r.department} • {r.shift} • Sem {r.semester}</td>
-                <td><span className={`chip ${String(r.status).toLowerCase()}`}>{r.status}</span></td>
-                <td>{r.source || r.attendanceSource || '—'}</td>
+                <td><span className={`chip ${r.status === 'Not Marked' ? 'none' : String(r.status).toLowerCase()}`}>{r.status}</span></td>
+                <td>{r.method || r.source || r.attendanceSource || '—'}</td>
               </tr>))}
             </tbody></table>
-            {rows.length > 300 && <p className="muted">Showing first 300 of {rows.length} — narrow the filters or export from Reports &amp; Exports.</p>}
           </div>)}
+      {result && (
+        <PaginationControls page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total}
+          pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="records"
+          sort={sort} order={order} onSort={(sv, ov) => { setSort(sv); setOrder(ov); }}
+          sortOptions={[
+            { value: 'date', order: 'desc', label: 'Newest first' },
+            { value: 'date', order: 'asc', label: 'Oldest first' },
+            { value: 'studentName', order: 'asc', label: 'Student A–Z' },
+            { value: 'subject', order: 'asc', label: 'Subject A–Z' },
+            { value: 'status', order: 'asc', label: 'Status A–Z' },
+          ]} />
+      )}
     </div>
   );
 }
@@ -1643,8 +1652,8 @@ function NotificationsPage() {
       {rows === null ? <p className="muted">Loading…</p> : rows.length === 0
         ? <p className="muted">No notifications yet.</p>
         : rows.map((n) => (
-          <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderBottom: '1px solid #e1e7eb', opacity: n.read ? 0.75 : 1 }}>
-            <div><b>{n.title}</b>{!n.read && <span className="chip present" style={{ marginLeft: 8 }}>New</span>}
+          <div key={n.id} className={`flex justify-between gap-3 border-b border-line py-2.5 ${n.read ? 'opacity-75' : ''}`}>
+            <div><b>{n.title}</b>{!n.read && <span className="chip present ml-2">New</span>}
               <div>{n.message}</div>
               <span className="muted">{String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</span></div>
             {!n.read && <button type="button" className="btn small ghost" onClick={() => markRead(n)}>Mark read</button>}

@@ -21,6 +21,9 @@ const exportLib = require('./exports');
 const demoLogins = require('./demoLogins');
 const secretBox = require('./secretBox');
 const cookieAuth = require('./cookieAuth');
+/* Phase C: shared pagination/sorting + error monitoring hooks. */
+const { parsePagination, paginate, applySort } = require('./pagination');
+const monitoring = require('./monitoring');
 const { inferProgrammeDepartment, DEFAULT_DESIGNATIONS } = require('./seed');
 /* Perf: demo timetable rows load lazily inside the demo-seed handler. */
 
@@ -95,6 +98,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+/* Phase C (item 14): request/error counters for health + System
+   Health (redacted; see monitoring.js). */
+app.use(monitoring.middleware);
 
 /* General API rate limit (security-complete): per IP + bearer token
    (token hashed for the key, never stored raw), generous for normal
@@ -1709,7 +1716,27 @@ async function maybeWarnLowAttendance(studentId) {
    button exactly when the server would refuse it. */
 const demoResetEnabled = () => !process.env.MONGO_URI || process.env.ALLOW_DEMO_RESET === '1';
 
-app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date: todayStr(), db: store.useMongo() ? 'mongo' : 'demo', demoReset: demoResetEnabled(), demoLogins: demoLogins.demoLoginsEnabled() }));
+app.get('/api/health', (req, res) => {
+  /* Phase C (items 13-14): health also reports uptime, whether
+     email sending is configured (boolean only — no SMTP values)
+     and the per-instance error counters, so the daily health
+     check and System Health can see failures honestly. */
+  const mon = monitoring.status();
+  res.json({
+    ok: true, app: 'RollSync', date: todayStr(),
+    db: store.useMongo() ? 'mongo' : 'demo',
+    demoReset: demoResetEnabled(),
+    demoLogins: demoLogins.demoLoginsEnabled(),
+    uptimeSec: mon.uptimeSec,
+    emailConfigured: mailer.isConfigured(),
+    monitoring: {
+      requests: mon.requests,
+      errors5xx: mon.errors5xx,
+      lastErrorAt: mon.lastErrorAt,
+      webhookConfigured: mon.webhookConfigured,
+    },
+  });
+});
 
 /* App update alert (owner request 2026-12-13): the Android APK and the
    Windows desktop app check this public endpoint on launch and show an
@@ -2651,6 +2678,7 @@ app.get('/api/auth/mfa/status', async (req, res) => {
     enrolledAt: a.mfaEnrolledAt || null,
     email: a.mfaEmail || a.email || '',
     emailConfigured: mailer.isConfigured(),
+    emailStatus: mailer.status(),
     legacyDisabled: Boolean(a.mfaLegacyDisabledAt) && a.mfaEnabled !== true,
     recoveryCodesRemaining: Array.isArray(a.mfaRecoveryHashes) ? a.mfaRecoveryHashes.length : 0,
   });
@@ -2659,7 +2687,8 @@ app.get('/api/auth/mfa/status', async (req, res) => {
 function emailSetupPending(res) {
   return res.status(503).json({
     ok: false, emailSetupPending: true,
-    error: 'Email sending is not set up on the server yet, so the OTP cannot be emailed. (Owner step: set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel.)',
+    error: mailer.friendlyError(Object.assign(new Error('not configured'), { code: 'MAIL_NOT_CONFIGURED' })),
+    emailStatus: mailer.status(),
   });
 }
 
@@ -2698,7 +2727,7 @@ app.post('/api/auth/mfa/setup', async (req, res) => {
   } catch (err) {
     if (err && err.code === 'MAIL_NOT_CONFIGURED') return emailSetupPending(res);
     await auditAuth('mfa-failed', 'admin', a.id, a.name, 'MFA enrolment OTP could not be emailed (SMTP error)');
-    return res.status(502).json({ ok: false, error: 'The OTP email could not be sent — check the email address and try again.' });
+    return res.status(502).json({ ok: false, error: mailer.friendlyError(err) });
   }
 });
 
@@ -2767,7 +2796,7 @@ app.post('/api/auth/mfa/send-code', async (req, res) => {
   } catch (err) {
     if (err && err.code === 'MAIL_NOT_CONFIGURED') return emailSetupPending(res);
     await auditAuth('mfa-failed', 'admin', a.id, a.name, `MFA ${purpose} OTP could not be emailed (SMTP error)`);
-    return res.status(502).json({ ok: false, error: 'The OTP email could not be sent — try again shortly, or use a recovery code.' });
+    return res.status(502).json({ ok: false, error: `${mailer.friendlyError(err)} You can also use a recovery code.` });
   }
 });
 
@@ -2902,8 +2931,19 @@ app.get('/api/students', ah(async (req, res) => {
   if (q.shift) list = list.filter((s) => s.shift === String(q.shift));
   if (q.status === 'active') list = list.filter((s) => s.active !== false);
   else if (q.status === 'inactive') list = list.filter((s) => s.active === false);
+  /* Phase C (item 10): opt-in server pagination + sorting. No
+     page parameters = the full list in the historic order. */
+  list = applySort(list, q, {
+    name: 'name', collegeRoll: 'collegeRoll', department: 'department',
+    session: 'session', semester: 'semester', shift: 'shift',
+  });
+  const pg = paginate(list, parsePagination(q, { defaultPageSize: 25, maxPageSize: 500 }));
   const forTeacher = req.actor.role === 'teacher';
-  res.json({ ok: true, students: list.map((s) => safeStudent(s, { gcRoll: !forTeacher, qr: !forTeacher })) });
+  res.json({
+    ok: true,
+    students: pg.items.map((s) => safeStudent(s, { gcRoll: !forTeacher, qr: !forTeacher })),
+    total: pg.total, page: pg.page, pageSize: pg.pageSize, totalPages: pg.totalPages,
+  });
 }));
 
 app.post('/api/students', async (req, res) => {
@@ -6164,18 +6204,24 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1
       : String(a.startTime || '').localeCompare(String(b.startTime || '')) || a.subject.localeCompare(b.subject)));
   /* Phase 7 (G-19): optional limit (default none — the shape is
-     unchanged); when supplied it is capped at 1000. */
-  if (req.query.limit !== undefined) {
-    const lim = Math.min(1000, Math.max(1, Number(req.query.limit) || 0));
-    if (lim) lectures = lectures.slice(0, lim);
-  }
+     unchanged); when supplied it is capped at 1000.
+     Phase C (item 10): page/pageSize/sort/order opt-in on top of
+     that (limit still means "first N"). Pagination slices BEFORE
+     the marked/total enrichment, so a page costs one page of
+     attendance lookups, not the whole list. */
+  lectures = applySort(lectures, req.query, {
+    date: 'date', subject: 'subject', startTime: 'startTime',
+    department: 'department', teacherName: 'teacherName',
+  });
+  const lecPg = paginate(lectures, parsePagination(req.query, { defaultPageSize: 50, maxPageSize: 1000 }));
+  lectures = lecPg.items;
   const out = [];
   for (const l of lectures) {
     const recs = await records.attendanceForLecture(l.id);
     const total = db().students.filter((s) => stats.sameScope(l, s)).length;
     out.push({ ...l, status: lectureStatus(l), marked: recs.length, total });
   }
-  res.json({ ok: true, lectures: out });
+  res.json({ ok: true, lectures: out, total: lecPg.total, page: lecPg.page, pageSize: lecPg.pageSize, totalPages: lecPg.totalPages });
 }));
 
 /* Load a lecture for a lifecycle action and authorise the actor: the
@@ -8952,10 +8998,15 @@ app.get('/api/audit', ah(async (req, res) => {
   if (q.from) list = list.filter((e) => String(e.at || '').slice(0, 10) >= String(q.from));
   if (q.to) list = list.filter((e) => String(e.at || '').slice(0, 10) <= String(q.to));
   if (q.type) list = list.filter((e) => e.type === String(q.type));
-  const total = list.length;
-  const limit = Math.min(5000, Math.max(1, Number(q.limit) || 500));
-  const offset = Math.max(0, Number(q.offset) || 0);
-  res.json({ ok: true, audit: list.slice(offset, offset + limit), entries: list.slice(offset, offset + limit), total });
+  /* Phase C (item 10): page/pageSize + sort/order alongside the
+     legacy limit/offset (default stays newest-first, 500 rows). */
+  list = applySort(list, q, { at: 'at', actorName: 'actorName', type: 'type' });
+  const pg = paginate(list, parsePagination(q, { defaultPageSize: 500, maxPageSize: 5000 })
+    || { page: 1, pageSize: 500, limit: 500, offset: 0 });
+  res.json({
+    ok: true, audit: pg.items, entries: pg.items, total: pg.total,
+    page: pg.page, pageSize: pg.pageSize, totalPages: pg.totalPages,
+  });
 }));
 
 /* Phase 9A (Final Audit §2/§8): audit-log CSV export — Admin-only
@@ -9406,6 +9457,10 @@ app.get('/api/reports/query', ah(async (req, res) => {
     subject: req.query.subject || '', teacherId: req.query.teacherId || '',
     status: req.query.status || '', collegeRoll: req.query.collegeRoll || '',
     threshold: defaulterThreshold(),
+    /* Phase C (item 10): detailed-row pagination/sort/search —
+       only applied when page parameters are present. */
+    page: req.query.page, pageSize: req.query.pageSize,
+    sort: req.query.sort, order: req.query.order, search: req.query.search,
   };
   const result = stats.runReportQuery(await dataView(), filters, actorTeacherId);
   const { allRows, ...pub } = result; // allRows is an internal aggregate input — not sent twice
@@ -13165,6 +13220,8 @@ app.get('/api/admin/storage', ah(async (req, res) => {
     demoLoginsEnabled: demoLogins.demoLoginsEnabled(),
     mfaEnrolledAdmins: admins.filter((a) => a.mfaEnabled === true).length,
     emailOtpConfigured: mailer.isConfigured(),
+    emailStatus: mailer.status(),
+    monitoring: monitoring.status(),
     totalAdmins: admins.filter((a) => a.active !== false).length,
   };
   res.json({
@@ -13197,7 +13254,8 @@ app.use((err, req, res, next) => {
     if (!res.headersSent) return res.status(400).json({ ok: false, error: 'Invalid JSON' });
     return undefined;
   }
-  console.error('[RollSync] request error:', err && err.message);
+  res.locals.__errorReported = true;
+  monitoring.reportError(err, req, 500);
   if (!res.headersSent) res.status(500).json({ ok: false, error: 'Server error — please try again.' });
   return undefined;
 });
@@ -13231,6 +13289,7 @@ app.whatsapp = whatsapp;
 // Exposed for the MFA email-OTP tests: the mailer (its transport can
 // be replaced with a recording fake; no real email is sent).
 app.mailer = mailer;
+app.monitoring = monitoring;
 // Exposed for the Phase A tests: flag/secret/cookie primitives.
 app.demoLogins = demoLogins;
 app.secretBox = secretBox;

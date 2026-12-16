@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { HelpButton } from './Help.jsx';
+import { Modal, PaginationControls } from './ui.jsx';
 /* Perf: jsQR (~130 KB) loads only when the scanner opens. */
 let jsQRPromise = null;
 const loadJsQR = () => (jsQRPromise ||= import('jsqr').then((m) => m.default));
@@ -455,6 +456,13 @@ function LifecycleLectures({ teacher = null, data = null }) {
   const [fSession, setFSession] = useState('');
   const [fShift, setFShift] = useState('');
   const [fTeacher, setFTeacher] = useState('');
+  /* Phase C (item 10): server-side pagination + sorting. */
+  const [lecPage, setLecPage] = useState(1);
+  const [lecPageSize, setLecPageSize] = useState(50);
+  const [lecSort, setLecSort] = useState('date');
+  const [lecOrder, setLecOrder] = useState('asc');
+  const [lecTotal, setLecTotal] = useState(0);
+  useEffect(() => { setLecPage(1); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPageSize, lecSort, lecOrder]);
   /* Phase 7 (G-02): per-lecture reassign target (Admin only). */
   const [reassignTo, setReassignTo] = useState({});
   const lecDeptOptions = data ? academicLists(data).departments : DEPARTMENTS;
@@ -471,12 +479,15 @@ function LifecycleLectures({ teacher = null, data = null }) {
       if (isAdmin && fSession) p.set('session', fSession);
       if (isAdmin && fShift) p.set('shift', fShift);
       if (isAdmin && fTeacher) p.set('teacherId', fTeacher);
+      p.set('page', String(lecPage)); p.set('pageSize', String(lecPageSize));
+      p.set('sort', lecSort); p.set('order', lecOrder);
       const qs = p.toString();
       const r = await api.get(`/api/lectures/mine${qs ? `?${qs}` : ''}`);
       setRows(r.lectures);
+      setLecTotal(r.total != null ? r.total : (r.lectures || []).length);
     } catch (ex) { setErr(ex.message); setRows([]); }
   }
-  useEffect(() => { load(); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPage, lecPageSize, lecSort, lecOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Phase 7 (G-02): change a Scheduled/Open lecture's teacher. Server
      errors (ineligible teacher etc.) are shown verbatim. */
@@ -604,7 +615,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
       <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', margin: '6px 0' }}>
         <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show closed &amp; cancelled lectures too
       </label>
-      <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
+      <div className="row no-print mb-2.5 items-end">
         <div><label>Date</label>
           <input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} /></div>
         <div><label>Status</label>
@@ -673,6 +684,17 @@ function LifecycleLectures({ teacher = null, data = null }) {
           </div>
         </div>
       ))}
+      {rows && rows.length > 0 && (
+        <PaginationControls page={lecPage} totalPages={Math.max(1, Math.ceil(lecTotal / lecPageSize))} total={lecTotal}
+          pageSize={lecPageSize} onPage={setLecPage} onPageSize={setLecPageSize} label="lectures"
+          sort={lecSort} order={lecOrder} onSort={(sv, ov) => { setLecSort(sv); setLecOrder(ov); }}
+          sortOptions={[
+            { value: 'date', order: 'asc', label: 'Date (earliest first)' },
+            { value: 'date', order: 'desc', label: 'Date (latest first)' },
+            { value: 'subject', order: 'asc', label: 'Subject A–Z' },
+            { value: 'startTime', order: 'asc', label: 'Start time' },
+          ]} />
+      )}
       {rows && rows.length === 0 && <p className="muted">No {showAll ? '' : 'scheduled or open '}lectures{teacher ? ' assigned to you' : ''} right now. Timetable lectures appear here automatically; ad-hoc lectures appear once marking starts.</p>}
     </div>
   );
@@ -968,9 +990,8 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
   }
 
   return (
-    <div style={{ background: 'var(--panel2, #f6f8fb)', border: '1px solid var(--line, #dde3ec)', borderRadius: 10, padding: 12, margin: '12px 0' }}>
-      <b>Edit Student — {student.name} ({student.collegeRoll})</b>
-      <p className="muted" style={{ margin: '2px 0 8px' }}>Saved to the student's record and written to the audit log (old → new). Attendance history is never changed by an edit — if the student's class changes, his past lectures stay as they were recorded.</p>
+    <div className="my-3 rounded-[10px] border border-line bg-paper p-3">
+      <p className="muted mb-2 mt-0.5">Saved to the student's record and written to the audit log (old → new). Attendance history is never changed by an edit — if the student's class changes, his past lectures stay as they were recorded.</p>
       {err && <div className="error">{err}</div>}
       <form onSubmit={save}>
         <div className="row">
@@ -1080,17 +1101,15 @@ export function ResetCodeButton({ student }) {
       <button type="button" className="btn small" disabled={busy} onClick={issue}>{busy ? 'Issuing…' : 'Reset Code'}</button>
       {err && <span className="error" style={{ display: 'block', marginTop: 4 }}>{err}</span>}
       {issued && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.55)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-          onClick={() => setIssued(null)}>
-          <div className="card" style={{ maxWidth: 420, width: '100%', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-            <h3>Password Reset Code</h3>
+        <Modal title="Password Reset Code" onClose={() => setIssued(null)}>
+          <div className="text-center">
             <p className="muted">For <b>{student.name}</b> (College Roll {student.collegeRoll})</p>
             <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 6, margin: '14px 0', color: 'var(--navy)' }}>{issued.code}</div>
             <p><b>Valid for 30 minutes, single use.</b></p>
             <p className="muted">Give this code to the student — he enters it on the login page under “Forgot password?”. <b>It will not be shown again</b> — if it is lost, issue a new one.</p>
             <button type="button" className="btn amber" onClick={() => setIssued(null)}>Done</button>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );
@@ -1141,19 +1160,32 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
   const [fDept, setFDept] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [serverStudents, setServerStudents] = useState(null);
-  const filtersActive = !!(filter.trim() || fDept || fStatus);
+  const [stuTotal, setStuTotal] = useState(null);
+  /* Phase C (item 10): the student table is server-paginated and
+     server-sorted (GET /api/students?page&pageSize&sort&order);
+     the bootstrap list remains the instant first paint / fallback. */
+  const [stuPage, setStuPage] = useState(1);
+  const [stuPageSize, setStuPageSize] = useState(25);
+  const [stuSort, setStuSort] = useState('name');
+  const [stuOrder, setStuOrder] = useState('asc');
+  useEffect(() => { setStuPage(1); }, [filter, fDept, fStatus, stuPageSize, stuSort, stuOrder]);
   useEffect(() => {
-    if (!filtersActive) { setServerStudents(null); return; }
     let cancelled = false;
     const p = new URLSearchParams();
     if (filter.trim()) p.set('search', filter.trim());
     if (fDept) p.set('department', fDept);
     if (fStatus) p.set('status', fStatus);
+    p.set('page', String(stuPage)); p.set('pageSize', String(stuPageSize));
+    p.set('sort', stuSort); p.set('order', stuOrder);
     api.get(`/api/students?${p.toString()}`)
-      .then((r) => { if (!cancelled) setServerStudents(Array.isArray(r) ? r : (r.students || [])); })
-      .catch(() => { if (!cancelled) setServerStudents(null); });
+      .then((r) => {
+        if (cancelled) return;
+        setServerStudents(Array.isArray(r) ? r : (r.students || []));
+        setStuTotal(r && r.total != null ? r.total : null);
+      })
+      .catch(() => { if (!cancelled) { setServerStudents(null); setStuTotal(null); } });
     return () => { cancelled = true; };
-  }, [filter, fDept, fStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filter, fDept, fStatus, stuPage, stuPageSize, stuSort, stuOrder, data.students.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownStudents = serverStudents || data.students.filter((s) => {
     const q = filter.trim().toLowerCase();
     if (!q) return true;
@@ -1361,9 +1393,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
         : <p className="muted" style={{ marginTop: 12 }}>CSV import is switched off for your account by the Super Admin.</p>)}
 
       {editing && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.55)', zIndex: 1000, overflowY: 'auto', padding: 16 }}
-          onClick={() => setEditing(null)}>
-          <div className="card" style={{ maxWidth: 860, width: '100%', margin: '24px auto' }} onClick={(e) => e.stopPropagation()}>
+        <Modal title={`Edit Student — ${editing.name}`} wide onClose={() => setEditing(null)}>
             <StudentEditForm
               key={editing.id}
               student={editing}
@@ -1372,8 +1402,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
               onClose={() => setEditing(null)}
               onSaved={(st, changed) => { setEditing(null); setMsg(changed ? `Student "${st.name}" updated — the change is recorded in the audit log.` : 'No changes were made.'); refresh(); }}
             />
-          </div>
-        </div>
+        </Modal>
       )}
       <PromoteClassPanel data={data} refresh={refresh} isAdmin={isAdmin} teacher={teacher} />
       {isSuperAdmin && deleteRequests.some((r) => r.status === 'Pending') && (
@@ -1389,7 +1418,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
           <p className="muted" style={{ margin: '6px 0 0' }}>Deletion of a student with attendance history will not be approved — use Deactivate instead.</p>
         </div>
       )}
-      <h3 style={{ marginTop: 22 }}>Registered Students — {shownStudents.length}</h3>
+      <h3 className="mt-[22px]">Registered Students — {stuTotal != null ? stuTotal : shownStudents.length}</h3>
       {filter.trim() && (
         <div className="filter-note">
           <span className="chip none">Search: “{filter.trim()}” — {shownStudents.length} match{shownStudents.length === 1 ? '' : 'es'}</span>
@@ -1432,13 +1461,21 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
           </tr>))}
         </tbody></table>
       </div>
+      <PaginationControls page={stuPage} totalPages={Math.max(1, Math.ceil((stuTotal != null ? stuTotal : shownStudents.length) / stuPageSize))}
+        total={stuTotal != null ? stuTotal : shownStudents.length}
+        pageSize={stuPageSize} onPage={setStuPage} onPageSize={setStuPageSize} label="students"
+        sort={stuSort} order={stuOrder} onSort={(sv, ov) => { setStuSort(sv); setStuOrder(ov); }}
+        sortOptions={[
+          { value: 'name', order: 'asc', label: 'Name A–Z' },
+          { value: 'name', order: 'desc', label: 'Name Z–A' },
+          { value: 'collegeRoll', order: 'asc', label: 'College Roll' },
+          { value: 'department', order: 'asc', label: 'Department A–Z' },
+          { value: 'semester', order: 'asc', label: 'Semester' },
+        ]} />
       {data.students.length === 0 && <p className="muted">No students registered yet.</p>}
       {data.students.length > 0 && shownStudents.length === 0 && <p className="muted">No students match that search.</p>}
       {deleting && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(10,20,40,0.55)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-          onClick={() => setDeleting(null)}>
-          <div className="card" style={{ maxWidth: 460, width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <h3>{isSuperAdmin ? 'Delete this student?' : 'Request delete approval?'}</h3>
+        <Modal title={isSuperAdmin ? 'Delete this student?' : 'Request delete approval?'} onClose={() => setDeleting(null)}>
             <p><b>{deleting.name}</b> (College Roll {deleting.collegeRoll})</p>
             <p className="muted">{isSuperAdmin
               ? 'This is only for a student registered by mistake. If the student has attendance history, deletion is blocked — use Deactivate instead.'
@@ -1447,12 +1484,11 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
               <div><label>Reason (optional)</label>
                 <input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Registered twice by mistake" /></div>
             )}
-            <div className="row" style={{ marginTop: 14 }}>
+            <div className="row mt-3.5">
               <button type="button" className="btn red" onClick={confirmDelete}>{isSuperAdmin ? 'Yes, Delete' : 'Send Request'}</button>
               <button type="button" className="btn ghost" onClick={() => setDeleting(null)}>Cancel</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
