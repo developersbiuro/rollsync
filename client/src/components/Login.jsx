@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
@@ -45,6 +45,15 @@ export default function Login({ onLogin, notice }) {
      per-role code-entry views below stay as the assisted fallback
      (staff-issued code / Super Admin approval). */
   const [showForgot, setShowForgot] = useState(false);
+  /* Phase A: demo box shows only while demo logins are enabled
+     (default true — preserved for Mam's testing; the server hides
+     it when ENABLE_DEMO_LOGINS=false). */
+  const [demoLogins, setDemoLogins] = useState(true);
+  useEffect(() => {
+    fetch('/api/health').then((r) => r.json())
+      .then((h) => setDemoLogins(h.demoLogins !== false))
+      .catch(() => setDemoLogins(true));
+  }, []);
 
   function switchView(v) {
     setMfaNeeded(false);
@@ -219,7 +228,7 @@ export default function Login({ onLogin, notice }) {
       <form className="login-card" onSubmit={submit}>
         <div className="logo">
           <img className="brand-logo" src={ROLLSYNC_LOGO} alt="RollSync — Smart University Attendance System" />
-          <div className="muted">Government Graduate College Samanabad, Faisalabad</div>
+          <div className="muted">Govt. Graduate College Samanabad Faisalabad</div>
         </div>
 
         <div className="tabs" style={{ justifyContent: 'center' }}>
@@ -395,12 +404,14 @@ export default function Login({ onLogin, notice }) {
           </a>
         )}
 
+        {demoLogins && (
         <div className="demo-box">
           <b>Demo logins</b>
           <br />Teacher: <b>T-101</b> / <b>Ayesha#101</b> (also T-102 / Bilal#102, T-103 / Fatima#103)
           <br />Student: College Roll <b>232838</b> + Password <b>113536</b> (Muhammad Abdullah)
           <br />Super Admin: <b>admin</b> / <b>Admin#123</b>
         </div>
+        )}
 
         <AppVersionLine />
       </form>

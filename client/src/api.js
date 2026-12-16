@@ -1,17 +1,38 @@
 // Small fetch wrapper for the RollSync API.
 const SESSION_KEY = 'qattend_session';
 
-/* The login session carries an opaque Bearer token issued by the server.
-   It is sent on every request; the server resolves the actor (role, id,
-   permissions) from the token alone — no identity headers are trusted. */
+/* Phase A security: in a WEB BROWSER the session token lives only
+   in an HttpOnly cookie (never localStorage, never readable by
+   JS); mutations echo the readable CSRF cookie in X-CSRF-Token
+   (double-submit). In the installed apps (Android WebView /
+   desktop Electron UA suffix) the token is stored and sent as a
+   Bearer header exactly as before. The server resolves the actor
+   from the token/cookie alone — no identity headers are trusted.
+   The stored localStorage session is the PROFILE (type + record);
+   on web it carries no token. */
+export function isAppClient() {
+  return typeof window !== 'undefined'
+    && /RollSync(?:App|Desktop)\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
+}
 function storedSession() {
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
 }
-
+function csrfCookieValue() {
+  try {
+    const m = /(?:^|;\s*)rollsync_csrf=([^;]*)/.exec(document.cookie || '');
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch { return null; }
+}
 function authHeaders() {
-  const s = storedSession();
-  if (s && s.token) return { Authorization: `Bearer ${s.token}` };
-  return {};
+  const headers = { 'X-RollSync-Client': isAppClient() ? 'app' : 'web' };
+  if (isAppClient()) {
+    const s = storedSession();
+    if (s && s.token) headers.Authorization = `Bearer ${s.token}`;
+  } else {
+    const csrf = csrfCookieValue();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
+  return headers;
 }
 
 /* Only the auth middleware's 401s mean "your session is dead" — other
@@ -57,9 +78,12 @@ let getCache = null; // Map key -> { at, data }
 const inflight = new Map();
 function cacheScope() {
   const sess = storedSession();
-  if (!sess || !sess.token) return 'anon';
+  if (!sess || !sess.type) return 'anon';
+  /* Scope by identity (web sessions have no stored token). */
+  const rec = sess.admin || sess.teacher || sess.student || {};
+  const id = rec.loginId || rec.teacherId || rec.collegeRoll || rec.id || '';
   let h = 0;
-  const t = String(sess.token);
+  const t = `${sess.type}:${id}`;
   for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
   return `s${h}`;
 }
@@ -107,7 +131,7 @@ async function withSessionRetry(path, doFetch) {
   let res = await doFetch();
   if (res.status !== 401 || path.startsWith('/api/auth/')) return res;
   const s = storedSession();
-  if (!s || !s.token) return res;
+  if (!s || (!s.token && isAppClient())) return res;
   const peek = await res.clone().json().catch(() => ({}));
   if (!SESSION_ERROR.test(String(peek.error || ''))) return res;
   const freshLogin = s.loginAt && (Date.now() - s.loginAt) < 10000;
@@ -127,7 +151,7 @@ async function fetchWithTimeout(path, options = {}, ms = 25000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
-    return await fetch(path, { ...options, signal: ctrl.signal });
+    return await fetch(path, { credentials: 'same-origin', ...options, signal: ctrl.signal });
   } catch (err) {
     if (err && err.name === 'AbortError') throw new Error('Network is slow — the request timed out. Please check your connection and try again.');
     throw err;

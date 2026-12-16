@@ -125,7 +125,7 @@ export default function DownloadPage() {
         <div className="dl-hero-inner">
           <div className="dl-hero-copy">
             <img className="dl-logo" src={ROLLSYNC_LOGO_DARK} alt="RollSync — Smart Attendance System" />
-            <p className="dl-eyebrow">Govt. Graduate College Samanabad, Faisalabad</p>
+            <p className="dl-eyebrow">Govt. Graduate College Samanabad Faisalabad</p>
             <h1>Download the<br />RollSync <span className="dl-grad">App</span></h1>
             <p className="dl-hero-sub">
               Smart attendance on your phone and desktop — QR scanning,
@@ -321,7 +321,7 @@ export default function DownloadPage() {
       {/* ---------- FOOTER ---------- */}
       <footer className="dl-footer">
         <img className="dl-footer-logo" src={ROLLSYNC_LOGO_DARK} alt="RollSync" />
-        <p>RollSync — Smart Attendance System • Govt. Graduate College Samanabad, Faisalabad</p>
+        <p>RollSync — Smart Attendance System • Govt. Graduate College Samanabad Faisalabad</p>
         <p>Go back to <a href="/">rollsync.malac.pp.ua</a> and sign in with your account.</p>
       </footer>
     </div>

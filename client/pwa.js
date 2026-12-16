@@ -13,7 +13,7 @@ export const PWA_MANIFEST = {
   name: 'RollSync — Smart Attendance System',
   short_name: 'RollSync',
   description:
-    'Smart university attendance: QR card scanning, lecture-wise attendance, leave, reports — Govt. Graduate College Samanabad, Faisalabad.',
+    'Smart university attendance: QR card scanning, lecture-wise attendance, leave, reports — Govt. Graduate College Samanabad Faisalabad.',
   lang: 'en',
   dir: 'ltr',
   id: '/',

@@ -234,7 +234,11 @@ function iso(d) {
   return d.toISOString().slice(0, 10);
 }
 
-function buildSeed() {
+function buildSeed({ demoAccounts = true } = {}) {
+  /* Phase A (item 1): with ENABLE_DEMO_LOGINS=false in production
+     (MONGO_URI set), a first-run database is seeded WITHOUT the
+     published demo accounts — structure/settings only, no weak
+     credential is ever created. Default keeps today's seed. */
   // Super Admin — one college-wide account, not tied to any department/shift.
   // Passwords are stored as scrypt hashes from the start (see passwords.js).
   /* Phase 8 (Part 2): admin accounts are a LIST — the root Super
@@ -470,6 +474,21 @@ function buildSeed() {
   /* University platform: departments start unattached to any faculty. */
   (seededAcademic.academic.departments || []).forEach((d) => { if (d.facultyId === undefined) d.facultyId = null; });
 
+  if (!demoAccounts) {
+    const emptyAcademic = seedAcademic({ students: [], teachers: [], subjects, timetable: [], counters: { academic: 0 } });
+    const emptyTemplates = seedPeriodTemplates(emptyAcademic.counter);
+    emptyAcademic.academic.periodTemplates = emptyTemplates.templates;
+    (emptyAcademic.academic.departments || []).forEach((d) => { if (d.facultyId === undefined) d.facultyId = null; });
+    return {
+      admins: [], teachers: [], subjects, students: [], lectures: [], attendance: [],
+      audit: [], timetable: [], holidays: [], academic: emptyAcademic.academic,
+      exports: [], notifications: [], disputes: [], adminResetRequests: [], news: [],
+      offerings: [], faculties: [], teachingAssignments: [],
+      settings: { defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
+      counters: { student: 0, subject: subjects.length, lecture: 0, attendance: 0, leave: 0, audit: 0, export: 0, academic: emptyTemplates.counter, timetable: 0, notification: 0, dispute: 0, holiday: 0, adminResetRequest: 0, news: 0, offering: 0, teachingAssignment: 0, faculty: 0, responsibility: 0 },
+      migrations: { periodTemplatesV10A: new Date().toISOString(), periodTemplatesV10C: new Date().toISOString() },
+    };
+  }
   return {
     admins,
     teachers,

@@ -145,17 +145,52 @@ export default function App() {
   const [session, setSession] = useState(() => {
     try {
       const s = JSON.parse(localStorage.getItem(KEY)) || null;
-      /* Validate BEFORE the first render: a session without a token
-         (saved before token auth existed) or without its role record is
-         invalid — discard it immediately so no portal ever mounts with
-         a dead session and the user lands straight on the login screen. */
-      if (!s || !s.token || !s.type || !(s.teacher || s.admin || s.student)) {
+      /* Phase A: on web the stored session is the PROFILE only
+         (the token lives in the HttpOnly cookie; /api/auth/me
+         below verifies it). In the installed app the stored
+         session must still carry its Bearer token. A record
+         without type/role record is invalid either way. */
+      const needsToken = isInstalledApp();
+      if (!s || (needsToken && !s.token) || !s.type || !(s.teacher || s.admin || s.student)) {
         if (s) localStorage.removeItem(KEY);
         return null;
+      }
+      /* Strip any legacy web token from storage on sight. */
+      if (!needsToken && s.token) {
+        delete s.token;
+        localStorage.setItem(KEY, JSON.stringify(s));
       }
       return s;
     } catch { return null; }
   });
+  /* Phase A session restore (web): verify the cookie session with
+     the server and refresh the profile; also restore when only
+     the cookie survived (CSRF cookie present, no stored profile).
+     A 401 with a stored profile means the session is dead. */
+  useEffect(() => {
+    if (isInstalledApp()) return;
+    const hasCsrfCookie = /(?:^|;\s*)rollsync_csrf=/.test(document.cookie || '');
+    if (!session && !hasCsrfCookie) return;
+    let cancelled = false;
+    api.get('/api/auth/me').then((me) => {
+      if (cancelled || !me || !me.type) return;
+      const restored = { type: me.type, [me.type]: me[me.type], loginAt: (session && session.loginAt) || Date.now() };
+      localStorage.setItem(KEY, JSON.stringify(restored));
+      setSession((cur) => (cur && cur.type === restored.type
+        && JSON.stringify(cur[me.type]) === JSON.stringify(restored[me.type]) ? cur : restored));
+    }).catch((err) => {
+      if (cancelled) return;
+      if (err && err.status === 401 && session) {
+        localStorage.removeItem(KEY);
+        setSession(null);
+        setLoginNotice('Session expired — please log in again.');
+        window.history.replaceState(null, '', '/login');
+        setPath('/login');
+      }
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /* Perf: reload renders instantly from the persisted bootstrap
      cache; the refresh below revalidates in the background. */
   const [data, setData] = useState(() => api.peek('/api/bootstrap') || { students: [], teachers: [], subjects: [] });
@@ -229,10 +264,11 @@ export default function App() {
        retry, then the bounce above). Any other failure simply leaves
        the data already on screen in place. */
   }), []);
-  /* Sessions saved before token auth existed have no token — send them
-     back to the login screen instead of a shell that cannot load data. */
+  /* Installed-app sessions without a token cannot load data —
+     send them back to login. Web sessions legitimately have no
+     stored token (HttpOnly cookie instead). */
   useEffect(() => {
-    if (session && !session.token) { localStorage.removeItem(KEY); setSession(null); }
+    if (session && isInstalledApp() && !session.token) { localStorage.removeItem(KEY); setSession(null); }
   }, [session]);
   useEffect(() => { if (session) refresh(); }, [session, refresh]);
   useEffect(() => {
@@ -296,6 +332,8 @@ export default function App() {
        a 401 is most likely the serverless session race and earns a
        short wait before its single retry. */
     const stamped = { ...s, loginAt: Date.now() };
+    /* Phase A: never persist the token on web (cookie session). */
+    if (!isInstalledApp()) delete stamped.token;
     localStorage.setItem(KEY, JSON.stringify(stamped));
     setNav({ tab: 'dashboard', preset: null });
     setLoginNotice('');

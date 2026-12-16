@@ -42,7 +42,7 @@ export default function LeaveLetter({ leave: l, footerExtra = null }) {
   return (
     <div className="leave-app">
       <div className="la-head">
-        <div className="t1">GOVT. POSTGRADUATE COLLEGE — SAMANABAD, FAISALABAD</div>
+        <div className="t1">GOVT. GRADUATE COLLEGE SAMANABAD FAISALABAD</div>
         <div className="t2">LEAVE APPLICATION</div>
       </div>
       <table>

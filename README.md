@@ -1,6 +1,6 @@
 # RollSync — Smart Attendance System
 
-A lecture-wise smart attendance system for **Government Graduate College Samanabad, Faisalabad**.
+A lecture-wise smart attendance system for **Govt. Graduate College Samanabad Faisalabad**.
 Students and teachers register once, every registered person gets a **personal QR ID card**, and
 attendance is marked by **scanning that QR** in class. All data is saved **department-wise,
 session-wise, shift-wise and subject-wise**.
@@ -160,6 +160,16 @@ directory, so no project settings need changing.
 | Super Admin | Super Admin ID + password | **admin / Admin#123** |
 | Teacher | Teacher ID + password | **T-101 / Ayesha#101** (Prof. Ayesha Khan — teaches 6 lectures across IT/CS/SE, Morning & Evening) • T-102 / Bilal#102 • T-103 / Fatima#103 |
 | Student | College Roll No + GC Roll No (no password) | **232838 + 113536** (Muhammad Abdullah, IT, 2023-2027, Evening) |
+
+Demo logins stay public for teacher testing until the owner decides
+otherwise. The prepared switch is `ENABLE_DEMO_LOGINS=false` (Vercel
+env var): seeded demo credentials then stop working and the login
+demo box hides, while rotated (non-demo) passwords keep working.
+Rotate the Super Admin password before flipping it. Browser
+sessions use an HttpOnly cookie + CSRF double-submit (the installed
+apps keep Bearer tokens), and integration secrets can be encrypted
+at rest with `SETTINGS_ENCRYPTION_KEY`. Full detail:
+[docs/SECURITY-PHASE-A.md](docs/SECURITY-PHASE-A.md).
 
 ## Notes
 

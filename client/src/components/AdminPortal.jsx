@@ -770,8 +770,8 @@ function DemoDataCard({ refresh }) {
    when this card is configured (API key saved) AND switched on. The
    API key is write-only: the server never sends it back, this card
    only ever learns whether one is saved. */
-const WA_SHORTAGE_TEMPLATE_TEXT = 'Hello {{1}}, your attendance is {{2}}%, which is below the college requirement of {{3}}%. Please improve your attendance, otherwise you may be placed on the defaulter list. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
-const WA_WARNING_TEMPLATE_TEXT = 'URGENT — Attendance Warning: {{1}}, your attendance has fallen to only {{2}}% (required: {{3}}%). This is a critical level. Please correct your attendance immediately and contact your teacher. — RollSync, Govt. Graduate College Samanabad, Faisalabad';
+const WA_SHORTAGE_TEMPLATE_TEXT = 'Hello {{1}}, your attendance is {{2}}%, which is below the college requirement of {{3}}%. Please improve your attendance, otherwise you may be placed on the defaulter list. — RollSync, Govt. Graduate College Samanabad Faisalabad';
+const WA_WARNING_TEMPLATE_TEXT = 'URGENT — Attendance Warning: {{1}}, your attendance has fallen to only {{2}}% (required: {{3}}%). This is a critical level. Please correct your attendance immediately and contact your teacher. — RollSync, Govt. Graduate College Samanabad Faisalabad';
 function WhatsAppAlertsCard() {
   const [enabled, setEnabled] = useState(false);
   const [configured, setConfigured] = useState(false);
@@ -1278,6 +1278,12 @@ function SystemHealthCard() {
               <tr><td><b>MFA (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
               <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailOtpConfigured ? 'Configured — OTP emails can be sent' : 'Email setup pending — set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env; MFA enrolment and HOD/teacher password-reset OTP stay paused until then'}</td></tr>
               <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? 'Enabled (demo mode)' : 'Disabled in production'}</td></tr>
+              <tr><td><b>Demo logins</b></td><td>{r.demoLoginsEnabled === false ? 'Switched OFF (ENABLE_DEMO_LOGINS=false) — seeded demo credentials refused' : 'On (default — for teacher testing; set ENABLE_DEMO_LOGINS=false after rotating the Super Admin password to switch off)'}</td></tr>
+              <tr><td><b>Settings secret encryption</b></td><td>{r.settingsEncryption === 'configured'
+                ? `Configured (AES-256-GCM)${r.whatsappKeyEncrypted ? ' — WhatsApp API key stored encrypted' : ''}`
+                : r.settingsEncryption === 'invalid-key'
+                  ? 'SETTINGS_ENCRYPTION_KEY is set but invalid (needs 32 bytes: 64 hex chars or base64)'
+                  : 'Not configured — set SETTINGS_ENCRYPTION_KEY in Vercel env to encrypt the WhatsApp API key at rest'}</td></tr>
             </>);
           })()}
           {countsRows(info.documentCounts || info.document).map(([k, v]) => (
@@ -1747,7 +1753,7 @@ function Settings({ onReset, msg, data, refresh }) {
       {msg && <div className="success">{msg}</div>}
       {tab === 'university' && (
         <div className="card"><h3>University Settings</h3>
-          <p className="muted">Govt. Graduate College Samanabad, Faisalabad — timezone Asia/Karachi. Institution identity, logo and contact details are managed in Faculty &amp; Department Management and Academic Setup; the supplied RollSync branding is used as-is everywhere.</p>
+          <p className="muted">Govt. Graduate College Samanabad Faisalabad — timezone Asia/Karachi. Institution identity, logo and contact details are managed in Faculty &amp; Department Management and Academic Setup; the supplied RollSync branding is used as-is everywhere.</p>
           <AnnouncementCard />
         </div>)}
       {tab === 'academic' && (

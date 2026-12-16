@@ -65,7 +65,7 @@ function resetOtpEmail({ name, code }) {
     'email — your password has not been changed. Never share this code',
     'with anyone; RollSync staff will never ask for it.',
     '',
-    '— RollSync (Govt. Graduate College Samanabad, Faisalabad)',
+    '— RollSync (Govt. Graduate College Samanabad Faisalabad)',
   ].join('\n');
   const html = [
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#10233f">',
@@ -77,7 +77,7 @@ function resetOtpEmail({ name, code }) {
     `<p style="text-align:center;font-size:34px;font-weight:bold;letter-spacing:8px;color:#0a1f44;margin:18px 0">${escapeHtml(code)}</p>`,
     '<p>Enter this 6-digit OTP on the RollSync Forgot Password screen to set a new password. <b>It works once and expires in 5 minutes.</b></p>',
     '<p style="background:#fff4e5;border:1px solid #f0d9ae;border-radius:10px;padding:12px"><b>Security warning:</b> if you did not request this reset, ignore this email — your password has not been changed. Never share this code with anyone; RollSync staff will never ask for it.</p>',
-    '<p style="color:#5b6b82">— RollSync (Govt. Graduate College Samanabad, Faisalabad)</p>',
+    '<p style="color:#5b6b82">— RollSync (Govt. Graduate College Samanabad Faisalabad)</p>',
     '</div>',
   ].join('');
   return { subject: RESET_SUBJECT, text, html };
@@ -97,7 +97,7 @@ function passwordChangedEmail({ name }) {
     'If you did not make this change, contact the Super Admin / college',
     'office immediately so your account can be secured.',
     '',
-    '— RollSync (Govt. Graduate College Samanabad, Faisalabad)',
+    '— RollSync (Govt. Graduate College Samanabad Faisalabad)',
   ].join('\n');
   const html = [
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#10233f">',
@@ -106,7 +106,7 @@ function passwordChangedEmail({ name }) {
     `<p>Hello ${safeName},</p>`,
     '<p>Your RollSync password was just changed using the Forgot Password email OTP verification. All existing sessions for your account have been signed out.</p>',
     '<p style="background:#ffecec;border:1px solid #f3c2c2;border-radius:10px;padding:12px"><b>If you did not make this change,</b> contact the Super Admin / college office immediately so your account can be secured.</p>',
-    '<p style="color:#5b6b82">— RollSync (Govt. Graduate College Samanabad, Faisalabad)</p>',
+    '<p style="color:#5b6b82">— RollSync (Govt. Graduate College Samanabad Faisalabad)</p>',
     '</div>',
   ].join('');
   return { subject: CHANGED_SUBJECT, text, html };

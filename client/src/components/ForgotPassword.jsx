@@ -133,7 +133,7 @@ export default function ForgotPassword({ onBack, onSuccess, onFallback }) {
       >
         <div className="logo">
           <img className="brand-logo" src={ROLLSYNC_LOGO} alt="RollSync — Smart University Attendance System" />
-          <div className="muted">Government Graduate College Samanabad, Faisalabad</div>
+          <div className="muted">Govt. Graduate College Samanabad Faisalabad</div>
         </div>
 
         {done && <div className="success">{done}</div>}

@@ -14,7 +14,7 @@ import { COLLEGE_EMBLEM } from '../assets/collegeEmblem.js';
    addresses anywhere — contact routes through the college.
    ================================================================== */
 
-const COLLEGE = 'Govt. Postgraduate College Samanabad Faisalabad';
+const COLLEGE = 'Govt. Graduate College Samanabad Faisalabad';
 
 const NAV = [
   { path: '/', label: 'Home', page: 'home' },

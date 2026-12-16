@@ -11,10 +11,18 @@
 
 const crypto = require('crypto');
 const { buildSeed, seedAcademic, seedPeriodTemplates, PERIOD_TEMPLATE_SEEDS, inferProgrammeDepartment, DEFAULT_DESIGNATIONS } = require('./seed');
+const { demoLoginsEnabled } = require('./demoLogins');
 const { isHashed, hashPassword, isValidPasswordInput } = require('./passwords');
 const sessions = require('./sessions');
 const throttle = require('./throttle');
 const records = require('./records');
+
+/* Phase A (item 1): production (MONGO_URI set) + demo logins off
+   => seed structure only, never the published demo accounts.
+   Demo mode (no MONGO_URI) and the default flag keep today's seed. */
+function seedForEnv() {
+  return buildSeed({ demoAccounts: !(process.env.MONGO_URI && !demoLoginsEnabled()) });
+}
 
 /* Bring older stored data up to the current shape. Returns true when
    anything changed (so the caller can persist the migrated data).
@@ -524,7 +532,7 @@ async function connectAndLoad(uri) {
   if (existing && existing.data && Array.isArray(existing.data.students)) {
     db = existing.data;
     loadedVersion = versionOf(db);
-    if (!Array.isArray(db.admins)) db.admins = buildSeed().admins; // older data has no Super Admin yet
+    if (!Array.isArray(db.admins)) db.admins = seedForEnv().admins; // older data has no Super Admin yet
     if (!Array.isArray(db.audit)) db.audit = []; // older data has no audit log yet
     const migrated = migrate(db);
     console.log('[RollSync] MongoDB Atlas connected — data loaded from database.');
@@ -559,7 +567,7 @@ async function connectAndLoad(uri) {
    stranded-token failure this gate + retry exist to prevent. */
 function init() {
   const p = (async () => {
-    db = buildSeed();
+    db = seedForEnv();
     const uri = process.env.MONGO_URI;
     if (!uri) {
       sessions.setMongoExpected(false);
@@ -578,7 +586,7 @@ function init() {
         if (attempt < 3) await delay(1500);
       }
     }
-    db = buildSeed();
+    db = seedForEnv();
     DocModel = null;
     useMongo = false;
     console.warn('[RollSync] MongoDB unavailable after 3 attempts — DEMO mode (in-memory) for the main document.');
@@ -598,7 +606,7 @@ async function writeNow() {
       console.warn(`[RollSync] stale instance write refused (stored docVersion ${storedVersion} > loaded ${loadedVersion}); reloading stored document instead of overwriting it.`);
       db = existing.data;
       loadedVersion = storedVersion;
-      if (!Array.isArray(db.admins)) db.admins = buildSeed().admins;
+      if (!Array.isArray(db.admins)) db.admins = seedForEnv().admins;
       if (!Array.isArray(db.audit)) db.audit = [];
       migrate(db);
       return { ok: false, stale: true };
@@ -695,7 +703,7 @@ async function reload() {
     if (existing && existing.data && Array.isArray(existing.data.students)) {
       db = existing.data;
       loadedVersion = versionOf(db);
-      if (!Array.isArray(db.admins)) db.admins = buildSeed().admins; // older data has no Super Admin yet
+      if (!Array.isArray(db.admins)) db.admins = seedForEnv().admins; // older data has no Super Admin yet
       if (!Array.isArray(db.audit)) db.audit = []; // older data has no audit log yet
       if (migrate(db)) persist();
       return true;
@@ -712,7 +720,7 @@ function getDB() {
 
 /* Super Admin action: wipe everything back to the fresh demo seed. */
 function reset() {
-  db = buildSeed();
+  db = seedForEnv();
   db.docVersion = loadedVersion; // next write bumps past the stored version
   persist();
 }

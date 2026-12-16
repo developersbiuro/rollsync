@@ -115,7 +115,7 @@ export function Hero({ heading, showReports, goTo }) {
   return (
     <div className="hero">
       <div className="hero-txt">
-        <div className="hero-college">Government Graduate College Samanabad, Faisalabad</div>
+        <div className="hero-college">Govt. Graduate College Samanabad Faisalabad</div>
         <h1>{heading}</h1>
         <p>Smart Attendance. Better Management.</p>
         {showReports && (

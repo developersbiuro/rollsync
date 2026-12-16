@@ -280,7 +280,7 @@ function pdfToResponse(prepared, res, meta) {
   const rowH = 13;
 
   doc.font('Helvetica-Bold').fontSize(14).fillColor('#172B4D')
-    .text('Government Graduate College Samanabad, Faisalabad', left, 30);
+    .text('Govt. Graduate College Samanabad Faisalabad', left, 30);
   doc.font('Helvetica').fontSize(9).fillColor('#3A9C9A')
     .text('RollSync — Smart Attendance System', left, 50);
   doc.font('Helvetica-Bold').fontSize(12).fillColor('#172B4D')

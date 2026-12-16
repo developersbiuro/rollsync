@@ -16,6 +16,11 @@ const stats = require('./stats');
 const whatsapp = require('./whatsapp');
 const { canonicalPkPhone, PHONE_ERROR } = require('./phone');
 const exportLib = require('./exports');
+/* Phase A security: demo-login flag, cookie+CSRF browser sessions,
+   integration-secret encryption (docs/SECURITY-PHASE-A.md). */
+const demoLogins = require('./demoLogins');
+const secretBox = require('./secretBox');
+const cookieAuth = require('./cookieAuth');
 const { inferProgrammeDepartment, DEFAULT_DESIGNATIONS } = require('./seed');
 /* Perf: demo timetable rows load lazily inside the demo-seed handler. */
 
@@ -53,6 +58,9 @@ const ALLOWED_ORIGINS = [
   'https://rollsync.malac.pp.ua',
 ];
 app.use(cors({
+  /* Phase A: cookie sessions need credentialed CORS for the
+     allowlisted origins below (same-origin use is unaffected). */
+  credentials: true,
   origin(origin, cb) {
     if (!origin) return cb(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
@@ -1090,7 +1098,7 @@ async function issueMfaOtp(a, purpose, emailOverride) {
       'If you did not request this code, ignore this email —',
       'your account is safe, and never share this code with anyone.',
       '',
-      '— RollSync (Govt. Graduate College Samanabad, Faisalabad)',
+      '— RollSync (Govt. Graduate College Samanabad Faisalabad)',
     ].join('\n'),
   });
   a.mfaOtp = {
@@ -1306,6 +1314,25 @@ async function issueSession(role, id, name) {
 
 const SESSION_CREATE_FAILED = { ok: false, error: 'Could not create a session — please try again shortly.' };
 
+/* Phase A (item 2): shape a login/session response by client kind.
+   Web browser: HttpOnly session cookie + CSRF cookie, NO token in
+   JSON (the browser never stores it). Installed app (UA/header):
+   token in JSON, Bearer thereafter — unchanged. Legacy header-less
+   callers (backup script, tests): token in JSON as before, cookies
+   set harmlessly. See cookieAuth.js. */
+function respondWithSession(req, res, payload, token) {
+  const kind = cookieAuth.clientKind(req);
+  let csrfToken = null;
+  if (kind !== 'app') csrfToken = cookieAuth.setAuthCookies(req, res, token, sessions.SESSION_TTL_MS);
+  if (kind === 'web') return res.json({ ok: true, ...payload, csrfToken });
+  return res.json({ ok: true, ...payload, token, ...(csrfToken ? { csrfToken } : {}) });
+}
+
+const DEMO_LOGIN_OFF = {
+  ok: false,
+  error: 'Demo logins are switched off on this system — please sign in with your own account, or contact the Super Admin.',
+};
+
 /* Public endpoints (health + the three logins) must NEVER be gated by
    this middleware. The public routes are registered before the global
    `app.use(requireAuth)` below, so in the plain local routing they are
@@ -1328,7 +1355,11 @@ function isPublicPath(url) {
 async function requireAuth(req, res, next) {
   if (isPublicPath(req.originalUrl || req.url)) return next();
   const m = /^Bearer\s+(.+)$/.exec(String(req.headers.authorization || ''));
-  const token = m ? m[1] : null;
+  /* Phase A: Bearer (apps/legacy) or the HttpOnly session cookie
+     (web browser). Bearer wins when both are present. */
+  const cookieToken = m ? null : cookieAuth.sessionCookieToken(req);
+  const token = m ? m[1] : cookieToken;
+  req.authVia = m ? 'bearer' : (cookieToken ? 'cookie' : null);
   /* The token is validated against the SESSIONS COLLECTION (a direct
      database read per request — fine at this scale), never against
      this instance's in-memory copy of the main document: that copy may
@@ -1368,6 +1399,17 @@ async function requireAuth(req, res, next) {
   if (record.active === false) {
     return res.status(401).json({ ok: false, error: 'Session no longer valid — this account has been deactivated.' });
   }
+  /* Phase A (item 1): flipping ENABLE_DEMO_LOGINS off also ends
+     sessions issued to a still-unrotated demo credential. */
+  if (!demoLogins.demoLoginsEnabled() && demoLogins.stillUsesDemoPassword(sess.role, record)) {
+    return res.status(401).json({ ok: false, error: 'Session no longer valid — demo logins are switched off on this system.' });
+  }
+  /* Phase A (item 2): CSRF double-submit + Origin check applies
+     ONLY to cookie-authenticated mutations (ambient auth). Bearer
+     requests are not ambient and are exempt. */
+  if (req.authVia === 'cookie' && !cookieAuth.csrfOk(req, ALLOWED_ORIGINS)) {
+    return res.status(403).json({ ok: false, code: 'CSRF_FAILED', error: 'CSRF check failed — please refresh the page and try again.' });
+  }
   req.actor = { role: sess.role, id: sess.id, name: record.name || sess.name, record, token: sess.token };
   /* Phase 7: a teacher flagged mustChangePassword (set on CREATE and
      on Admin password reset) may do nothing with a session except
@@ -1378,7 +1420,7 @@ async function requireAuth(req, res, next) {
      password before the portal opens. */
   if ((sess.role === 'teacher' || sess.role === 'admin' || sess.role === 'student') && record.mustChangePassword === true) {
     const p = String(req.originalUrl || req.url || '').split('?')[0];
-    const exempt = /\/(?:auth\/change-password|auth\/logout|bootstrap)\/?$/.test(p);
+    const exempt = /\/(?:auth\/change-password|auth\/logout|auth\/me|bootstrap)\/?$/.test(p);
     if (!exempt) {
       return res.status(403).json({ ok: false, error: 'Password change required', mustChangePassword: true });
     }
@@ -1571,7 +1613,9 @@ async function auditWhatsAppAlert(st, tier, templateName, result) {
 async function sendWhatsAppAlert(st, tier, percentage, threshold) {
   const s = db().settings || {};
   if (s.whatsappAlertsEnabled !== true) return; // master switch off — silent
-  const apiKey = String(s.whatsappZapclawApiKey || '').trim();
+  /* Phase A (item 3): env override wins; stored value may be
+     AES-256-GCM ciphertext (decrypted only for use, never shown). */
+  const apiKey = secretBox.resolveSecret({ envName: 'ZAPCLAW_API_KEY', stored: s.whatsappZapclawApiKey }).value || '';
   if (!apiKey) return; // not configured — silent; the in-app alert still fired
   const templateName = tier === 2
     ? (s.whatsappWarningTemplate || 'rollsync_attendance_warning')
@@ -1660,7 +1704,7 @@ async function maybeWarnLowAttendance(studentId) {
    button exactly when the server would refuse it. */
 const demoResetEnabled = () => !process.env.MONGO_URI || process.env.ALLOW_DEMO_RESET === '1';
 
-app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date: todayStr(), db: store.useMongo() ? 'mongo' : 'demo', demoReset: demoResetEnabled() }));
+app.get('/api/health', (req, res) => res.json({ ok: true, app: 'RollSync', date: todayStr(), db: store.useMongo() ? 'mongo' : 'demo', demoReset: demoResetEnabled(), demoLogins: demoLogins.demoLoginsEnabled() }));
 
 /* App update alert (owner request 2026-12-13): the Android APK and the
    Windows desktop app check this public endpoint on launch and show an
@@ -1706,6 +1750,10 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
       auditAuth('login-failed', 'teacher', id, t ? t.name : '', 'Failed teacher login — invalid Teacher ID or password')]);
     return res.status(401).json({ ok: false, error: 'Invalid Teacher ID or password' });
   }
+  if (demoLogins.demoLoginBlocked('teacher', t, password)) {
+    await auditAuth('login-failed', 'teacher', id, t.name, 'Teacher login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)');
+    return res.status(403).json(DEMO_LOGIN_OFF);
+  }
   if (t.active === false) {
     await auditAuth('login-failed', 'teacher', id, t.name, 'Teacher login refused — account deactivated');
     return res.status(403).json({ ok: false, error: 'This teacher account has been deactivated — contact the Super Admin.' });
@@ -1724,7 +1772,7 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
     auditAuth('login-success', 'teacher', t.teacherId, t.name, 'Teacher signed in'),
   ]);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
-  res.json({ ok: true, teacher: safe, token });
+  return respondWithSession(req, res, { teacher: safe }, token);
 });
 
 /* Admin login (Phase 8, Part 2): authenticates against the ADMINS
@@ -1746,6 +1794,10 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
     await Promise.all([throttleFailure(req, acctKey, THROTTLE_ACCOUNT),
       auditAuth('login-failed', 'admin', id, a ? a.name : '', 'Failed admin login — invalid ID or password')]);
     return res.status(401).json({ ok: false, error: 'Invalid Super Admin ID or password' });
+  }
+  if (demoLogins.demoLoginBlocked('admin', a, password)) {
+    await auditAuth('login-failed', 'admin', id, a.name, `${roleName} login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)`);
+    return res.status(403).json(DEMO_LOGIN_OFF);
   }
   if (a.active === false) {
     await auditAuth('login-failed', 'admin', id, a.name, `${roleName} login refused — account deactivated`);
@@ -1819,7 +1871,7 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
     auditAuth('login-success', 'admin', a.id, a.name, `${roleName} signed in`),
   ]);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
-  res.json({ ok: true, admin: safeAdmin(a), token });
+  return respondWithSession(req, res, { admin: safeAdmin(a) }, token);
 });
 
 /* Student login (Phase 2, GAP-001): College Roll No + PASSWORD. The
@@ -1850,6 +1902,10 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
       auditAuth('login-failed', 'student', roll, s.name, 'Failed student login — invalid password')]);
     return res.status(401).json({ ok: false, error: 'Invalid College Roll No. or password' });
   }
+  if (demoLogins.demoLoginBlocked('student', s, password)) {
+    await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)');
+    return res.status(403).json(DEMO_LOGIN_OFF);
+  }
   maybeRehash(s, 'passwordHash', password);
   const [token] = await Promise.all([
     issueSession('student', s.id, s.name),
@@ -1857,7 +1913,7 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
     auditAuth('login-success', 'student', roll, s.name, 'Student signed in'),
   ]);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
-  res.json({ ok: true, student: safeStudent(s), token });
+  return respondWithSession(req, res, { student: safeStudent(s) }, token);
 });
 
 /* First-time activation: the student proves who he is with College
@@ -1907,7 +1963,7 @@ app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (re
   await throttle.success(acctKey);
   const token = await issueSession('student', s.id, s.name);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
-  res.json({ ok: true, student: safeStudent(s), token });
+  return respondWithSession(req, res, { student: safeStudent(s) }, token);
 });
 
 /* Password reset with a staff-issued one-time code (DP-3): a teacher
@@ -2474,7 +2530,26 @@ app.post('/api/auth/logout', async (req, res) => {
   // logins.
   await auditAuth('logout', req.actor.role, req.actor.id, req.actor.name, `${req.actor.role === 'admin' ? (req.actor.record && req.actor.record.role === 'hod' ? 'HOD' : 'Super Admin') : req.actor.role === 'teacher' ? 'Teacher' : 'Student'} signed out`);
   await sessions.remove(req.actor.token);
+  cookieAuth.clearAuthCookies(req, res);
   res.json({ ok: true });
+});
+
+/* Phase A (item 2): session restore for the web client (the token
+   lives only in the HttpOnly cookie, so a reload asks the server
+   who is signed in). Also used by apps to confirm a Bearer token.
+   Never returns the token. Re-issues the CSRF cookie if only it
+   was cleared. Exempt from the mustChangePassword gate so the
+   client can render that screen. */
+app.get('/api/auth/me', (req, res) => {
+  const a = req.actor;
+  const payload = { ok: true, type: a.role, authVia: req.authVia || null };
+  if (a.role === 'admin') payload.admin = safeAdmin(a.record);
+  else if (a.role === 'teacher') {
+    const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = a.record;
+    payload.teacher = safe;
+  } else payload.student = safeStudent(a.record);
+  if (req.authVia === 'cookie') payload.csrfToken = cookieAuth.ensureCsrfCookie(req, res, sessions.SESSION_TTL_MS);
+  res.json(payload);
 });
 
 /* Self-service password change (Teacher / Super Admin / Student).
@@ -4158,6 +4233,10 @@ app.post('/api/admin/reset-demo', async (req, res) => {
   /* Wiping all data is root-only: an HOD's college-wide admin rights
      do not include demo reset. */
   if (!requireSuperAdmin(req, res)) return;
+  /* Phase A: with demo logins switched off, demo reset (which
+     recreates the published credentials and hands back a session)
+     is refused too. */
+  if (!demoLogins.demoLoginsEnabled()) return res.status(403).json(DEMO_LOGIN_OFF);
   const adminRecord = req.actor.record;
   store.reset();
   /* Phase 3: the record collections are reset to the seed's records
@@ -4180,7 +4259,7 @@ app.post('/api/admin/reset-demo', async (req, res) => {
   // durable — it lives in the sessions collection, not this document).
   await store.saveNow();
   const { password: _pw, ...safe } = (db().admins || [])[0] || adminRecord;
-  res.json({ ok: true, message: 'Demo data has been reset to the original seed.', token, admin: { ...safe, role: 'superadmin' } });
+  return respondWithSession(req, res, { message: 'Demo data has been reset to the original seed.', admin: { ...safe, role: 'superadmin' } }, token);
 });
 
 /* Phase 9A (Final Audit §3): subject creation is Admin-only on EVERY
@@ -4237,9 +4316,17 @@ app.post('/api/subjects', ah(async (req, res) => {
    whether one is saved (`whatsappConfigured`). */
 function whatsappSettingsView() {
   const s = db().settings || {};
+  /* Phase A (item 3): status only — the key itself (plaintext or
+     ciphertext) is never part of this view. `whatsappKeySource`
+     says where the effective key comes from; `settingsEncryption`
+     is honest when no SETTINGS_ENCRYPTION_KEY is configured. */
+  const resolved = secretBox.resolveSecret({ envName: 'ZAPCLAW_API_KEY', stored: s.whatsappZapclawApiKey });
   return {
     whatsappAlertsEnabled: s.whatsappAlertsEnabled === true,
-    whatsappConfigured: !!String(s.whatsappZapclawApiKey || '').trim(),
+    whatsappConfigured: !!resolved.value,
+    whatsappKeyEncrypted: secretBox.isEncrypted(s.whatsappZapclawApiKey),
+    whatsappKeySource: resolved.source,
+    settingsEncryption: secretBox.encryptionStatus(),
     whatsappShortageTemplate: s.whatsappShortageTemplate || 'rollsync_attendance_shortage',
     whatsappWarningTemplate: s.whatsappWarningTemplate || 'rollsync_attendance_warning',
   };
@@ -4376,6 +4463,17 @@ app.post('/api/settings', ah(async (req, res) => {
     }
     db().settings.whatsappAlertsEnabled = b.whatsappAlertsEnabled;
   }
+  /* Phase A (item 3) migrate-on-save: a legacy plaintext key is
+     encrypted the first time settings are saved after a
+     SETTINGS_ENCRYPTION_KEY is configured. No-op without a key. */
+  if (!hasWaKey && db().settings.whatsappZapclawApiKey
+    && !secretBox.isEncrypted(db().settings.whatsappZapclawApiKey)) {
+    const migrated = secretBox.migrateStoredSecret(db().settings.whatsappZapclawApiKey);
+    if (migrated !== db().settings.whatsappZapclawApiKey) {
+      db().settings.whatsappZapclawApiKey = migrated;
+      changes.push('WhatsApp API key encrypted at rest (AES-256-GCM)');
+    }
+  }
   if (hasWaKey) {
     if (b.whatsappZapclawApiKey === null) {
       if (db().settings.whatsappZapclawApiKey) changes.push('WhatsApp API key cleared');
@@ -4385,7 +4483,9 @@ app.post('/api/settings', ah(async (req, res) => {
       if (!key) return res.status(400).json({ ok: false, error: 'WhatsApp API key must not be empty — omit the field to keep the saved key, or send null to clear it.' });
       if (key.length > 512) return res.status(400).json({ ok: false, error: 'WhatsApp API key is too long.' });
       changes.push(db().settings.whatsappZapclawApiKey ? 'WhatsApp API key replaced' : 'WhatsApp API key saved');
-      db().settings.whatsappZapclawApiKey = key;
+      /* Encrypted at rest when a key is configured; plaintext only
+         in the honest not-configured state (status says so). */
+      db().settings.whatsappZapclawApiKey = secretBox.protectForStorage(key);
     }
   }
   for (const key of ['whatsappShortageTemplate', 'whatsappWarningTemplate']) {
@@ -5322,7 +5422,7 @@ function ttSemesterSheet(entries, meta) {
   const pubs = timetablePublications().filter((p) => (p.scopeKeys || []).includes(ttScopeKey(meta)));
   const latest = pubs[pubs.length - 1] || null;
   return {
-    college: 'Govt. Graduate College Samanabad, Faisalabad',
+    college: 'Govt. Graduate College Samanabad Faisalabad',
     session: meta.session, semester: meta.semester, shift: meta.shift,
     department: meta.department || '', programme: meta.programme || '',
     status: meta.status || 'published',
@@ -12210,7 +12310,10 @@ app.get('/api/admin/storage', ah(async (req, res) => {
     offerings: collections.offerings ?? (db().offerings || []).length,
     teachingAssignments: collections.teachingAssignments ?? (db().teachingAssignments || []).length,
     whatsappAlertsEnabled: settings.whatsappAlertsEnabled === true,
-    whatsappConfigured: !!String(settings.whatsappZapclawApiKey || '').trim(),
+    whatsappConfigured: !!secretBox.resolveSecret({ envName: 'ZAPCLAW_API_KEY', stored: settings.whatsappZapclawApiKey }).value,
+    whatsappKeyEncrypted: secretBox.isEncrypted(settings.whatsappZapclawApiKey),
+    settingsEncryption: secretBox.encryptionStatus(),
+    demoLoginsEnabled: demoLogins.demoLoginsEnabled(),
     mfaEnrolledAdmins: admins.filter((a) => a.mfaEnabled === true).length,
     emailOtpConfigured: mailer.isConfigured(),
     totalAdmins: admins.filter((a) => a.active !== false).length,
@@ -12279,3 +12382,7 @@ app.whatsapp = whatsapp;
 // Exposed for the MFA email-OTP tests: the mailer (its transport can
 // be replaced with a recording fake; no real email is sent).
 app.mailer = mailer;
+// Exposed for the Phase A tests: flag/secret/cookie primitives.
+app.demoLogins = demoLogins;
+app.secretBox = secretBox;
+app.cookieAuth = cookieAuth;

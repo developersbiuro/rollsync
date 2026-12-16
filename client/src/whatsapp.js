@@ -52,7 +52,7 @@ export function senderName() {
   } catch { return ''; }
 }
 
-const sign = (sender) => (sender ? `\n— ${sender}, Govt. Graduate College Samanabad, Faisalabad` : '\n— Govt. Graduate College Samanabad, Faisalabad');
+const sign = (sender) => (sender ? `\n— ${sender}, Govt. Graduate College Samanabad Faisalabad` : '\n— Govt. Graduate College Samanabad Faisalabad');
 
 /* Shortage / defaulter message (Reports → Defaulters). */
 export function shortageMessage({ studentName, percentage, threshold, sender }) {
