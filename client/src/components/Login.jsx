@@ -16,8 +16,9 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
-export default function Login({ onLogin, notice }) {
-  const [mode, setMode] = useState('teacher');
+export default function Login({ onLogin, notice, allowedModes }) {
+  const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'student', 'admin'];
+  const [mode, setMode] = useState(modes[0]);
   /* Student sub-views: 'login' | 'activate' | 'reset' (Phase 2 auth). */
   const [view, setView] = useState('login');
   const [teacherId, setTeacherId] = useState('');
@@ -232,9 +233,9 @@ export default function Login({ onLogin, notice }) {
         </div>
 
         <div className="tabs justify-center">
-          <button type="button" className={mode === 'teacher' ? 'active' : ''} onClick={() => { setMode('teacher'); switchView('login'); }}>Teacher Login</button>
-          <button type="button" className={mode === 'student' ? 'active' : ''} onClick={() => { setMode('student'); switchView('login'); }}>Student Login</button>
-          <button type="button" className={mode === 'admin' ? 'active' : ''} onClick={() => { setMode('admin'); switchView('login'); }}>Admin</button>
+          {modes.includes('teacher') && <button type="button" className={mode === 'teacher' ? 'active' : ''} onClick={() => { setMode('teacher'); switchView('login'); }}>Teacher Login</button>}
+          {modes.includes('student') && <button type="button" className={mode === 'student' ? 'active' : ''} onClick={() => { setMode('student'); switchView('login'); }}>Student Login</button>}
+          {modes.includes('admin') && <button type="button" className={mode === 'admin' ? 'active' : ''} onClick={() => { setMode('admin'); switchView('login'); }}>Admin / HOD</button>}
         </div>
 
         {notice && <div className="error">{notice}</div>}

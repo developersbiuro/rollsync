@@ -475,6 +475,17 @@ async function initRecords(mongoose) {
        goes straight to serving (backfill below is a targeted
        missing-status query, near-free when nothing is missing). */
     if (!db.storageMigration) await records.ensureLectureGroupIndex(mongoose);
+    /* Owner-approved migration 2026-12-16: lecture identity v2 +
+       identity/digital unique-index collections. Idempotent; a
+       failure logs and retries next boot, never blocks serving. */
+    try {
+      const mig = await records.ensureLectureIdentityV2(mongoose);
+      const synced = await records.syncIdentityAndDigital(mongoose, db);
+      if (mig && (mig.backfilled || mig.droppedOldIndex)) console.log(`[RollSync] lecture identity v2 migration: ${JSON.stringify(mig)}`);
+      if (synced) console.log(`[RollSync] identity/digital collections synced: ${JSON.stringify(synced)}`);
+    } catch (err) {
+      console.error('[RollSync] identity v2 migration failed (continuing; will retry):', err.message);
+    }
     /* Phase 4: every stored lecture gains the lifecycle fields
        (pre-lifecycle lectures become Closed). Idempotent — after the
        first boot there is nothing left to patch. Runs BEFORE the

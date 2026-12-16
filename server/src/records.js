@@ -60,7 +60,21 @@ const crypto = require('crypto');
    lecture (and from another group's) even when date/class/subject/
    teacher coincide. Legacy lectures carry no groupId, so their key is
    byte-identical to the pre-10C key and totals cannot move. */
-const lectureKeyOf = (l) => [l.date, l.department, l.session, l.shift, l.subject, l.teacherId, l.groupId || ''].join('|');
+/* Lecture identity v2 (owner-approved migration 2026-12-16): the
+   slot (period, else start time) is part of identity, so the same
+   subject+teacher+class twice in one day is TWO lectures. Legacy
+   lectures with no period/startTime keep slot '' — their key is
+   unchanged in effect and history is never rewritten. */
+const slotKeyOf = (l) => {
+  if (!l) return '';
+  if (l.slotKey !== undefined && l.slotKey !== null && l.slotKey !== '' && l.period === undefined && l.periodNumber === undefined && !l.startTime) return String(l.slotKey);
+  const period = (l.periodNumber !== undefined && l.periodNumber !== null && l.periodNumber !== '') ? l.periodNumber : l.period;
+  if (period !== undefined && period !== null && period !== '') return `P${period}`;
+  if (l.startTime) return `T${l.startTime}`;
+  return l.slotKey ? String(l.slotKey) : '';
+};
+const lectureKeyOf = (l) => [l.date, l.department, l.session, l.shift, l.subject, l.teacherId, l.groupId || '', slotKeyOf(l)].join('|');
+const lectureBaseKeyOf = (l) => [l.date, l.department, l.session, l.shift, l.subject, l.teacherId, l.groupId || ''].join('|');
 const pairOf = (lectureId, studentId) => `${lectureId}|${studentId}`;
 /* Phase 10B: an offering's identity for duplicate prevention — the
    catalogue subject in one exact class scope for one effective
@@ -111,9 +125,16 @@ const docBackend = {
     return db;
   },
   async list(kind) { return [...this.arrays()[kind]]; },
-  async getLectureByKey(key) { return this.arrays().lectures.find((l) => lectureKeyOf(l) === key) || null; },
+  async getLectureByKey(key) {
+    const parts = String(key).split('|');
+    if (parts[7]) return this.arrays().lectures.find((l) => lectureKeyOf(l) === key) || null;
+    const base = parts.slice(0, 7).join('|');
+    const matches = this.arrays().lectures.filter((l) => lectureBaseKeyOf(l) === base);
+    return matches.find((l) => l.status === 'Open') || matches[0] || null;
+  },
   async getLectureById(id) { return this.arrays().lectures.find((l) => l.id === id) || null; },
   async insertLecture(doc) {
+    doc.slotKey = slotKeyOf(doc);
     const db = this.arrays();
     if (db.lectures.some((l) => l.id === doc.id)) throw dupError('lecture id');
     if (db.lectures.some((l) => lectureKeyOf(l) === lectureKeyOf(doc))) throw dupError('lecture key');
@@ -159,8 +180,9 @@ const docBackend = {
     const lec = db.lectures.find((l) => l.id === id);
     if (!lec) return null;
     const next = { ...lec, ...patch };
+    next.slotKey = slotKeyOf(next);
     if (db.lectures.some((l) => l.id !== id && lectureKeyOf(l) === lectureKeyOf(next))) throw dupError('lecture key');
-    Object.assign(lec, patch); docSource.persist();
+    Object.assign(lec, patch, { slotKey: next.slotKey }); docSource.persist();
     return lec;
   },
   async removeLectureById(id) {
@@ -279,7 +301,7 @@ function bindMongo(mongoose) {
     id: { type: String, unique: true },
     seq: Number,
   }, { ...loose, collection: 'lectures' });
-  lectureSchema.index({ date: 1, department: 1, session: 1, shift: 1, subject: 1, teacherId: 1, groupId: 1 }, { unique: true });
+  lectureSchema.index({ date: 1, department: 1, session: 1, shift: 1, subject: 1, teacherId: 1, groupId: 1, slotKey: 1 }, { unique: true, name: 'uniq_lecture_identity_v2' });
   const attendanceSchema = new mongoose.Schema({
     id: { type: String, unique: true },
     seq: Number,
@@ -350,14 +372,20 @@ const mongoBackend = {
     return docs.map(strip).sort(bySeq);
   },
   async getLectureByKey(key) {
-    const [date, department, session, shift, subject, teacherId, groupId] = key.split('|');
+    const [date, department, session, shift, subject, teacherId, groupId, slotKey] = key.split('|');
     const q = { date, department, session, shift, subject, teacherId };
     if (groupId) q.groupId = groupId;
     else q.$or = [{ groupId: null }, { groupId: { $exists: false } }, { groupId: '' }];
-    return strip(await LectureModel.findOne(q).lean());
+    if (slotKey) { q.slotKey = slotKey; return strip(await LectureModel.findOne(q).lean()); }
+    /* No slot in the request (legacy marking flow): any lecture for
+       that class/subject/teacher today, Open first — never create a
+       duplicate instant lecture beside a scheduled one. */
+    const docs = await LectureModel.find(q).lean();
+    const rows = docs.map(strip);
+    return rows.find((l) => l.status === 'Open') || rows[0] || null;
   },
   async getLectureById(id) { return strip(await LectureModel.findOne({ id }).lean()); },
-  async insertLecture(doc) { await LectureModel.create({ ...doc, seq: seqOf(doc) }); return doc; },
+  async insertLecture(doc) { doc.slotKey = slotKeyOf(doc); await LectureModel.create({ ...doc, seq: seqOf(doc) }); return doc; },
   async getAttendance(lectureId, studentId) {
     return strip(await AttendanceModel.findOne({ lectureId, studentId }).lean());
   },
@@ -379,7 +407,10 @@ const mongoBackend = {
     return r.deletedCount > 0;
   },
   async updateLectureById(id, patch) {
-    const d = await LectureModel.findOneAndUpdate({ id }, { $set: patch }, { new: true }).lean();
+    const cur = await LectureModel.findOne({ id }).lean();
+    if (!cur) return null;
+    const next = { ...strip(cur), ...patch };
+    const d = await LectureModel.findOneAndUpdate({ id }, { $set: { ...patch, slotKey: slotKeyOf(next) } }, { new: true }).lean();
     return strip(d);
   },
   async removeLectureById(id) {
@@ -528,6 +559,7 @@ async function createTeacherAttendance(doc) {
 async function updateTeacherAttendance(id, patch) { return backend().updateTeacherAttendanceById(id, patch); }
 async function removeRecordsByIds(kind, ids) { return backend().removeByIds(kind, ids); }
 async function getLeaveDocumentByLeaveId(leaveId) { return backend().getLeaveDocumentByLeaveId(leaveId); }
+async function listLeaveDocuments() { return backend().list('leaveDocuments'); }
 async function countLeaveDocumentsForStudent(studentId) { return backend().countLeaveDocumentsForStudent(studentId); }
 /* Insert-or-replace the one attachment of a leave (student may swap
    the file while the application is still Pending). */
@@ -686,11 +718,12 @@ async function counts() {
   const b = backend();
   /* Perf (2026-12-10): parallel — this runs on every cold start, and
      six sequential Atlas round trips were pure added latency. */
-  const [lectures, attendance, audit, offerings, teachingAssignments, teacherAttendance] = await Promise.all([
+  const [lectures, attendance, audit, offerings, teachingAssignments, teacherAttendance, leaveDocuments] = await Promise.all([
     b.count('lectures'), b.count('attendance'), b.count('audit'),
     b.count('offerings'), b.count('teachingAssignments'), b.count('teacherAttendance'),
+    b.count('leaveDocuments'),
   ]);
-  return { lectures, attendance, audit, offerings, teachingAssignments, teacherAttendance };
+  return { lectures, attendance, audit, offerings, teachingAssignments, teacherAttendance, leaveDocuments };
 }
 
 /* Perf: newest N audit entries without loading the whole collection
@@ -706,21 +739,22 @@ async function listRecentAudit(limit = 3) {
 
 /* Replace all three record sets (demo reset in mongo mode; restore
    tooling). In doc mode this simply re-points the document arrays. */
-async function replaceAll({ lectures = [], attendance = [], audit = [], offerings = [], teachingAssignments = [], teacherAttendance = [] }) {
+async function replaceAll({ lectures = [], attendance = [], audit = [], offerings = [], teachingAssignments = [], teacherAttendance = [], leaveDocuments = [] }) {
   const b = backend();
   if (b === docBackend) {
     const db = docSource.getDB();
-    db.lectures = lectures; db.attendance = attendance; db.audit = audit; db.offerings = offerings; db.teachingAssignments = teachingAssignments; db.teacherAttendance = teacherAttendance;
+    db.lectures = lectures; db.attendance = attendance; db.audit = audit; db.offerings = offerings; db.teachingAssignments = teachingAssignments; db.teacherAttendance = teacherAttendance; db.leaveDocuments = leaveDocuments;
     docSource.persist();
     return;
   }
-  await b.clear('lectures'); await b.clear('attendance'); await b.clear('audit'); await b.clear('offerings'); await b.clear('teachingAssignments'); await b.clear('teacherAttendance');
+  await b.clear('lectures'); await b.clear('attendance'); await b.clear('audit'); await b.clear('offerings'); await b.clear('teachingAssignments'); await b.clear('teacherAttendance'); await b.clear('leaveDocuments');
   for (const l of lectures) await b.insertLecture(l);
   for (const a of attendance) { const r = await insertAttendance(a); if (!r.inserted) continue; }
   for (const e of audit) await appendAudit(e);
   for (const o of offerings) { try { await b.insertOffering({ ...o, offeringKey: offeringKeyOf(o) }); } catch (err) { if (!err || err.code !== 11000) throw err; } }
   for (const a of teachingAssignments) { try { await b.insertTeachingAssignment({ ...a, teachingAssignmentKey: teachingAssignmentKeyOf(a) }); } catch (err) { if (!err || err.code !== 11000) throw err; } }
   for (const a of teacherAttendance) { try { await b.insertTeacherAttendance(a); } catch (err) { if (!err || err.code !== 11000) throw err; } }
+  for (const d of leaveDocuments) { try { await b.insertLeaveDocument(d); } catch (err) { if (!err || err.code !== 11000) throw err; } }
 }
 
 /* ---------------------------- migration ---------------------------- */
@@ -873,12 +907,100 @@ async function verifyAgainst(source) {
   return { match, expected, actual };
 }
 
+/* ---- Owner-approved DB migration (2026-12-16) ----
+   1. Lecture identity v2: backfill slotKey (additive), create
+      uniq_lecture_identity_v2, then drop the old 7-field index.
+   2. Identity collections (students/teachers/admins) carrying ONLY
+      identity fields (never password hashes) with the plan's unique
+      indexes; the main document stays the source of truth and these
+      are synced mirrors, so a duplicate identity is rejected by
+      MongoDB at sync time as well as by the app-level guards.
+   3. Digital-attendance collections (decisions/checkins/challenges/
+      devices) with the plan's unique indexes, synced the same way;
+      GPS stays OFF — this only hardens storage.
+   Idempotent; safe on every boot. Rollback: drop the new indexes /
+   mirror collections and redeploy the previous key function —
+   slotKey/emailNormalized are additive and harmless to keep. */
+const emailNormalizedOf = (v) => String(v || '').trim().toLowerCase();
+function buildIdentityDocs(data) {
+  const d = data || {};
+  return {
+    students: (d.students || []).map((x) => ({ id: x.id, collegeRoll: x.collegeRoll || '', gcRoll: x.gcRoll || '', emailNormalized: emailNormalizedOf(x.email), active: x.active !== false })),
+    teachers: (d.teachers || []).map((x) => ({ id: x.id || x.teacherId, teacherId: x.teacherId || '', emailNormalized: emailNormalizedOf(x.email), active: x.active !== false })),
+    admins: (d.admins || []).map((x) => ({ id: x.id || x.loginId, loginId: x.loginId || '', emailNormalized: emailNormalizedOf(x.email), role: x.role || '' })),
+    attendancedecisions: (d.attendanceDecisions || []).map((x) => ({ ...x })),
+    attendancecheckins: (d.attendanceCheckIns || []).map((x) => ({ ...x })),
+    attendancechallenges: (d.attendanceChallenges || []).map((x) => ({ ...x })),
+    studentdevices: (d.studentDevices || []).map((x) => ({
+      ...x,
+      publicKeyFingerprint: x.publicKeyFingerprint || (x.publicKey ? crypto.createHash('sha256').update(String(x.publicKey)).digest('hex') : ''),
+    })),
+  };
+}
+const MIGRATION_INDEXES = [
+  ['students', { collegeRoll: 1 }, { unique: true, name: 'uniq_student_college_roll' }],
+  ['students', { gcRoll: 1 }, { unique: true, name: 'uniq_student_gc_roll', partialFilterExpression: { gcRoll: { $type: 'string', $gt: '' } } }],
+  ['students', { emailNormalized: 1 }, { unique: true, name: 'uniq_student_email', partialFilterExpression: { emailNormalized: { $type: 'string', $gt: '' } } }],
+  ['teachers', { teacherId: 1 }, { unique: true, name: 'uniq_teacher_id' }],
+  ['teachers', { emailNormalized: 1 }, { unique: true, name: 'uniq_teacher_email', partialFilterExpression: { emailNormalized: { $type: 'string', $gt: '' } } }],
+  ['admins', { loginId: 1 }, { unique: true, name: 'uniq_admin_login_id' }],
+  ['admins', { emailNormalized: 1 }, { unique: true, name: 'uniq_admin_email', partialFilterExpression: { emailNormalized: { $type: 'string', $gt: '' } } }],
+  ['attendancedecisions', { lectureId: 1, studentId: 1 }, { unique: true, name: 'uniq_decision_lecture_student' }],
+  ['attendancecheckins', { studentId: 1, idempotencyKey: 1 }, { unique: true, name: 'uniq_checkin_student_idempotency', partialFilterExpression: { idempotencyKey: { $type: 'string', $gt: '' } } }],
+  ['attendancechallenges', { id: 1 }, { unique: true, name: 'uniq_challenge_id' }],
+  ['studentdevices', { publicKeyFingerprint: 1 }, { unique: true, name: 'uniq_device_public_key', partialFilterExpression: { status: { $ne: 'Revoked' }, publicKeyFingerprint: { $type: 'string', $gt: '' } } }],
+];
+async function syncIdentityAndDigital(mongoose, data) {
+  if (!mongoose || !mongoose.connection || !mongoose.connection.db) return null;
+  const db = mongoose.connection.db;
+  const docs = buildIdentityDocs(data);
+  const report = {};
+  for (const [coll, rows] of Object.entries(docs)) {
+    const c = db.collection(coll);
+    let upserted = 0;
+    for (const row of rows) {
+      if (!row.id) continue;
+      await c.updateOne({ id: row.id }, { $set: row }, { upsert: true });
+      upserted++;
+    }
+    /* Identity mirrors follow deletions in the main document;
+       digital history mirrors never delete. */
+    if (['students', 'teachers', 'admins'].includes(coll)) {
+      const ids = rows.map((r) => r.id).filter(Boolean);
+      await c.deleteMany(ids.length ? { id: { $nin: ids } } : {});
+    }
+    report[coll] = upserted;
+  }
+  for (const [coll, key, opts] of MIGRATION_INDEXES) {
+    await db.collection(coll).createIndex(key, opts);
+  }
+  return report;
+}
+async function ensureLectureIdentityV2(mongoose) {
+  if (!mongoose || !mongoose.connection || !mongoose.connection.db) return null;
+  const coll = mongoose.connection.db.collection('lectures');
+  const missing = await coll.find({ slotKey: { $exists: false } }).toArray();
+  for (const l of missing) {
+    await coll.updateOne({ _id: l._id }, { $set: { slotKey: slotKeyOf(l) } });
+  }
+  await coll.createIndex(
+    { date: 1, department: 1, session: 1, shift: 1, subject: 1, teacherId: 1, groupId: 1, slotKey: 1 },
+    { unique: true, name: 'uniq_lecture_identity_v2' },
+  );
+  const indexes = await coll.indexes().catch(() => []);
+  const old = indexes.find((ix) => ix.unique && JSON.stringify(Object.keys(ix.key || {}))
+    === JSON.stringify(['date', 'department', 'session', 'shift', 'subject', 'teacherId', 'groupId']));
+  if (old) await coll.dropIndex(old.name);
+  return { backfilled: missing.length, droppedOldIndex: old ? old.name : null };
+}
+
+
 module.exports = {
-  bindDocSource, bindMongo, setLegacyMode, mode, lectureKeyOf, offeringKeyOf, teachingAssignmentKeyOf, ensureLectureGroupIndex,
+  bindDocSource, bindMongo, setLegacyMode, mode, lectureKeyOf, lectureBaseKeyOf, slotKeyOf, buildIdentityDocs, syncIdentityAndDigital, ensureLectureIdentityV2, MIGRATION_INDEXES, offeringKeyOf, teachingAssignmentKeyOf, ensureLectureGroupIndex,
   listLectures, listAttendance, listAudit, listRecentAudit, listOfferings, getOfferingById, createOffering, updateOffering,
   listTeachingAssignments, getTeachingAssignmentById, createTeachingAssignment, updateTeachingAssignment, removeRecordsByIds,
   listTeacherAttendance, getTeacherAttendance, createTeacherAttendance, updateTeacherAttendance, teacherAttendanceKeyOf,
-  getLeaveDocumentByLeaveId, saveLeaveDocument, countLeaveDocumentsForStudent,
+  getLeaveDocumentByLeaveId, listLeaveDocuments, saveLeaveDocument, countLeaveDocumentsForStudent,
   findLectureByKey, getLectureById, createLecture,
   findAttendance, attendanceForLecture, attendanceForStudent, insertAttendance, updateAttendance, removeAttendance,
   updateLecture, removeLecture, lectureLifecycleDefaults, backfillLectureLifecycle,

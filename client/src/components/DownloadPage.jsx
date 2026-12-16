@@ -167,11 +167,11 @@ export default function DownloadPage() {
                 )}
                 {platform === 'android' && (
                   <>
-                    <a className="dl-btn dl-btn-primary" href="/RollSync.apk" download="RollSync.apk">
+                    <a className="dl-btn dl-btn-primary" href="/RollSync-Student.apk" download="RollSync-Student.apk">
                       <span className="dl-btn-icon" aria-hidden="true"><AndroidIcon /></span>
                       <span className="dl-btn-text">
-                        <strong>Android APK</strong>
-                        <small>Download · v1.0.3 · 0.20 MB</small>
+                        <strong>Student Android App</strong>
+                        <small>For students · v1.0.0 · 0.21 MB</small>
                       </span>
                     </a>
                     {promptEvent && (
@@ -270,13 +270,18 @@ export default function DownloadPage() {
 
             <DeviceCard icon={<AndroidIcon />} title="Android" current={platform === 'android'}>
               <div className="dl-card-btns">
-                <a className="dl-card-btn dl-card-btn-primary" href="/RollSync.apk" download="RollSync.apk">
-                  <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download APK</span>
-                  <small>RollSync.apk · v1.0.3 · 0.20 MB</small>
+                <a className="dl-card-btn dl-card-btn-primary" href="/RollSync-Student.apk" download="RollSync-Student.apk">
+                  <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download Student App</span>
+                  <small>RollSync-Student.apk · v1.0.0 · 0.21 MB · student login only</small>
                 </a>
+                <a className="dl-card-btn" href="/RollSync.apk" download="RollSync.apk">
+                  <span className="dl-card-btn-main"><AndroidIcon size={22} /> Staff / All-Role App</span>
+                  <small>RollSync.apk · v1.0.6 · teachers &amp; admin (existing installs keep updating)</small>
+                </a>
+                <p className="muted">Teachers, HOD and Admin can also sign in on the web at <strong>rollsync.malac.pp.ua/admin</strong>.</p>
               </div>
               <ol className="dl-steps">
-                <li>Download <strong>RollSync.apk</strong> using the button above.</li>
+                <li>Students download <strong>RollSync-Student.apk</strong> using the first button above.</li>
                 <li>Tap the downloaded file.</li>
                 <li>If Android asks for permission, allow the browser under <strong>“Install unknown apps”</strong>, then tap <strong>Install</strong>.</li>
                 <li>If Play Protect blocks it, choose <strong>“Install anyway”</strong> — this warning appears for every app installed outside the Play Store.</li>

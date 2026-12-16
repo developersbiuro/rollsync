@@ -1750,6 +1750,11 @@ const APP_RELEASE = {
     versionName: '1.0.6',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
+  androidStudent: {
+    versionCode: 1,
+    versionName: '1.0.0',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
+  },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
@@ -5061,7 +5066,7 @@ async function generateLecturesForEntry(entry, shared = null) {
         }
         continue;
       }
-      const keyFields = { date, department: entry.department, session: entry.session, shift: entry.shift, subject: entry.subject, teacherId: entry.teacherId, groupId: entry.groupId || null };
+      const keyFields = { date, department: entry.department, session: entry.session, shift: entry.shift, subject: entry.subject, teacherId: entry.teacherId, groupId: entry.groupId || null, period: entry.period ?? null, startTime: entry.startTime };
       if (byKey.has(records.lectureKeyOf(keyFields))) { result.existing++; continue; }
       const doc = {
         id: `LEC-${++db().counters.lecture}`,
@@ -6548,7 +6553,7 @@ app.post('/api/lectures/makeup', ah(async (req, res) => {
   try {
     const created = await records.createLecture(doc);
     if (!created.created) {
-      return res.status(409).json({ ok: false, error: 'A lecture for this class, subject, teacher and date already exists — a second same-day lecture for the same subject cannot be created until lecture identity carries the time slot (migration plan, owner approval pending). Choose another date, or reschedule the existing lecture.' });
+      return res.status(409).json({ ok: false, error: 'A lecture for this class, subject, teacher, date and time slot already exists. Choose another time slot, or reschedule the existing lecture.' });
     }
     lecture = created.lecture;
   } catch (err) {

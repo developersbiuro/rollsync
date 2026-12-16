@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import Login from './components/Login.jsx';
-import AppVersionLine, { isInstalledApp } from './components/AppVersionLine.jsx';
+import AppVersionLine, { isInstalledApp, isStudentApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
 import { ToastProvider, toast } from './components/ui.jsx';
 const DownloadPage = lazy(() => import('./components/DownloadPage.jsx'));
@@ -399,8 +399,17 @@ export default function App() {
   if (!session) {
     /* Installed app: straight to Login, exactly as today — the
        public website is for browser visitors only. */
-    if (isInstalledApp() || path === '/login' || !PUBLIC_PAGES[path]) {
-      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={loginNotice} /></ToastProvider>);
+    if (isInstalledApp() || path === '/login' || path === '/admin' || !PUBLIC_PAGES[path]) {
+      /* Owner 2026-12-16: /admin is the STAFF entrance (Admin/HOD/
+         Teacher — student accounts are refused there); the Student
+         APK is student-only (staff refused). Plain /login keeps all
+         three tabs. */
+      const allowedModes = isStudentApp() ? ['student']
+        : path === '/admin' ? ['teacher', 'admin'] : undefined;
+      const notice = loginNotice || (path === '/admin'
+        ? 'Staff login — Admin, HOD and Teacher accounts sign in here. Students: please use the RollSync Student app or Student Login.'
+        : isStudentApp() ? 'Student login — staff accounts cannot sign in to the Student app. Teachers and Admin/HOD: please use rollsync.malac.pp.ua/admin.' : '');
+      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} /></ToastProvider>);
     }
     return (
       <ToastProvider>
@@ -412,6 +421,19 @@ export default function App() {
     );
   }
 
+  /* Role-entrance guard: a student session on /admin, or a staff
+     session inside the Student APK, is refused clearly. */
+  if ((path === '/admin' && session.type === 'student') || (isStudentApp() && session.type !== 'student')) {
+    return (
+      <ToastProvider><div className="login-wrap"><div className="login-card">
+        <h2>{path === '/admin' ? 'Students cannot sign in here' : 'Staff cannot sign in to the Student app'}</h2>
+        <p className="muted">{path === '/admin'
+          ? 'This is the staff entrance (Admin, HOD, Teacher). Please use the RollSync Student app or Student Login.'
+          : 'This app is for students only. Teachers and Admin/HOD: please use rollsync.malac.pp.ua/admin.'}</p>
+        <button type="button" className="btn" onClick={logout}>Log out</button>
+      </div></div></ToastProvider>
+    );
+  }
   const who = session.type === 'teacher' ? session.teacher : session.type === 'admin' ? session.admin : session.student;
   /* Phase 8 (Part 2): an HOD signs in through the same admin session;
      his identity label reads "HOD", the root account keeps "Super
