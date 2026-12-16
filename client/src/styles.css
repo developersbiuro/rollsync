@@ -1937,3 +1937,30 @@ img, video, canvas, svg { max-width: 100%; }
 @media (max-width: 900px) {
   button, .btn { min-height: 40px; }
 }
+
+/* Responsive UI/UX + APK pass (2026-12-16): student bottom navigation,
+   mobile day-wise timetable cards, offline bar, notification rows.
+   Desktop formal timetable grid and print sheet unchanged. */
+.bottom-nav{display:none}
+.tt-mobile{display:none}
+.offline-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:1200;background:#7a2e2e;color:#fff;border-radius:10px;padding:12px 16px;font-size:14px;text-align:center;box-shadow:0 6px 24px rgba(13,35,59,.35)}
+.notif-row{border-bottom:1px solid #e1e7eb;padding:12px 4px}
+.notif-row.unread{background:#eef7f4;border-radius:8px;padding-left:12px}
+@media (max-width:760px){
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:1100;background:#0d233b;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 18px rgba(13,35,59,.3)}
+  .bottom-nav button{flex:1;background:none;border:0;color:#b9c9d8;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;min-height:52px;border-radius:10px;cursor:pointer}
+  .bottom-nav button.active{color:#fff;background:rgba(34,169,154,.25)}
+  .bottom-nav .bn-ic{position:relative;display:inline-flex}
+  .bottom-nav .n-badge{position:absolute;top:-6px;right:-12px}
+  .shell .page{padding-bottom:96px}
+  .offline-bar{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  .tt-mobile{display:block;margin-top:14px}
+  .tt-weekly{display:none}
+  .tt-weekly.show{display:block}
+  .tt-day-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+  .tt-day-nav button{width:44px;height:44px;border-radius:10px;border:1px solid #e1e7eb;background:#fff;font-size:22px;color:#142f4a;cursor:pointer}
+  .tt-lecture-card{border:1px solid #e1e7eb;border-left:4px solid #159b79;border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+  .tt-lc-time{font-size:13px;color:#159b79;font-weight:600}
+  .tt-lc-subject{font-size:16px;font-weight:600;color:#243746;margin:2px 0}
+}
+@media print{.bottom-nav,.offline-bar,.tt-mobile{display:none!important}.tt-weekly{display:block!important}}

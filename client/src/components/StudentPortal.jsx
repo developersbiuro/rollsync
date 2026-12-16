@@ -14,6 +14,36 @@ import PhoneInput from './PhoneInput.jsx';
 import { PhotoPicker, useStudentPhoto } from './StudentPhoto.jsx';
 import { formatPkPhone } from '../phone.js';
 
+
+function StudentNotifications() {
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  const load = () => api.get('/api/notifications?limit=50')
+    .then((r) => setList(r.notifications || []))
+    .catch((ex) => setErr(ex.message));
+  useEffect(load, []);
+  async function markAll() {
+    try { await api.post('/api/notifications/read-all', {}); } catch { /* list refresh below shows the real state */ }
+    load();
+  }
+  if (list === null && !err) return <div className="card">Loading…</div>;
+  return (
+    <div className="card">
+      <h3>Notifications</h3>
+      {err && <div className="error">{err}</div>}
+      {list && list.length === 0 && <p className="muted">No notifications yet. Timetable changes, attendance decisions and announcements will appear here.</p>}
+      {list && list.some((n) => !n.read) && <p><button className="btn small ghost" onClick={markAll}>Mark all read</button></p>}
+      {(list || []).map((n) => (
+        <div key={n.id} className={`notif-row ${n.read ? '' : 'unread'}`}>
+          <b>{n.title}</b>
+          <div>{n.message}</div>
+          <div className="muted">{String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Calendar({ history }) {
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
@@ -423,6 +453,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       )}
       {tab === 'fingerprint' && <FingerprintStudent />}
       {tab === 'news' && <NewsSection />}
+      {tab === 'notifications' && <StudentNotifications />}
       {tab === 'subjects' && <StudentMySubjects student={sum.student} />}
       {tab === 'semester' && (
         <div>

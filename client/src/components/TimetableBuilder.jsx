@@ -425,6 +425,8 @@ export function MyTimetable({ role }) {
   const [err, setErr] = useState('');
   const [sheet, setSheet] = useState(null);
   const [sheetParams, setSheetParams] = useState(null);
+  const [dayIdx, setDayIdx] = useState(() => Math.min((new Date().getDay() + 6) % 7, 5));
+  const [weekly, setWeekly] = useState(false);
   useEffect(() => {
     api.get('/api/timetable/mine').then((r) => setEntries(r.timetable || [])).catch((ex) => setErr(ex.message));
   }, []);
@@ -472,6 +474,30 @@ export function MyTimetable({ role }) {
         </p>
       )}
       {sheet && <SemesterSheet sheet={sheet} />}
+      {(entries || []).length > 0 && (
+        <div className="tt-mobile no-print">
+          <div className="tt-day-nav">
+            <button aria-label="Previous day" onClick={() => setDayIdx((dayIdx + 5) % 6)}>‹</button>
+            <b>{DAYS[dayIdx]}{DAYS[dayIdx] === DAYS[(new Date().getDay() + 6) % 7] ? ' (Today)' : ''}</b>
+            <button aria-label="Next day" onClick={() => setDayIdx((dayIdx + 1) % 6)}>›</button>
+          </div>
+          {(entries || []).filter((e) => e.day === DAYS[dayIdx])
+            .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)))
+            .map((e) => (
+              <div key={e.id} className="tt-lecture-card">
+                <div className="tt-lc-time">{e.startTime}–{e.endTime}{e.period ? ` · Period ${e.period}` : ''}</div>
+                <div className="tt-lc-subject">{subjectLabel(e)}</div>
+                <div className="muted">{role === 'teacher' ? `${e.programme} · Sem ${e.semester} · ${e.shift}` : e.teacherName}{e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}{e.groupName ? ` · Group ${e.groupName}` : ''}</div>
+              </div>
+            ))}
+          {(entries || []).filter((e) => e.day === DAYS[dayIdx]).length === 0 && (
+            <p className="muted">No lectures scheduled for {DAYS[dayIdx]}.</p>
+          )}
+          <p><button className="btn small ghost" onClick={() => setWeekly(!weekly)}>{weekly ? 'Hide weekly overview' : 'View weekly overview'}</button></p>
+        </div>
+      )}
+
+      <div className={`tt-weekly ${weekly ? 'show' : ''}`}>
       {byDay.map(([day, list]) => (
         <div key={day} style={{ marginTop: 14 }}>
           <b>{day}</b>
@@ -495,6 +521,7 @@ export function MyTimetable({ role }) {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }

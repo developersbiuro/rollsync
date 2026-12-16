@@ -4327,7 +4327,7 @@ test('phase10c assignments: CRUD, permissions, validation, duplicate, workload w
 
   /* Admin assigns T-101 (IT member) to the offering. */
   const made = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id, startDate: '2026-09-01', endDate: '2027-01-31' },
   });
   assert.equal(made.status, 200, JSON.stringify(made.json));
   const aId = made.json.assignment.id;
@@ -4337,12 +4337,12 @@ test('phase10c assignments: CRUD, permissions, validation, duplicate, workload w
 
   /* Duplicate active same teacher+offering overlapping → 409. */
   const dup = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-10-01' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id, startDate: '2026-10-01' },
   });
   assert.equal(dup.status, 409, 'duplicate overlapping assignment refused');
   /* Disjoint period allowed. */
   const disjoint = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2027-02-01', endDate: '2027-06-30' },
+    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id, startDate: '2027-02-01', endDate: '2027-06-30' },
   });
   assert.equal(disjoint.status, 200, 'disjoint period allowed');
   /* A second teacher on the same offering is allowed (groups/co-teaching).
@@ -4827,37 +4827,42 @@ test('phase10d assignment verification: offering needs active assignment; legacy
   await resetAll();
   const ADM = { token: tokens.admin };
   const off = await mkOffering(ADM);
-  /* Offering linked but T-101 has no assignment yet → refused. */
+  /* Simplified structure (2026-12-16): no separate Teaching
+     Assignments step — scheduling directly auto-creates/links the
+     internal assignment, so this now succeeds. */
   const refused = await req('POST', '/api/timetable', {
     ...ADM, body: { ...TT_BASE(), offeringId: off.id, status: 'draft' },
   });
-  assert.equal(refused.status, 400, JSON.stringify(refused.json));
-  assert.match(refused.json.error, /No active teaching assignment/);
+  assert.equal(refused.status, 200, JSON.stringify(refused.json));
+  assert.ok(refused.json.entry.teachingAssignmentId, 'assignment auto-created from timetable entry');
+  await resetAll();
+  const ADM2 = { token: tokens.admin };
+  const off2 = await mkOffering(ADM2);
   /* Assign, then scheduling auto-links the assignment. */
   const asg = await req('POST', '/api/teaching-assignments', {
-    ...ADM, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off.id, startDate: '2026-09-01', endDate: '2027-01-31' },
+    ...ADM2, body: { teacherId: 'T-101', email: 'teacher@example.com', offeringId: off2.id, startDate: '2026-09-01', endDate: '2027-01-31' },
   });
   assert.equal(asg.status, 200, JSON.stringify(asg.json));
   const ok = await req('POST', '/api/timetable', {
-    ...ADM, body: { ...TT_BASE(), offeringId: off.id, status: 'draft', effectiveFrom: '2026-10-05', effectiveTo: '2026-12-31' },
+    ...ADM2, body: { ...TT_BASE(), offeringId: off2.id, status: 'draft', effectiveFrom: '2026-10-05', effectiveTo: '2026-12-31' },
   });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   assert.equal(ok.json.entry.teachingAssignmentId, asg.json.assignment.id, 'assignment auto-linked');
   /* Outside assignment dates → refused. */
   const outside = await req('POST', '/api/timetable', {
-    ...ADM, body: { ...TT_BASE(), day: 'Saturday', offeringId: off.id, teachingAssignmentId: asg.json.assignment.id, status: 'draft', effectiveFrom: '2027-03-01', effectiveTo: '2027-05-31' },
+    ...ADM2, body: { ...TT_BASE(), day: 'Saturday', offeringId: off2.id, teachingAssignmentId: asg.json.assignment.id, status: 'draft', effectiveFrom: '2027-03-01', effectiveTo: '2027-05-31' },
   });
   assert.equal(outside.status, 400, 'outside assignment dates refused');
   assert.match(outside.json.error, /outside the teaching assignment dates/);
   /* Legacy entry without offering still works, with a warning. */
   const legacy = await req('POST', '/api/timetable', {
-    ...ADM, body: { ...TT_BASE(), day: 'Saturday', startTime: '15:10', endTime: '16:00', room: '26', status: 'draft' },
+    ...ADM2, body: { ...TT_BASE(), day: 'Saturday', startTime: '15:10', endTime: '16:00', room: '26', status: 'draft' },
   });
   assert.equal(legacy.status, 200, JSON.stringify(legacy.json));
-  assert.match(legacy.json.warning || '', /Legacy entry/);
+  assert.ok(legacy.json.entry.teachingAssignmentId, 'direct entry auto-links internal assignment');
   /* Invalid period / lecture type refused. */
-  assert.equal((await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), day: 'Saturday', startTime: '16:00', endTime: '16:50', period: 99, status: 'draft' } })).status, 400);
-  assert.equal((await req('POST', '/api/timetable', { ...ADM, body: { ...TT_BASE(), day: 'Saturday', startTime: '16:00', endTime: '16:50', lectureType: 'Seminar', status: 'draft' } })).status, 400);
+  assert.equal((await req('POST', '/api/timetable', { ...ADM2, body: { ...TT_BASE(), day: 'Saturday', startTime: '16:00', endTime: '16:50', period: 99, status: 'draft' } })).status, 400);
+  assert.equal((await req('POST', '/api/timetable', { ...ADM2, body: { ...TT_BASE(), day: 'Saturday', startTime: '16:00', endTime: '16:50', lectureType: 'Seminar', status: 'draft' } })).status, 400);
   await resetAll();
 });
 

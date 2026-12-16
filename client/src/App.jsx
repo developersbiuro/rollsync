@@ -102,6 +102,7 @@ const NAV = {
     { id: 'apply', tab: 'apply', label: 'Apply Leave', icon: 'file', group: 'Leave' },
     { id: 'myleaves', tab: 'leaves', label: 'My Leaves', icon: 'send', group: 'Leave' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'More' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'key', group: 'More' },
   ],
 };
@@ -170,6 +171,12 @@ export default function App() {
   const [notifs, setNotifs] = useState([]);
   const [query, setQuery] = useState('');
   const [loginNotice, setLoginNotice] = useState('');
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true); const off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
 
   /* api.js expires the stored session when a token is definitively
      rejected (after its one silent retry) and fires this event — land
@@ -481,6 +488,17 @@ export default function App() {
           <AppVersionLine />
         </div>
       </div>
+      {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
+      {session.type === 'student' && (
+        <nav className="bottom-nav no-print" aria-label="Student">
+          {[['dashboard','Home','home'],['timetable','Timetable','calendar'],['attendance','Attendance','list'],['notifications','Notifications','bell'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+            <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
+              <span className="bn-ic">{I[icon](20)}{tab === 'notifications' && unread > 0 && <span className="n-badge">{unread}</span>}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   );
 }
