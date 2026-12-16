@@ -1147,6 +1147,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteReason, setDeleteReason] = useState('');
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [deleteRequests, setDeleteRequests] = useState([]);
   const sessionAdminRole = (() => { try { const sess = JSON.parse(localStorage.getItem('qattend_session') || 'null'); return sess && sess.admin ? sess.admin.role : ''; } catch { return ''; } })();
   const isSuperAdmin = role === 'admin' && sessionAdminRole === 'superadmin';
@@ -1259,7 +1260,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
     setMsg(''); setErr('');
     try {
       if (isSuperAdmin) {
-        await api.del(`/api/students/${deleting.id}`);
+        await api.del(`/api/students/${deleting.id}`, { confirmName: deleteConfirmName.trim() });
         setMsg(`Student "${deleting.name}" has been deleted (registered by mistake, no attendance history).`);
       } else {
         const r = await api.post(`/api/students/${deleting.id}/delete-request`, { reason: deleteReason.trim() });
@@ -1463,7 +1464,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {s.active !== false && <ResetCodeButton student={s} />}
               <button type="button" className="btn small" onClick={() => setEditing(editing && editing.id === s.id ? null : s)}>Edit</button>
-              <button type="button" className="btn small red" onClick={() => { setDeleting(s); setDeleteReason(''); }}>Delete</button>
+              <button type="button" className="btn small red" onClick={() => { setDeleting(s); setDeleteReason(''); setDeleteConfirmName(''); }}>Delete</button>
               {isAdmin && (s.active === false
                 ? <button type="button" className="btn small green" onClick={() => setStudentActive(s, true)}>Reactivate</button>
                 : <button type="button" className="btn small red" onClick={() => setStudentActive(s, false)}>Deactivate</button>)}
@@ -1490,12 +1491,16 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <p className="muted">{isSuperAdmin
               ? 'This is only for a student registered by mistake. If the student has attendance history, deletion is blocked — use Deactivate instead.'
               : 'The delete request will go to the Super Admin. The student is deleted only after approval, and a student with attendance history cannot be deleted.'}</p>
+            {isSuperAdmin && (
+              <div><label>Type the student's exact name to confirm</label>
+                <input value={deleteConfirmName} onChange={(e) => setDeleteConfirmName(e.target.value)} placeholder={deleting.name} /></div>
+            )}
             {!isSuperAdmin && (
               <div><label>Reason (optional)</label>
                 <input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Registered twice by mistake" /></div>
             )}
             <div className="row mt-3.5">
-              <button type="button" className="btn red" onClick={confirmDelete}>{isSuperAdmin ? 'Yes, Delete' : 'Send Request'}</button>
+              <button type="button" className="btn red" disabled={isSuperAdmin && deleteConfirmName.trim().toLowerCase() !== deleting.name.trim().toLowerCase()} onClick={confirmDelete}>{isSuperAdmin ? 'Yes, Delete' : 'Send Request'}</button>
               <button type="button" className="btn ghost" onClick={() => setDeleting(null)}>Cancel</button>
             </div>
         </Modal>

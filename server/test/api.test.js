@@ -1441,7 +1441,10 @@ test('phase3 academic structure: CRUD, duplicate rejection, deactivate-instead-o
   assert.equal(deact.json.record.active, false);
   assert.ok(deact.json.dependencies.students >= 2, 'students depending on the department are reported');
   assert.ok(deact.json.dependencies.lectures >= 1, 'lectures depending on the department are reported');
-  assert.equal((await req('DELETE', `/api/academic/departments/${cs.id}`, { token: tokens.admin })).status, 404, 'no hard-delete route exists');
+  // Owner 2026-12-17 guarded delete: route exists but a linked
+  // department refuses (409) and no-confirmation refuses (400).
+  assert.equal((await req('DELETE', `/api/academic/departments/${cs.id}`, { token: tokens.admin })).status, 400, 'delete needs typed-name confirmation');
+  assert.equal((await req('DELETE', `/api/academic/departments/${cs.id}`, { token: tokens.admin, body: { confirmName: 'Computer Science' } })).status, 409, 'linked department cannot be deleted');
   const bootAdmin = await req('GET', '/api/bootstrap', { token: tokens.admin });
   assert.ok(bootAdmin.json.academic.departments.some((d) => d.name === 'Computer Science' && d.active === false), 'admin still sees the deactivated record');
   assert.ok(bootAdmin.json.students.some((x) => x.department === 'Computer Science'), 'student history is preserved');
@@ -2478,11 +2481,14 @@ test('phase6 add-ons: cascading rules, class promotion, subject teachers, grid d
    (G-12), method+markedAt (G-10), nine export types (G-18), rename
    cascade (G-26), leave withdraw (G-16), filters + histories. */
 
-test('phase7 safety: teacher DELETE route gone (404); announce + subject-create audited', async () => {
+test('phase7 safety: teacher guarded DELETE refuses linked teacher; announce + subject-create audited', async () => {
   await resetAll();
   const ADM = { token: tokens.admin };
   const del = await req('DELETE', '/api/teachers/T-103', ADM);
-  assert.equal(del.status, 404, 'DELETE /api/teachers/:id must not exist');
+  assert.equal(del.status, 400, 'teacher delete needs typed-name confirmation');
+  const t103 = (await req('GET', '/api/admin/teachers', ADM)).json.teachers.find((t) => t.teacherId === 'T-103');
+  const delLinked = await req('DELETE', '/api/teachers/T-103', { ...ADM, body: { confirmName: t103.name } });
+  assert.equal(delLinked.status, 409, 'linked teacher cannot be deleted');
   const list = await req('GET', '/api/admin/teachers', ADM);
   assert.ok(list.json.teachers.some((t) => t.teacherId === 'T-103'), 'the teacher record survives the DELETE attempt');
   // Announcement is audited with audience + recipient count

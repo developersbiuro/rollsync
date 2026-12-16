@@ -408,6 +408,16 @@ function TeacherManagement({ data, refresh, goTo }) {
     if (!active) { startDeactivate(t); return; }
     doSetActive(t, true);
   }
+  async function deleteTeacher(t) {
+    setMsg(''); setErr('');
+    const confirmName = confirmDeleteName('teacher', t.name);
+    if (!confirmName) return;
+    try {
+      await api.del(`/api/teachers/${t.teacherId}`, { confirmName });
+      setMsg(`Teacher "${t.name}" (${t.teacherId}) deleted.`);
+      refresh();
+    } catch (ex) { setErr(ex.message); }
+  }
 
   /* Phase 7 (G-07): a teacher's audit trail. The audit endpoint's
      `actor` parameter matches actorId exactly. */
@@ -424,7 +434,7 @@ function TeacherManagement({ data, refresh, goTo }) {
   return (
     <div className="card">
       <h3>Faculty Management — {shownTeachers.length} <HelpButton guide="teachers" /></h3>
-      <p className="muted">Teacher records, profiles, permissions and account lifecycle are managed here. Add a new teacher from the <b>Student Register</b> tab. Teachers are allocated directly in <b>Timetable Management</b> — the legacy checkbox classes below are read-only and still grant access. Teachers are never deleted — deactivation keeps their history.</p>
+      <p className="muted">Teacher records, profiles, permissions and account lifecycle are managed here. Add a new teacher from the <b>Student Register</b> tab. Teachers are allocated directly in <b>Timetable Management</b> — the legacy checkbox classes below are read-only and still grant access. Delete is only for a mistaken teacher account with nothing linked to it; otherwise deactivate to keep history.</p>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
@@ -553,6 +563,7 @@ function TeacherManagement({ data, refresh, goTo }) {
                 {t.active === false
                   ? <button className="btn small amber" onClick={() => setActive(t, true)}>Reactivate</button>
                   : <button className="btn small" onClick={() => setActive(t, false)}>Deactivate</button>}
+                <button className="btn small red" onClick={() => deleteTeacher(t)}>Delete</button>
               </span>
             </td>
           </tr>
@@ -924,6 +935,18 @@ const ACADEMIC_KIND_META = [
   { kind: 'periodTemplates', label: 'Period Templates' },
 ];
 const TEMPLATE_DAY_LABELS = { standard: 'Mon to Thu (standard)', friday: 'Friday', examination: 'Examination', special: 'Special' };
+/* Guarded delete confirmation: type the exact name. Returns the
+   typed name, or null when cancelled/mismatched. Server re-checks
+   the name AND refuses when anything is linked to the record. */
+function confirmDeleteName(label, name) {
+  const typed = window.prompt(`Delete ${label} "${name}" permanently?\n\nThis is only for a record created by mistake. If anything is linked to it (students, timetable, lectures, history), deletion will be refused — use Deactivate instead.\n\nType the exact name to confirm:`);
+  if (typed === null) return null;
+  if (typed.trim().toLowerCase() !== String(name).trim().toLowerCase()) {
+    window.alert(`Name did not match "${name}" — nothing was deleted.`);
+    return null;
+  }
+  return typed.trim();
+}
 function AcademicStructure({ data, refresh }) {
   const [kind, setKind] = useState('departments');
   const blankForm = { name: '', department: '', code: '', programme: '', programmes: [], shared: false, semester: '', typicalSemester: '', session: '', teacherId: '', creditHours: '', theoryHours: '', practicalHours: '', subjectType: 'Theory', shift: '', rollFrom: '', rollTo: '', type: 'Classroom', latitude: '', longitude: '', radiusM: '10', reason: '', dayType: 'standard', periods: [{ number: 1, start: '08:00', end: '08:50' }] };
@@ -1000,10 +1023,23 @@ function AcademicStructure({ data, refresh }) {
     } catch (ex) { setErr(ex.message); }
   }
 
+  async function deleteRecord(r) {
+    setMsg(''); setErr('');
+    const kindLabel = { departments: 'department', programmes: 'programme', sessions: 'session', semesters: 'semester', subjects: 'subject', shifts: 'shift', groups: 'class group', rooms: 'room', periodTemplates: 'period template' }[kind] || 'record';
+    const confirmName = confirmDeleteName(kindLabel, r.name);
+    if (!confirmName) return;
+    try {
+      await api.del(`/api/academic/${kind}/${r.id}`, { confirmName });
+      setMsg(`"${r.name}" deleted.`);
+      if (editingId === r.id) { setEditingId(''); setForm(blank); }
+      refresh();
+    } catch (ex) { setErr(ex.message); }
+  }
+
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Academic Structure <HelpButton guide="academic" /></h3>
-      <p className="muted">Departments, programmes, sessions, semesters, shifts, subjects, class groups, rooms and period templates are managed here — registration forms, filters and reports read these records. Deactivate a value that is no longer offered; it stays on historical records and is never deleted.</p>
+      <p className="muted">Departments, programmes, sessions, semesters, shifts, subjects, class groups, rooms and period templates are managed here — registration forms, filters and reports read these records. Deactivate a value that is no longer offered; it stays on historical records. Delete is only for a record created by mistake — it is refused when anything is linked to it.</p>
       <div className="tabs">
         {ACADEMIC_KIND_META.map((m) => (
           <button key={m.kind} className={kind === m.kind ? 'active' : ''} onClick={() => switchKind(m.kind)}>{m.label}</button>
@@ -1169,6 +1205,7 @@ function AcademicStructure({ data, refresh }) {
               {r.active === false
                 ? <button type="button" className="btn small green" onClick={() => setActive(r, true)}>Reactivate</button>
                 : <button type="button" className="btn small red" onClick={() => setActive(r, false)}>Deactivate</button>}
+              <button type="button" className="btn small red" onClick={() => deleteRecord(r)}>Delete</button>
             </span></td>
           </tr>))}
         </tbody></table>
@@ -1768,7 +1805,7 @@ function Settings({ onReset, msg, data, refresh }) {
         </div>)}
       {tab === 'academic' && (
         <div className="card"><h3>Academic Settings</h3>
-          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; the subject catalogue has its own section. Deactivation preserves history — academic records are never deleted.</p>
+          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; the subject catalogue has its own section. Deactivation preserves history; Delete is only for mistaken records with nothing linked.</p>
           <DemoDataCard refresh={refresh} />
         </div>)}
       {tab === 'timetable' && (
@@ -1831,6 +1868,13 @@ function HolidaysCard() {
     } catch (ex) { setErr(ex.message); }
     finally { setBusy(false); }
   }
+  async function deleteHoliday(h) {
+    setMsg(''); setErr('');
+    const confirmName = confirmDeleteName('holiday', h.name);
+    if (!confirmName) return;
+    try { await api.del(`/api/holidays/${h.id}`, { confirmName }); setMsg(`Holiday "${h.name}" deleted.`); load(); }
+    catch (ex) { setErr(ex.message); }
+  }
   async function setHolidayActive(h, active) {
     setMsg(''); setErr('');
     try {
@@ -1864,9 +1908,10 @@ function HolidaysCard() {
                 <td style={{ whiteSpace: 'nowrap' }}>{h.date}</td>
                 <td>{h.name}</td>
                 <td>{h.active === false ? <span className="chip none">Inactive</span> : <span className="chip present">Active</span>}</td>
-                <td>{h.active === false
+                <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{h.active === false
                   ? <button type="button" className="btn small green" onClick={() => setHolidayActive(h, true)}>Reactivate</button>
-                  : <button type="button" className="btn small red" onClick={() => setHolidayActive(h, false)}>Deactivate</button>}</td>
+                  : <button type="button" className="btn small red" onClick={() => setHolidayActive(h, false)}>Deactivate</button>}
+                  <button type="button" className="btn small red" onClick={() => deleteHoliday(h)}>Delete</button></span></td>
               </tr>))}
             </tbody></table>
         </div>
@@ -1943,6 +1988,16 @@ function HodManagement({ data }) {
     } catch (ex) { setErr(ex.message); }
   }
 
+  async function deleteHod(a) {
+    setMsg(''); setErr('');
+    const confirmName = confirmDeleteName('HOD account', a.name);
+    if (!confirmName) return;
+    try {
+      await api.del(`/api/admins/${a.id}`, { confirmName });
+      setMsg(`HOD account "${a.name}" (${a.loginId}) deleted.`);
+      load();
+    } catch (ex) { setErr(ex.message); }
+  }
   function startEdit(a) {
     setEditId(a.id);
     setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '' });
@@ -1981,7 +2036,7 @@ function HodManagement({ data }) {
     <div>
       <div className="card">
         <h3>Manage HODs — {admins ? admins.filter((a) => a.role === 'hod').length : '…'} <HelpButton guide="hods" /></h3>
-        <p className="muted">An <b>HOD (Head of Department)</b> is a <b>full admin</b> — the whole panel, all departments, all reports — exactly like you. The only thing an HOD cannot do is manage admin accounts: creating, editing, deactivating or resetting HODs, and approving password-reset requests, stays with the Super Admin alone. Accounts are never deleted — deactivation keeps their history.</p>
+        <p className="muted">An <b>HOD (Head of Department)</b> is a <b>full admin</b> — the whole panel, all departments, all reports — exactly like you. The only thing an HOD cannot do is manage admin accounts: creating, editing, deactivating or resetting HODs, and approving password-reset requests, stays with the Super Admin alone. Delete is only for a mistaken HOD account that has never been used; otherwise deactivate to keep history.</p>
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <div className="tbl-wrap">
@@ -2007,6 +2062,7 @@ function HodManagement({ data }) {
                     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button className="btn small ghost" onClick={() => (editId === a.id ? setEditId('') : startEdit(a))}>Edit</button>
                       <button className={`btn small ${a.active === false ? 'amber' : 'red'}`} onClick={() => toggleActive(a)}>{a.active === false ? 'Reactivate' : 'Deactivate'}</button>
+                      <button className="btn small red" onClick={() => deleteHod(a)}>Delete</button>
                     </span>
                   )}</td>
                 </tr>
@@ -2123,6 +2179,13 @@ function FacultiesCard({ data, refresh }) {
     try { await api.post(`/api/faculties/${f.id}/${f.active === false ? 'reactivate' : 'deactivate'}`, {}); refresh(); }
     catch (ex) { setErr(ex.message); }
   }
+  async function deleteFaculty(f) {
+    setMsg(''); setErr('');
+    const confirmName = confirmDeleteName('faculty', f.name);
+    if (!confirmName) return;
+    try { await api.del(`/api/faculties/${f.id}`, { confirmName }); setMsg(`Faculty "${f.name}" deleted.`); refresh(); }
+    catch (ex) { setErr(ex.message); }
+  }
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Faculties</h3>
@@ -2140,6 +2203,7 @@ function FacultiesCard({ data, refresh }) {
           <span className="muted">{f.departmentCount ?? 0} department(s)</span>
           <span className={`chip ${f.active === false ? 'none' : 'present'}`}>{f.active === false ? 'Inactive' : 'Active'}</span>
           <button className="btn small" onClick={() => toggle(f)}>{f.active === false ? 'Reactivate' : 'Deactivate'}</button>
+          <button className="btn small red" onClick={() => deleteFaculty(f)}>Delete</button>
         </div>
       ))}
     </div>

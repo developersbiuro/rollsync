@@ -3390,6 +3390,16 @@ async function studentAttendanceCount(studentId) {
   const rows = await records.attendanceForStudent(studentId);
   return rows.length;
 }
+/* Guarded delete (2026-12-17): attendance is not the only history —
+   leave/dispute/device records also block student deletion. */
+async function studentLinkedCounts(studentId) {
+  return {
+    attendance: await studentAttendanceCount(studentId),
+    leaves: (db().leaves || []).filter((l) => l.studentId === studentId).length,
+    disputes: (db().disputes || []).filter((d) => d.studentId === studentId).length,
+    'registered devices': (db().studentDevices || []).filter((d) => d.studentId === studentId && d.status !== 'Revoked').length,
+  };
+}
 async function performStudentDelete(st, req, via) {
   const snapshot = { id: st.id, name: st.name, collegeRoll: st.collegeRoll, gcRoll: st.gcRoll, department: st.department, program: st.program, session: st.session, semester: st.semester, shift: st.shift };
   db().students = db().students.filter((x) => x.id !== st.id);
@@ -3462,8 +3472,9 @@ app.post('/api/student-delete-requests/:id/approve', ah(async (req, res) => {
     store.persist();
     return res.json({ ok: true, request, alreadyGone: true });
   }
-  if ((await studentAttendanceCount(st.id)) > 0) {
-    return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true });
+  const linked = await studentLinkedCounts(st.id);
+  if (Object.values(linked).some((v) => v > 0)) {
+    return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true, dependencies: linked });
   }
   await performStudentDelete(st, req, `approved request ${request.id} by ${request.requestedByName}`);
   request.status = 'Approved'; request.decidedByName = req.actor.name; request.decidedAt = new Date().toISOString();
@@ -3514,8 +3525,13 @@ app.delete('/api/students/:id', ah(async (req, res) => {
   }
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
-  if ((await studentAttendanceCount(st.id)) > 0) {
-    return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true });
+  if (req.body && req.body.confirmName !== undefined
+    && String(req.body.confirmName).trim().toLowerCase() !== String(st.name).trim().toLowerCase()) {
+    return res.status(400).json({ ok: false, error: `Confirmation name does not match "${st.name}" — nothing was deleted.` });
+  }
+  const linked = await studentLinkedCounts(st.id);
+  if (Object.values(linked).some((v) => v > 0)) {
+    return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true, dependencies: linked });
   }
   const snapshot = await performStudentDelete(st, req, 'Super Admin direct');
   res.json({ ok: true, deleted: snapshot });
@@ -6181,6 +6197,25 @@ app.put('/api/holidays/:id', ah(async (req, res) => {
   });
   store.persist();
   res.json({ ok: true, holiday });
+}));
+
+app.delete('/api/holidays/:id', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const holiday = holidaysList().find((h) => h.id === req.params.id);
+  if (!holiday) return res.status(404).json({ ok: false, error: 'Holiday not found' });
+  const typed = String((req.body && req.body.confirmName) || '').trim();
+  if (typed.toLowerCase() !== String(holiday.name).trim().toLowerCase()) {
+    return res.status(400).json({ ok: false, error: `Type the exact name "${holiday.name}" to confirm deletion.` });
+  }
+  const cancelled = (await records.listLectures()).filter((l) => l.date === holiday.date && l.cancelReason === 'Holiday').length;
+  if (cancelled > 0) {
+    return res.status(409).json({ ok: false, deleteBlocked: true, dependencies: { 'lectures cancelled for this holiday': cancelled },
+      error: `Cannot delete holiday "${holiday.name}" — ${cancelled} lecture(s) were cancelled because of it. Use Deactivate instead.` });
+  }
+  db().holidays = holidaysList().filter((h) => h.id !== holiday.id);
+  await addAudit({ type: 'holiday-delete', ...auditActor(req), reason: `Holiday deleted (mistaken record): ${holiday.name} on ${holiday.date}` });
+  store.persist(); await store.saveNow();
+  res.json({ ok: true, deleted: { id: holiday.id, name: holiday.name, date: holiday.date } });
 }));
 
 /* ------------------------- Lecture lifecycle ------------------------ */
@@ -12993,6 +13028,195 @@ function subjectNameClash(name, department, shared, selfId) {
 const subjectNameClashError = (clash, name, department) => (clash && clash.department !== department
   ? `"${name}" already exists in the shared university-wide Subject Catalogue — the same subject is used for every programme and class from that one record. Pick it directly in Timetable Management instead of creating a duplicate.`
   : `A subject named "${name}" already exists in the Subject Catalogue.`);
+
+/* Owner 2026-12-17: guarded hard DELETE for mistaken records
+   (department/teacher/student/subject/room/group/etc — "sirf
+   deactivate se kaam nahi chalna"). Delete is allowed ONLY when
+   nothing references the record; any linked student/teacher/
+   timetable/lecture/offering/assignment/history blocks it with the
+   reasons listed and Deactivate as the guidance. Historical
+   attendance and audit are never deleted. Confirmation = the
+   caller must send confirmName exactly matching the record name. */
+const deleteNameEq = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+function deleteConfirmError(req, expected) {
+  const got = String((req.body && req.body.confirmName) || '').trim();
+  if (!got) return `Type the exact name "${expected}" to confirm deletion.`;
+  if (!deleteNameEq(got, expected)) return `Confirmation name does not match "${expected}" — nothing was deleted.`;
+  return null;
+}
+function deleteBlocked(res, label, name, dependencies) {
+  const reasons = Object.entries(dependencies).filter(([, v]) => v > 0)
+    .map(([k, v]) => `${v} ${k}`);
+  return res.status(409).json({
+    ok: false, deleteBlocked: true, dependencies,
+    error: `Cannot delete ${label} "${name}" — it is linked to ${reasons.join(', ')}. Deleting it would break those records/history. Use Deactivate instead, or remove/reassign the linked records first.`,
+  });
+}
+async function academicDeleteDependencies(kind, rec) {
+  const deps = { ...(await academicDependencies(kind, rec)) };
+  const add = (k, n) => { if (n > 0) deps[k] = Math.max(deps[k] || 0, n); };
+  const name = rec.name;
+  const lectures = await records.listLectures();
+  const tt = timetableList();
+  const fieldOf = { departments: 'department', programmes: 'programme', sessions: 'session', semesters: 'semester', shifts: 'shift' };
+  if (fieldOf[kind]) {
+    add('timetable entries', tt.filter((e) => deleteNameEq(e[fieldOf[kind]], name)).length);
+    add('lectures', lectures.filter((l) => deleteNameEq(l[fieldOf[kind]], name)).length);
+  }
+  if (kind === 'departments') {
+    add('programmes', academicList('programmes').filter((p) => deleteNameEq(p.department, name)).length);
+    add('subjects', db().subjects.filter((s) => deleteNameEq(s.department, name)).length);
+    add('teachers', db().teachers.filter((t) => deleteNameEq(t.department, name)
+      || (t.departmentMemberships || []).some((d) => deleteNameEq(d, name))
+      || (t.assignments || []).some((a) => deleteNameEq(a.department, name))
+      || (t.responsibilities || []).some((r) => deleteNameEq(r.department, name))).length);
+    add('class groups', academicList('groups').filter((g) => deleteNameEq(g.department, name)).length);
+    add('HOD accounts', (db().admins || []).filter((a) => deleteNameEq(a.department, name)).length);
+  }
+  if (kind === 'programmes') {
+    add('subjects', db().subjects.filter((s) => deleteNameEq(s.programme, name)
+      || (s.programmes || []).some((p) => deleteNameEq(p, name))).length);
+    add('class groups', academicList('groups').filter((g) => deleteNameEq(g.programme, name)).length);
+    add('teacher responsibilities', db().teachers.filter((t) => (t.responsibilities || []).some((r) => deleteNameEq(r.program, name))).length);
+  }
+  if (kind === 'sessions' || kind === 'shifts') {
+    add('teacher assignments', db().teachers.filter((t) => (t.assignments || []).some((a) => deleteNameEq(a[fieldOf[kind]], name))).length);
+    add('class groups', academicList('groups').filter((g) => deleteNameEq(g[fieldOf[kind]], name)).length);
+  }
+  if (kind === 'semesters') {
+    add('class groups', academicList('groups').filter((g) => deleteNameEq(g.semester, name)).length);
+  }
+  if (kind === 'subjects') {
+    add('timetable entries', tt.filter((e) => e.subjectId === rec.id || deleteNameEq(e.subject, name)).length);
+    add('lectures', lectures.filter((l) => l.subjectId === rec.id || deleteNameEq(l.subject, name)).length);
+    add('teacher assignments', db().teachers.filter((t) => (t.assignments || []).some((a) => (a.subjects || []).some((s) => deleteNameEq(s, name)))
+      || (t.responsibilities || []).some((r) => r.subjectId === rec.id)).length);
+  }
+  if (kind === 'groups') {
+    add('timetable entries', tt.filter((e) => e.groupId === rec.id).length);
+    add('lectures', lectures.filter((l) => l.groupId === rec.id).length);
+  }
+  if (kind === 'rooms') {
+    add('lectures', lectures.filter((l) => l.roomId === rec.id || deleteNameEq(l.room, name)).length);
+  }
+  if (kind === 'periodTemplates') {
+    /* A template is configuration, not history — but deleting the
+       only active template for a shift that has timetable entries
+       would break lecture generation times. */
+    const others = academicList('periodTemplates').filter((t) => t.id !== rec.id && t.active !== false
+      && deleteNameEq(t.shift, rec.shift) && (t.dayType || 'standard') === (rec.dayType || 'standard'));
+    if (!others.length && rec.shift) {
+      add('timetable entries using this shift (no other period template)', tt.filter((e) => deleteNameEq(e.shift, rec.shift)).length);
+    }
+  }
+  return deps;
+}
+app.delete('/api/academic/:kind/:id', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const kind = req.params.kind;
+  const meta = ACADEMIC_KINDS[kind];
+  if (!meta) return res.status(404).json({ ok: false, error: `Unknown academic kind "${kind}".` });
+  const list = academicList(kind);
+  const rec = list.find((x) => x.id === req.params.id);
+  if (!rec) return res.status(404).json({ ok: false, error: `${meta.label} not found.` });
+  const confirmErr = deleteConfirmError(req, rec.name);
+  if (confirmErr) return res.status(400).json({ ok: false, error: confirmErr });
+  const dependencies = await academicDeleteDependencies(kind, rec);
+  if (Object.values(dependencies).some((v) => v > 0)) return deleteBlocked(res, meta.label.toLowerCase(), rec.name, dependencies);
+  const snapshot = { id: rec.id, name: rec.name, kind };
+  const idx = list.indexOf(rec);
+  list.splice(idx, 1);
+  if (!(await flushMutation(res))) { list.splice(idx, 0, rec); return; }
+  await addAudit({
+    type: 'academic-delete', ...auditActor(req),
+    reason: `${meta.label} deleted (mistaken record, no linked data): ${rec.name} (${rec.id})`,
+  });
+  store.persist();
+  await store.saveNow();
+  res.json({ ok: true, deleted: snapshot });
+}));
+
+/* Teacher hard delete: same guard — only a mistaken, unused
+   teacher account (no timetable/lectures/subjects/assignments/
+   responsibilities/teacher-attendance) can be deleted. */
+app.delete('/api/teachers/:id', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const t = db().teachers.find((x) => x.id === req.params.id || x.teacherId === req.params.id);
+  if (!t) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+  const confirmErr = deleteConfirmError(req, t.name);
+  if (confirmErr) return res.status(400).json({ ok: false, error: confirmErr });
+  const lectures = await records.listLectures();
+  const assignments = await records.listTeachingAssignments();
+  const teacherAttendance = await records.listTeacherAttendance();
+  const dependencies = {
+    'timetable entries': timetableList().filter((e) => e.teacherId === t.teacherId).length,
+    lectures: lectures.filter((l) => l.teacherId === t.teacherId).length,
+    'teaching assignments': assignments.filter((a) => a.teacherId === t.teacherId).length,
+    subjects: db().subjects.filter((s) => s.teacherId === t.teacherId).length,
+    'legacy class assignments': (t.assignments || []).length,
+    responsibilities: (t.responsibilities || []).length,
+    'teacher attendance records': teacherAttendance.filter((r) => r.teacherId === t.teacherId).length,
+    'leave/reschedule records': (db().teacherLeaves || []).filter((r) => r.teacherId === t.teacherId).length
+      + (db().lectureRescheduleRequests || []).filter((r) => r.teacherId === t.teacherId).length,
+  };
+  if (Object.values(dependencies).some((v) => v > 0)) return deleteBlocked(res, 'teacher', t.name, dependencies);
+  const snapshot = { id: t.id, teacherId: t.teacherId, name: t.name, department: t.department };
+  db().teachers = db().teachers.filter((x) => x !== t);
+  await sessions.removeForUser('teacher', t.teacherId);
+  await addAudit({
+    type: 'teacher-delete', ...auditActor(req),
+    reason: `Teacher deleted (mistaken account, no linked data): ${t.name} (${t.teacherId})`,
+  });
+  store.persist();
+  await store.saveNow();
+  res.json({ ok: true, deleted: snapshot });
+}));
+
+/* Faculty hard delete: only when no department is linked. */
+app.delete('/api/faculties/:id', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const faculty = facultiesList().find((f) => f.id === req.params.id);
+  if (!faculty) return res.status(404).json({ ok: false, error: 'Faculty not found.' });
+  const confirmErr = deleteConfirmError(req, faculty.name);
+  if (confirmErr) return res.status(400).json({ ok: false, error: confirmErr });
+  const dependencies = { departments: academicList('departments').filter((d) => d.facultyId === faculty.id).length };
+  if (dependencies.departments > 0) return deleteBlocked(res, 'faculty', faculty.name, dependencies);
+  db().faculties = facultiesList().filter((f) => f.id !== faculty.id);
+  await addAudit({
+    type: 'faculty-delete', ...auditActor(req),
+    reason: `Faculty deleted (mistaken record, no linked departments): ${faculty.name} (${faculty.id})`,
+  });
+  store.persist();
+  await store.saveNow();
+  res.json({ ok: true, deleted: { id: faculty.id, name: faculty.name } });
+}));
+
+/* HOD account hard delete: Super Admin only, never the root/self,
+   only an unused mistaken account (no audit actions on record). */
+app.delete('/api/admins/:id', ah(async (req, res) => {
+  if (!requireSuperAdmin(req, res)) return;
+  const target = (db().admins || []).find((a) => a.id === req.params.id || a.loginId === req.params.id);
+  if (!target) return res.status(404).json({ ok: false, error: 'Admin account not found.' });
+  if (target.role === 'superadmin') return res.status(403).json({ ok: false, error: 'The Super Admin account can never be deleted.' });
+  if (req.actor.record && target.id === req.actor.record.id) return res.status(403).json({ ok: false, error: 'You cannot delete your own account.' });
+  const confirmErr = deleteConfirmError(req, target.name);
+  if (confirmErr) return res.status(400).json({ ok: false, error: confirmErr });
+  const auditRows = await records.listAudit();
+  const dependencies = {
+    'recorded actions (audit history)': auditRows.filter((a) => a.actorId === target.id || a.actorId === target.loginId).length,
+    'password reset requests': (db().adminResetRequests || []).filter((r) => r.adminId === target.id || r.loginId === target.loginId).length,
+  };
+  if (Object.values(dependencies).some((v) => v > 0)) return deleteBlocked(res, 'HOD account', target.name, dependencies);
+  db().admins = db().admins.filter((a) => a.id !== target.id);
+  await sessions.removeForUser('admin', target.id);
+  await addAudit({
+    type: 'admin-delete', ...auditActor(req),
+    reason: `HOD account deleted (mistaken account, no recorded actions): ${target.name} (${target.loginId})`,
+  });
+  store.persist();
+  await store.saveNow();
+  res.json({ ok: true, deleted: { id: target.id, loginId: target.loginId, name: target.name } });
+}));
 
 /* Phase 7 (G-04): pre-deactivation dependency check — the counts a
    record carries BEFORE anyone deactivates it, so the client can
