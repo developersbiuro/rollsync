@@ -168,6 +168,16 @@ export function TimetableBuilder({ data }) {
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
 
+  async function archiveDrafts() {
+    if (!window.confirm(`Archive ${drafts.length} draft entr${drafts.length === 1 ? 'y' : 'ies'}?\n\nArchived entries leave all views; history is preserved and nothing is deleted.`)) return;
+    setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r = await api.post('/api/timetable/archive', { ids: drafts.map((d) => d.id), reason: 'Archived drafts from Timetable Builder' });
+      setMsg(`${r.archived} draft entr${r.archived === 1 ? 'y' : 'ies'} archived.`);
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+
   async function act(e, action) {
     setErr(''); setMsg(''); setBusy(true);
     try {
@@ -222,6 +232,7 @@ export function TimetableBuilder({ data }) {
         <div className="ok" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <span><b>{drafts.length} draft entr{drafts.length === 1 ? 'y' : 'ies'}</b> still to publish — drafts are hidden from students/teachers.</span>
           <button className="primary" disabled={busy} onClick={publishAll}>Publish Timetable</button>
+          <button className="btn ghost" disabled={busy} onClick={archiveDrafts}>Archive Drafts</button>
         </div>
       )}
       {publications.length > 0 && (

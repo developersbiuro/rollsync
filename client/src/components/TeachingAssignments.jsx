@@ -23,7 +23,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
   const [cls, setCls] = useState(BLANK_CLASS);
   const [form, setForm] = useState({
     teacherId: preset?.teacherId || preset?.convertScope?.teacherId || '', offeringId: preset?.offeringId || '',
-    startDate: '', endDate: '', status: 'Active',
+    startDate: '', endDate: '', status: 'Active', assignmentRole: 'Lead Teacher',
   });
   /* Phase 10F: "Assign Teacher & Schedule" — same class/subject/
      teacher fields, plus day-block + period + room, saved in one
@@ -118,7 +118,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
     const payload = {
       teacherId: form.teacherId, offeringId: form.offeringId,
       startDate: form.startDate || null, endDate: form.endDate || null,
-      status: form.status, workloadOverride,
+      status: form.status, assignmentRole: form.assignmentRole || 'Lead Teacher', workloadOverride,
     };
     try {
       if (editingId) await api.put(`/api/teaching-assignments/${editingId}`, payload);
@@ -306,6 +306,13 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
               <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 <option>Active</option>
                 <option>Inactive</option>
+              </select>
+            </div>
+            <div>
+              <label>Assignment Role</label>
+              <select value={form.assignmentRole || 'Lead Teacher'} onChange={(e) => setForm({ ...form, assignmentRole: e.target.value })}>
+                <option>Lead Teacher</option>
+                <option>Co-teacher</option>
               </select>
             </div>
           </div>

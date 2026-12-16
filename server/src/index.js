@@ -3043,6 +3043,41 @@ app.post('/api/students/bulk', async (req, res) => {
    itself (stats.js), so past-semester rows do not move. The final
    semester of a programme (BS: 8th, ADP: 4th — the cascade rule)
    cannot be promoted past. */
+
+/* Workflow gap pass: central Semester Promotion preview — eligibility
+   checked and shown BEFORE any change; promotion itself stays the one
+   central action (no duplicate promotion elsewhere). */
+app.post('/api/classes/promote-semester/preview', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const b = req.body || {};
+  const department = String(b.department || '').trim();
+  const programme = String(b.programme || b.program || '').trim();
+  const session = String(b.session || '').trim();
+  const shift = String(b.shift || '').trim();
+  const fromSemester = String(b.fromSemester || '').trim();
+  for (const [f, v] of [['department', department], ['programme', programme], ['session', session], ['shift', shift], ['fromSemester', fromSemester]]) {
+    if (!v) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
+  }
+  const fromIdx = SEMESTER_VALUES.indexOf(fromSemester);
+  if (fromIdx < 0) return res.status(400).json({ ok: false, error: `Invalid semester "${fromSemester}".` });
+  if (req.actor.role === 'teacher' && !scopeAssigned(req.actor.record, { department, programme, session, semester: fromSemester, shift }, await loadTeachingAssignments())) {
+    return res.status(403).json({ ok: false, error: 'You can only promote classes assigned to you.' });
+  }
+  const max = semesterMaxForProgramme(programme);
+  const isFinal = fromIdx + 1 >= max;
+  const inClass = db().students.filter((st) => st.department === department && st.program === programme && st.session === session && st.shift === shift && (st.semester || '7th') === fromSemester);
+  const eligible = inClass.filter((st) => st.active !== false);
+  res.json({ ok: true, department, programme, session, shift, fromSemester,
+    toSemester: isFinal ? null : SEMESTER_VALUES[fromIdx + 1], isFinal,
+    eligibleCount: isFinal ? 0 : eligible.length,
+    ineligible: [
+      ...(isFinal ? [{ reason: `${programme} ends at the ${SEMESTER_VALUES[max - 1]} semester — final-semester class cannot be promoted.` }] : []),
+      ...inClass.filter((st) => st.active === false).map((st) => ({ collegeRoll: st.collegeRoll, name: st.name, reason: 'Deactivated student — not promoted.' })),
+    ],
+    students: eligible.map((st) => ({ collegeRoll: st.collegeRoll, name: st.name })),
+    historyNote: 'Attendance history, lectures and percentages are never changed by promotion.' });
+}));
+
 app.post('/api/classes/promote-semester', ah(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const b = req.body || {};
@@ -4492,8 +4527,8 @@ async function validateTimetable(b, selfId, opts = {}) {
   if (!['Theory', 'Practical'].includes(entry.lectureType)) {
     return { status: 400, error: 'Lecture type must be Theory or Practical.' };
   }
-  if (entry.status && !['draft', 'published'].includes(entry.status)) {
-    return { status: 400, error: 'Status must be draft or published.' };
+  if (entry.status && !['draft', 'published', 'archived'].includes(entry.status)) {
+    return { status: 400, error: 'Status must be draft, published or archived.' };
   }
   const teacher = db().teachers.find((t) => t.teacherId === entry.teacherId);
   if (!teacher) return { status: 400, error: `Teacher "${entry.teacherId}" does not exist.` };
@@ -4865,11 +4900,34 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
    every active draft when no ids are sent): each is re-validated,
    lectures generate, affected teachers get ONE in-app notification
    each, and a publication record + audit entry are preserved. */
+
+/* Workflow gap pass: archive timetable entries (draft/published ->
+   archived). Archived entries leave student/teacher views and lecture
+   generation; history/revisions are preserved, nothing is deleted. */
+app.post('/api/timetable/archive', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
+  if (!ids || !ids.length) return res.status(400).json({ ok: false, error: 'Choose timetable entries to archive.' });
+  const targets = timetableList().filter((e) => ids.includes(e.id) && e.status !== 'archived');
+  if (!targets.length) return res.status(400).json({ ok: false, error: 'No archivable timetable entries found.' });
+  const now = new Date().toISOString();
+  for (const e of targets) {
+    e.revisions = Array.isArray(e.revisions) ? e.revisions : [];
+    e.revisions.push({ at: now, by: req.actor.name || req.actor.id, change: `Archived (was ${e.status || 'published'})`, reason: String(req.body.reason || '').trim() || 'Archived from Timetable Management' });
+    e.status = 'archived'; e.archivedAt = now; e.archivedBy = req.actor.name || req.actor.id;
+  }
+  await addAudit({ type: 'timetable-archive', ...auditActor(req),
+    reason: `Timetable archived: ${targets.length} entr${targets.length === 1 ? 'y' : 'ies'} (${targets.slice(0, 8).map((e) => `${e.subject} ${e.day} ${e.startTime}`).join('; ')})` });
+  store.persist();
+  res.json({ ok: true, archived: targets.length });
+}));
+
 app.post('/api/timetable/publish', ah(async (req, res) => {
   invalidateDataView();
   if (!requireAdmin(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
-  const drafts = timetableList().filter((e) => e.active !== false && !entryPublished(e)
+  const drafts = timetableList().filter((e) => e.active !== false && (e.status || 'published') === 'draft'
     && (!ids || ids.includes(e.id)));
   if (!drafts.length) return res.status(400).json({ ok: false, error: 'No draft timetable entries to publish.' });
   for (const e of drafts) {
@@ -5058,7 +5116,7 @@ const ttSame = (a, b) => String(a || '').toLowerCase() === String(b || '').toLow
 
 function ttConflictScan(entries) {
   const conflicts = [];
-  const active = entries.filter((e) => e.active !== false);
+  const active = entries.filter((e) => e.active !== false && e.status !== 'archived');
   for (const e of active) {
     if (!e.teacherId) conflicts.push({ severity: 'critical', type: 'missing-teacher', entryId: e.id, message: `${e.subject} (${e.day} ${e.startTime}) has no teacher assigned.` });
     if (!e.room) conflicts.push({ severity: 'warning', type: 'missing-room', entryId: e.id, message: `${e.subject} (${e.day} ${e.startTime}, ${e.programme} Sem ${e.semester}) has no room assigned.` });
@@ -5174,7 +5232,7 @@ app.get('/api/timetable/management', ah(async (req, res) => {
     const k = ttScopeKey(e);
     if (!docMap.has(k)) docMap.set(k, { session: e.session, semester: e.semester, shift: e.shift, entries: 0, published: 0, draft: 0, programmes: new Set(), teachers: new Set(), updatedAt: '' });
     const d = docMap.get(k);
-    d.entries++; if (entryPublished(e)) d.published++; else d.draft++;
+    d.entries++; if (entryPublished(e)) d.published++; else if (e.status === 'draft') d.draft++;
     d.programmes.add(e.programme); d.teachers.add(e.teacherId);
     const at = e.publishedAt || e.createdAt || '';
     if (at > d.updatedAt) d.updatedAt = at;
@@ -5193,7 +5251,8 @@ app.get('/api/timetable/management', ah(async (req, res) => {
       draftTimetables: documents.filter((d) => d.draft > 0).length,
       activeSemesters: new Set(all.filter(entryPublished).map((e) => `${e.session}|${e.semester}`)).size,
       scheduledLectures: all.filter(entryPublished).length,
-      draftEntries: all.filter((e) => !entryPublished(e)).length,
+      draftEntries: all.filter((e) => (e.status || 'published') === 'draft').length,
+      archivedEntries: all.filter((e) => e.status === 'archived').length,
       teacherConflicts: conflicts.filter((c) => c.type === 'teacher-clash').length,
       roomConflicts: conflicts.filter((c) => c.type === 'room-clash').length,
       groupConflicts: conflicts.filter((c) => c.type === 'group-clash').length,
@@ -9276,6 +9335,12 @@ async function teachingAssignmentFields(b, base) {
   if (b.status !== undefined) status = String(b.status || '').trim();
   else if (b.active !== undefined) status = b.active === false ? 'Inactive' : 'Active';
   if (!['Active', 'Inactive'].includes(status)) return { error: 'Teaching assignment status must be Active or Inactive.' };
+  /* Co-teaching (workflow gap pass): a second teacher on the same
+     offering is a Co-teacher; duplicate rule is per teacher+offering,
+     so co-teaching never creates an accidental duplicate. */
+  let assignmentRole = cur.assignmentRole || 'Lead Teacher';
+  if (b.assignmentRole !== undefined) assignmentRole = String(b.assignmentRole || '').trim();
+  if (!['Lead Teacher', 'Co-teacher'].includes(assignmentRole)) return { error: 'Assignment role must be Lead Teacher or Co-teacher.' };
   const ov = offeringView(offering);
   return {
     teacher, offering,
@@ -9287,7 +9352,7 @@ async function teachingAssignmentFields(b, base) {
       department: offering.department, programme: offering.programme,
       session: offering.session, semester: offering.semester, shift: offering.shift,
       groupId: offering.groupId || null, groupName: ov.groupName || '',
-      startDate, endDate, status, active: status === 'Active',
+      startDate, endDate, status, active: status === 'Active', assignmentRole,
     },
   };
 }

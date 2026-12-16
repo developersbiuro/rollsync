@@ -1455,7 +1455,8 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (k, v) => setSel((s) => ({ ...s, [k]: v }));
+  const [preview, setPreview] = useState(null);
+  const set = (k, v) => { setPreview(null); setSel((s) => ({ ...s, [k]: v })); };
   const onDept = (v) => {
     const progs = programmesForDepartment(data, v);
     setSel((s) => ({ ...s, department: v, programme: progs.includes(s.programme) ? s.programme : '', fromSemester: '' }));
@@ -1471,6 +1472,11 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
   const count = ready ? data.students.filter((s) => s.active !== false && s.department === sel.department && s.program === sel.programme && s.session === sel.session && s.shift === sel.shift && (s.semester || '7th') === sel.fromSemester).length : 0;
   const nextSubjects = toSemester ? (data.subjects || []).filter((s) => (s.programme || '') === sel.programme && (s.semester || '') === toSemester) : [];
 
+  async function loadPreview() {
+    setMsg(''); setErr(''); setBusy(true);
+    try { setPreview(await api.post('/api/classes/promote-semester/preview', sel)); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
   async function promote() {
     if (!ready || isFinal) return;
     if (!window.confirm(`Promote this class to the next semester?\n\n${sel.department} / ${sel.programme} / ${sel.session} / ${sel.shift}\n${sel.fromSemester} → ${toSemester}\n${count} active student(s) will move to the ${toSemester} semester.\n\nAttendance history, lectures and percentages are NOT changed.`)) return;
@@ -1530,7 +1536,14 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
                   ? nextSubjects.map((s) => s.name).join(', ')
                   : `none recorded yet — add them under Academic Structure / Register (subjects with programme ${sel.programme} and semester ${toSemester}).`}
               </p>
-              <button type="button" className="btn amber" onClick={promote} disabled={busy || count === 0}>{busy ? 'Promoting…' : `Promote ${count} student(s) to ${toSemester} Semester`}</button>
+              {!preview && <button type="button" className="btn" onClick={loadPreview} disabled={busy || count === 0}>{busy ? 'Checking…' : 'Preview Promotion'}</button>}
+              {preview && (
+                <div style={{ margin: '8px 0' }}>
+                  <p style={{ margin: '4px 0' }}><b>{preview.eligibleCount}</b> eligible student(s): {preview.students.map((st) => `${st.name} (${st.collegeRoll})`).join(', ') || 'none'}.</p>
+                  {preview.ineligible.length > 0 && <p className="muted" style={{ margin: '4px 0' }}>Not promoted: {preview.ineligible.map((x) => `${x.name ? `${x.name} (${x.collegeRoll}) — ` : ''}${x.reason}`).join(' ')}</p>}
+                  <button type="button" className="btn amber" onClick={promote} disabled={busy || preview.eligibleCount === 0}>{busy ? 'Promoting…' : `Confirm — Promote ${preview.eligibleCount} student(s) to ${toSemester} Semester`}</button>
+                </div>
+              )}
               {count === 0 && <span className="muted" style={{ marginLeft: 8 }}>No active students match this class + semester.</span>}
             </>
           )}
