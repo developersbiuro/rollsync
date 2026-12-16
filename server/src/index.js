@@ -6254,7 +6254,10 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
   const lecture = await loadLectureForAction(req, res);
   if (!lecture) return;
   const status = lectureStatus(lecture);
-  if (status === 'Open') return res.json({ ok: true, lecture, alreadyOpen: true });
+  if (status === 'Open') {
+    const automaticAttendance = await daEnsureAutomaticSession(req, lecture, { teacherLocation: (req.body || {}).teacherLocation || null });
+    return res.json({ ok: true, lecture, alreadyOpen: true, automaticAttendance });
+  }
   if (status === 'Closed') return res.status(409).json({ ok: false, error: 'Lecture closed — only the Super Admin can reopen it.' });
   if (status === 'Cancelled') return res.status(409).json({ ok: false, error: 'Lecture cancelled — it cannot be opened.' });
   const updated = await records.updateLecture(lecture.id, {
@@ -6265,8 +6268,13 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
     lectureId: lecture.id, ...lectureSnapshot(lecture),
     reason: `Lecture opened: ${lecture.subject} (${lecture.date})`,
   });
+  /* Automatic attendance (owner): opening/starting the lecture is
+     the trigger — backend creates the GPS session from the
+     teacher's foreground location (10 m radius) and notifies the
+     enrolled students. No separate teacher step. */
+  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null });
   store.persist();
-  res.json({ ok: true, lecture: updated });
+  res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
 
 app.post('/api/lectures/:id/close', ah(async (req, res) => {
@@ -6331,7 +6339,8 @@ app.post('/api/lectures/:id/close', ah(async (req, res) => {
   /* Phase 5: closure finalises the register — anyone this lecture
      pushed below the threshold gets his (single, unstacked) warning. */
   for (const s of roster) { if (isActive(s)) await maybeWarnLowAttendance(s.id); }
-  res.json({ ok: true, lecture: updated, counts, markedAbsent });
+  const automaticAttendance = await daCloseAutomaticSession(req, updated);
+  res.json({ ok: true, lecture: updated, counts, markedAbsent, automaticAttendance });
 }));
 
 app.post('/api/lectures/:id/cancel', ah(async (req, res) => {
@@ -6375,8 +6384,9 @@ app.post('/api/lectures/:id/reopen', ah(async (req, res) => {
     type: 'lecture-reopen', ...auditActor(req),
     lectureId: lecture.id, ...lectureSnapshot(lecture), reason,
   });
+  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null });
   store.persist();
-  res.json({ ok: true, lecture: updated });
+  res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
 
 /* Phase 7 (G-02): reassign ONE lecture to another teacher. Admin
@@ -8148,7 +8158,7 @@ function daWithCheckInLock(studentId, fn) {
 app.get('/api/digital-attendance/status', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
   const out = {
-    ok: true, digitalAttendanceEnabled: daEnabled(),
+    ok: true, digitalAttendanceEnabled: daEnabled(), automaticAttendance: daEnabled(), centreSource: 'teacher-location', radiusM: 10,
     dynamicQrActive: dqEnabled(), qrCardsActive: true,
     attestation: { playIntegrityConfigured: attestation.playIntegrityConfigured(), appAttestConfigured: attestation.appAttestConfigured(),
       status: (attestation.playIntegrityConfigured() || attestation.appAttestConfigured()) ? 'configured-unverified' : 'not-configured',
@@ -8184,7 +8194,7 @@ app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
   const d = daData();
   const sameKey = d.studentDevices.find((x) => x.publicKeyPem === parsed.pem && x.status !== 'Revoked');
   if (sameKey && sameKey.studentId !== student.id)
-    return res.status(409).json({ ok: false, code: 'KEY_IN_USE', error: 'This device credential is already registered to another student.' });
+    return res.status(409).json({ ok: false, code: 'DEVICE_BOUND_OTHER_STUDENT', error: 'This mobile is already bound to another student — one mobile can be used by only one student for attendance. Use your own registered mobile, or ask Admin/HOD for an approved device replacement.' });
   if (sameKey) return res.json({ ok: true, device: daDeviceView(sameKey), alreadyRegistered: true });
   const existing = daActiveDevice(student.id);
   d.counters.studentDevice = (d.counters.studentDevice || 0) + 1;
@@ -8226,6 +8236,31 @@ app.post('/api/digital-attendance/devices/:id/revoke', ah(async (req, res) => {
   dev.status = 'Revoked'; dev.primary = false; dev.revokedAt = new Date().toISOString();
   dev.revocationReason = String((req.body || {}).reason || 'Revoked').slice(0, 300);
   await daSecurityEvent(req, 'device-revoked', { studentId: dev.studentId, studentName: dev.studentName, collegeRoll: dev.collegeRoll, deviceId: dev.id, reason: `Attendance device ${dev.id} revoked for ${dev.studentName} (${dev.collegeRoll}): ${dev.revocationReason}` });
+  store.persist();
+  res.json({ ok: true, device: daDeviceView(dev) });
+}));
+
+/* Admin/HOD device control: suspend / re-activate a bound device.
+   Suspended or revoked devices can never check in. */
+app.post('/api/digital-attendance/devices/:id/:action(suspend|activate)', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const dev = daData().studentDevices.find((x) => x.id === String(req.params.id || ''));
+  if (!dev) return res.status(404).json({ ok: false, error: 'Device not found.' });
+  const action = req.params.action;
+  if (action === 'suspend') {
+    if (dev.status === 'Revoked') return res.status(409).json({ ok: false, error: 'This device is revoked and cannot be suspended.' });
+    dev.status = 'Suspended';
+  } else {
+    if (dev.status === 'Revoked') return res.status(409).json({ ok: false, error: 'A revoked device cannot be re-activated — the student must register again with Admin/HOD approval.' });
+    if (dev.primary && daData().studentDevices.some((x) => x.id !== dev.id && x.studentId === dev.studentId && x.primary && (x.status === 'Active' || x.status === 'Limited Trust')))
+      return res.status(409).json({ ok: false, error: 'Another primary device is already active for this student.' });
+    dev.status = dev.primary ? 'Active' : 'Pending';
+  }
+  await daSecurityEvent(req, `device-${action === 'suspend' ? 'suspended' : 'activated'}`, { studentId: dev.studentId, studentName: dev.studentName, collegeRoll: dev.collegeRoll, deviceId: dev.id, reason: `Attendance device ${dev.id} ${action === 'suspend' ? 'suspended' : 're-activated'} for ${dev.studentName} (${dev.collegeRoll}) by Admin/HOD.` });
+  const student = db().students.find((x) => x.id === dev.studentId);
+  if (student) notifyStudent(student, { type: 'device-control', title: action === 'suspend' ? 'Attendance device suspended' : 'Attendance device re-activated',
+    message: action === 'suspend' ? 'Your registered attendance device was suspended by Admin/HOD and cannot check in. Contact the Admin/HOD office.' : 'Your registered attendance device is active again.', relatedId: dev.id });
   store.persist();
   res.json({ ok: true, device: daDeviceView(dev) });
 }));
@@ -8312,16 +8347,27 @@ function daClassroomIdFor(lecture, session) {
   return (session && (session.classroomId || session.roomId)) || (lecture && lecture.roomId) || null;
 }
 function daGeofenceForLecture(lecture, session) {
+  /* Owner change: the 10 m radius is created from the TEACHER's
+     foreground location when the lecture starts. That session
+     centre is the primary geofence; a pre-configured classroom
+     centre is fallback only (teacher location unavailable/poor). */
+  const tc = session && session.geofenceCentre;
+  if (tc && Number.isFinite(tc.latitude) && Number.isFinite(tc.longitude)) {
+    return { classroomId: daClassroomIdFor(lecture, session), source: 'teacher-location',
+      fence: { id: `teacher-centre:${session.id}`, name: 'Teacher location (lecture start)', room: session.room || (lecture && lecture.room) || null,
+        roomId: daClassroomIdFor(lecture, session), latitude: tc.latitude, longitude: tc.longitude,
+        radiusM: 10, policy: 'required', status: 'Active', source: 'teacher-location' } };
+  }
   const classroomId = daClassroomIdFor(lecture, session);
   if (!classroomId) return { fence: null, classroomId: null };
   const active = daData().classroomGeofences.filter((g) => g.status === 'Active' && g.roomId === classroomId);
   if (active.length > 1) return { fence: null, classroomId, ambiguous: active.map((g) => g.id) };
-  if (active.length === 1) return { fence: active[0], classroomId };
+  if (active.length === 1) return { fence: active[0], classroomId, source: 'classroom-fallback' };
   /* Academic Setup classroom centre pin, matched by the same ID. */
   const room = academicList('rooms').find((r) => r.id === classroomId && r.active !== false
     && Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
   if (room) {
-    return { classroomId, fence: { id: room.id, name: room.name, room: room.name, roomId: room.id,
+    return { classroomId, source: 'classroom-fallback', fence: { id: room.id, name: room.name, room: room.name, roomId: room.id,
       latitude: room.latitude, longitude: room.longitude, radiusM: room.radiusM || 10, policy: 'required', status: 'Active' } };
   }
   return { fence: null, classroomId };
@@ -8346,10 +8392,10 @@ function daEvaluateGeofence(lecture, dev, location, session) {
   const settings = daSettings().geofence;
   const { fence, classroomId, ambiguous } = daGeofenceForLecture(lecture, session);
   if (ambiguous) return { result: 'ambiguous', classroomId, reason: `Several active geofences are configured for this classroom (${ambiguous.join(', ')}) — Pending until the Admin/HOD keeps exactly one.` };
-  if (!fence) return { result: 'not-configured', classroomId, reason: classroomId
-    ? 'No classroom geofence is configured for this classroom — Pending (GPS cannot verify this check-in).'
-    : 'This lecture has no classroom ID, so no geofence can match it — Pending (GPS cannot verify this check-in).' };
-  const base = { geofenceId: fence.id, classroomId, radiusM: fence.radiusM };
+  if (!fence) return { result: 'not-configured', classroomId, source: 'none', reason: (session && session.centreReason)
+    ? `${session.centreReason} No classroom-centre fallback is configured either — Pending. Ask your teacher to retry/update the lecture location.`
+    : 'Teacher lecture location was not captured and no classroom-centre fallback is configured — Pending. Ask your teacher to update the lecture location.' };
+  const base = { geofenceId: fence.id, classroomId, radiusM: fence.radiusM, source: fence.source || 'classroom-fallback' };
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude)))
     return { ...base, result: 'missing', reason: 'Location was not provided at check-in — Pending.' };
   const lat = Number(location.latitude); const lng = Number(location.longitude);
@@ -8369,7 +8415,7 @@ function daEvaluateGeofence(lecture, dev, location, session) {
      student's). Centre-to-centre distance is a lower bound on
      travel, so this only flags clearly impossible jumps. */
   const last = dev && dev.lastCheckIn;
-  if (last && last.geofenceId && last.geofenceId !== fence.id) {
+  if (last && last.geofenceId && last.geofenceId !== fence.id && !String(fence.id).startsWith('teacher-centre:')) {
     const prevCentre = daFenceCentreById(last.geofenceId);
     if (prevCentre) {
       const movedM = daHaversineM(fence.latitude, fence.longitude, prevCentre.latitude, prevCentre.longitude);
@@ -8390,7 +8436,18 @@ function daEvaluateGeofence(lecture, dev, location, session) {
 app.get('/api/digital-attendance/geofences', ah(async (req, res) => {
   /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
-  res.json({ ok: true, geofences: daData().classroomGeofences.map(daGeofenceView), settings: daSettings().geofence });
+  const fences = daData().classroomGeofences;
+  const classrooms = academicList('rooms').filter((r) => r.active !== false).map((r) => {
+    const activeFence = fences.find((g) => g.status === 'Active' && g.roomId === r.id) || null;
+    const centreConfigured = Number.isFinite(r.latitude) && Number.isFinite(r.longitude);
+    return { id: r.id, name: r.name, centreConfigured, radiusM: r.radiusM || 10,
+      activeGeofenceId: activeFence ? activeFence.id : null,
+      fallbackConfigured: centreConfigured || !!activeFence };
+  });
+  res.json({ ok: true, geofences: fences.map(daGeofenceView), classrooms,
+    unconfiguredClassrooms: classrooms.filter((c) => !c.fallbackConfigured),
+    settings: daSettings().geofence, centreSource: 'teacher-location', radiusM: 10,
+    note: 'Primary centre is the teacher location at lecture start (10 m radius). Classroom centres here are fallback only.' });
 }));
 app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
   invalidateDataView();
@@ -8457,7 +8514,153 @@ const daSessionView = (s) => s && ({
   id: s.id, lectureId: s.lectureId, date: s.date, teacherId: s.teacherId, subject: s.subject,
   status: s.status, startedAt: s.startedAt, closedAt: s.closedAt || null, scope: s.scope || {},
   classroomId: s.classroomId || null, room: s.room || null,
+  /* Centre coordinates are never exposed in API views — only the
+     source/status/accuracy the teacher needs to retry. */
+  centreSource: s.centreSource || (s.geofenceCentre ? 'teacher-location' : 'none'),
+  centreStatus: s.centreStatus || (s.geofenceCentre ? 'ready' : 'pending'),
+  centreAccuracyM: s.centreAccuracyM ?? null, centreUpdatedAt: s.centreUpdatedAt || null,
+  centreReason: s.centreReason || '', radiusM: 10, automatic: s.automatic === true,
 });
+
+/* ---- Automatic session from teacher start (owner) ----
+   Teacher opens/starts the lecture -> backend creates the GPS
+   session and notifies enrolled students. The student still taps
+   Check In himself (owner correction — nothing marks itself on
+   app open); the tap submits a fresh foreground fix and the
+   backend verifies it against the 10 m radius around the
+   TEACHER's location captured at lecture start. A pre-configured
+   classroom centre is fallback only. */
+function daValidateTeacherCentre(req, lecture, location) {
+  if (!req.actor || req.actor.role !== 'teacher' || lecture.teacherId !== req.actor.id) {
+    return { ok: false, code: 'NO_TEACHER_LOCATION', reason: 'Teacher lecture location was not captured (only the assigned teacher starting the lecture can set the 10 m centre).' };
+  }
+  if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
+    return { ok: false, code: 'TEACHER_LOCATION_UNAVAILABLE', reason: 'Teacher location unavailable — allow foreground location permission in the classroom and retry/update the lecture location.' };
+  }
+  const latitude = Number(location.latitude); const longitude = Number(location.longitude);
+  const accuracyM = Number(location.accuracyM);
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 || !Number.isFinite(accuracyM) || accuracyM < 0) {
+    return { ok: false, code: 'TEACHER_LOCATION_INVALID', reason: 'Teacher location fix was invalid — retry in the classroom with GPS on.' };
+  }
+  const capturedAt = Date.parse(location.capturedAt || '');
+  if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > 30000 || capturedAt - Date.now() > 60000) {
+    return { ok: false, code: 'TEACHER_LOCATION_STALE', accuracyM: Math.round(accuracyM), reason: 'Teacher location fix is stale (older than 30 s) — retry/update the lecture location.' };
+  }
+  if (accuracyM > 5) {
+    return { ok: false, code: 'TEACHER_LOCATION_POOR', accuracyM: Math.round(accuracyM),
+      reason: `Teacher GPS accuracy ${Math.round(accuracyM)} m is worse than the required 5 m, so the 10 m centre is not reliable yet — check-ins stay Pending. Move near a window / wait for a better fix and retry/update the lecture location.` };
+  }
+  return { ok: true, centre: { latitude, longitude, accuracyM: Math.round(accuracyM * 10) / 10,
+    capturedAt: new Date(capturedAt).toISOString(), radiusM: 10, source: 'teacher-location' } };
+}
+function daApplyTeacherCentre(session, verdict) {
+  if (verdict.ok) {
+    session.geofenceCentre = verdict.centre;
+    session.centreSource = 'teacher-location'; session.centreStatus = 'ready';
+    session.centreAccuracyM = verdict.centre.accuracyM; session.centreReason = '';
+  } else {
+    /* Never keep a stale/poor centre as if it were reliable. */
+    session.geofenceCentre = null;
+    session.centreSource = 'none'; session.centreStatus = 'pending';
+    session.centreAccuracyM = verdict.accuracyM ?? null; session.centreReason = verdict.reason;
+  }
+  session.centreUpdatedAt = new Date().toISOString();
+}
+function daSessionGeofenceState(lecture, session) {
+  const g = daGeofenceForLecture(lecture, session);
+  return { geofenceConfigured: !!g.fence, centreSource: g.fence ? (g.source || 'classroom-fallback') : 'none',
+    ambiguous: !!g.ambiguous, radiusM: 10 };
+}
+function daNotifySessionStudents(lecture, session, payload) {
+  let notified = 0;
+  for (const st of (db().students || [])) {
+    if (st.active === false || !stats.sameScope(lecture, st)) continue;
+    notify({ userId: st.id, userRole: 'student', ...payload, relatedId: session.id });
+    notified++;
+  }
+  return notified;
+}
+const daSessionLocks = new Map();
+function daWithSessionLock(lectureId, fn) {
+  const prev = daSessionLocks.get(lectureId) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.then(() => {}, () => {});
+  daSessionLocks.set(lectureId, tail);
+  tail.then(() => { if (daSessionLocks.get(lectureId) === tail) daSessionLocks.delete(lectureId); });
+  return run;
+}
+async function daEnsureAutomaticSession(req, lecture, opts = {}) {
+  if (!daEnabled() || !lecture || lecture.date !== todayStr() || lectureStatus(lecture) !== 'Open') return null;
+  return daWithSessionLock(lecture.id, async () => {
+    const d = daData();
+    const existing = d.digitalSessions.find((x) => x.lectureId === lecture.id);
+    if (existing && existing.status === 'Open') {
+      /* Teacher retrying the start with a fresh location updates
+         the centre (audited) instead of creating a second session. */
+      let updated = false;
+      if (opts.teacherLocation) {
+        const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation);
+        daApplyTeacherCentre(existing, verdict); updated = true;
+        await addAudit({ type: 'digital-attendance-centre-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+          reason: verdict.ok
+            ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — 10 m radius, accuracy ${verdict.centre.accuracyM} m.`
+            : `Teacher location centre update failed for ${lecture.subject} (${lecture.date}): ${verdict.reason}` });
+        if (verdict.ok) daNotifySessionStudents(lecture, existing, { type: 'automatic-attendance',
+          title: 'Lecture location updated — tap Check In',
+          message: `${lecture.subject} lecture location is ready. Open RollSync and tap Check In inside the classroom; attendance is recorded only after the server verifies your location.` });
+      }
+      if (opts.classroomId && opts.classroomId !== existing.classroomId) {
+        existing.classroomId = opts.classroomId; existing.room = opts.room || existing.room; updated = true;
+      }
+      store.persist();
+      const state = daSessionGeofenceState(lecture, existing);
+      return { session: daSessionView(existing), alreadyOpen: true, created: false, centreUpdated: updated, ...state,
+        warning: state.geofenceConfigured ? '' : (existing.centreReason || 'Lecture location is not ready — student check-ins will stay Pending until the teacher retries/updates the location or a classroom fallback is configured.') };
+    }
+    if (existing) return { session: daSessionView(existing), closed: true, created: false, ...daSessionGeofenceState(lecture, existing),
+      warning: 'The automatic attendance session for this lecture has already closed.' };
+    d.counters.digitalSession = (d.counters.digitalSession || 0) + 1;
+    const session = {
+      id: `DAS-${d.counters.digitalSession}`, lectureId: lecture.id, date: lecture.date,
+      teacherId: lecture.teacherId, subject: lecture.subject,
+      classroomId: opts.classroomId || lecture.roomId || null, room: opts.room || lecture.room || null,
+      scope: { department: lecture.department, programme: lecture.programme || null, session: lecture.session, semester: lecture.semester || null, shift: lecture.shift, groupId: lecture.groupId || null },
+      status: 'Open', startedAt: new Date().toISOString(), closedAt: null,
+      startedBy: req.actor ? req.actor.id : '', automatic: true,
+      geofenceCentre: null, centreSource: 'none', centreStatus: 'pending', centreAccuracyM: null, centreReason: '', centreUpdatedAt: null,
+    };
+    const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation || null);
+    daApplyTeacherCentre(session, verdict);
+    d.digitalSessions.push(session);
+    await addAudit({ type: 'digital-attendance-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+      reason: verdict.ok
+        ? `Automatic GPS attendance started for ${lecture.subject} (${lecture.date}) — 10 m radius from teacher location (accuracy ${verdict.centre.accuracyM} m). Students tap Check In; backend verifies.`
+        : `Automatic GPS attendance session created for ${lecture.subject} (${lecture.date}) but centre pending: ${verdict.reason}` });
+    const state = daSessionGeofenceState(lecture, session);
+    const notified = daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
+      title: 'Lecture started — tap Check In',
+      message: `${lecture.subject} lecture has started${session.room ? ` in Room ${session.room}` : ''}. Open the RollSync Student app inside the classroom and tap Check In. Your foreground location is read only for that tap (no background tracking) and attendance is recorded only after the server verifies you are within 10 m of the teacher's lecture location.` });
+    if (!state.geofenceConfigured) {
+      notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture GPS centre pending',
+        message: `${lecture.subject} (${lecture.date}) started without a reliable teacher location and no classroom-centre fallback is configured. Student check-ins will stay Pending. Ask the teacher to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
+        relatedId: session.id });
+    }
+    store.persist();
+    return { session: daSessionView(session), created: true, notified, ...state,
+      warning: state.geofenceConfigured ? '' : (session.centreReason || 'Lecture location is not ready — student check-ins will stay Pending.') };
+  });
+}
+async function daCloseAutomaticSession(req, lecture) {
+  if (!daEnabled() || !lecture) return null;
+  const session = daData().digitalSessions.find((x) => x.lectureId === lecture.id && x.status === 'Open');
+  if (!session) return null;
+  session.status = 'Closed'; session.closedAt = new Date().toISOString(); session.closedBy = req.actor ? req.actor.id : '';
+  await addAudit({ type: 'digital-attendance-session-close', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: `Automatic GPS attendance session ${session.id} closed with the lecture (${lecture.subject}, ${lecture.date}). Pending decisions stay Pending for review.` });
+  store.persist();
+  return { session: daSessionView(session), counts: daSessionCounts(session.id) };
+}
+
 function daSessionCounts(sessionId) {
   const list = daData().attendanceDecisions.filter((x) => x.sessionId === sessionId);
   return DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: list.filter((x) => x.status === s).length }), { total: list.length });
@@ -8472,38 +8675,52 @@ app.post('/api/digital-attendance/sessions', ah(async (req, res) => {
     return res.status(403).json({ ok: false, error: 'This lecture is not assigned to you.' });
   if (lecture.date !== todayStr())
     return res.status(409).json({ ok: false, error: `Digital attendance is only for today's lectures — this lecture is dated ${lecture.date}.` });
-  const d = daData();
-  const existing = d.digitalSessions.find((s) => s.lectureId === lecture.id);
-  if (existing && existing.status === 'Open')
-    return res.json({ ok: true, session: daSessionView(existing), counts: daSessionCounts(existing.id), alreadyOpen: true });
-  if (existing)
-    return res.status(409).json({ ok: false, code: 'SESSION_CLOSED', session: daSessionView(existing), error: 'The digital attendance session for this lecture has already closed — it cannot be restarted.' });
   if (lectureStatus(lecture) !== 'Open')
     return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting digital attendance.' });
-  /* Phase B: the session may bind the exact classroom it is held
-     in (unique ID) — this is what GPS matching uses, falling back
-     to the lecture's own roomId. No classroom ID anywhere means
-     GPS check-ins stay Pending, never Verified. */
   let classroomId = lecture.roomId || null;
   let sessionRoom = lecture.room || null;
   if ((req.body || {}).roomId || (req.body || {}).classroomId || (req.body || {}).room) {
     const roomRef = resolveRoomRef({ roomId: (req.body || {}).roomId || (req.body || {}).classroomId, room: (req.body || {}).room });
     if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
-    if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) for this session — GPS matching uses the unique classroom ID.' });
+    if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) for the fallback centre.' });
     classroomId = roomRef.roomId; sessionRoom = roomRef.room;
   }
-  d.counters.digitalSession = (d.counters.digitalSession || 0) + 1;
-  const session = {
-    id: `DAS-${d.counters.digitalSession}`, lectureId: lecture.id, date: lecture.date,
-    teacherId: lecture.teacherId, subject: lecture.subject,
-    classroomId, room: sessionRoom,
-    scope: { department: lecture.department, programme: lecture.programme || null, session: lecture.session, semester: lecture.semester || null, shift: lecture.shift, groupId: lecture.groupId || null },
-    status: 'Open', startedAt: new Date().toISOString(), closedAt: null, startedBy: req.actor.id,
-  };
-  d.digitalSessions.push(session);
-  await addAudit({ type: 'digital-attendance-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Verified Digital Attendance started for ${lecture.subject} (${lecture.date})` });
+  const out = await daEnsureAutomaticSession(req, lecture, {
+    classroomId, room: sessionRoom, teacherLocation: (req.body || {}).teacherLocation || null,
+  });
+  if (!out) return res.status(409).json({ ok: false, error: 'Automatic attendance session could not be started for this lecture.' });
+  if (out.closed) return res.status(409).json({ ok: false, code: 'SESSION_CLOSED', session: out.session, error: 'The digital attendance session for this lecture has already closed — it cannot be restarted.' });
+  res.json({ ok: true, session: out.session, counts: daSessionCounts(out.session.id),
+    alreadyOpen: !!out.alreadyOpen, geofenceConfigured: out.geofenceConfigured,
+    centreSource: out.centreSource, warning: out.warning || '' });
+}));
+/* Teacher retry/update of the 10 m centre while lecture is active. */
+app.post('/api/digital-attendance/sessions/:id/centre', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const session = daData().digitalSessions.find((x) => x.id === String(req.params.id || ''));
+  if (!session) return res.status(404).json({ ok: false, error: 'Digital attendance session not found.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  if (session.status !== 'Open') return res.status(409).json({ ok: false, error: 'This attendance session is closed — the lecture location can no longer be updated.' });
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open') return res.status(409).json({ ok: false, error: 'This lecture is not open.' });
+  const verdict = daValidateTeacherCentre(req, lecture, (req.body || {}).teacherLocation || (req.body || {}).location || null);
+  daApplyTeacherCentre(session, verdict);
+  await addAudit({ type: 'digital-attendance-centre-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: verdict.ok
+      ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — 10 m radius, accuracy ${verdict.centre.accuracyM} m.`
+      : `Teacher location centre update failed for ${lecture.subject} (${lecture.date}): ${verdict.reason}` });
+  const state = daSessionGeofenceState(lecture, session);
+  if (verdict.ok) daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
+    title: 'Lecture location updated — tap Check In',
+    message: `${lecture.subject} lecture location is ready. Open RollSync and tap Check In inside the classroom; attendance is recorded only after the server verifies your location.` });
   store.persist();
-  res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id) });
+  if (!verdict.ok) return res.status(422).json({ ok: false, code: verdict.code, error: verdict.reason,
+    session: daSessionView(session), geofenceConfigured: state.geofenceConfigured, centreSource: state.centreSource });
+  res.json({ ok: true, session: daSessionView(session), geofenceConfigured: state.geofenceConfigured,
+    centreSource: state.centreSource, message: 'Lecture location updated — students can now tap Check In within the 10 m radius.' });
 }));
 app.post('/api/digital-attendance/sessions/:id/close', ah(async (req, res) => {
   invalidateDataView();
@@ -8528,8 +8745,24 @@ app.get('/api/digital-attendance/sessions/:id/status', ah(async (req, res) => {
   if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
     return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
   const decisions = daData().attendanceDecisions.filter((x) => x.sessionId === session.id)
-    .map((x) => ({ id: x.id, studentId: x.studentId, studentName: x.studentName, collegeRoll: x.collegeRoll, status: x.status, attendanceStatus: x.attendanceStatus || '', evidence: x.evidence, decidedAt: x.decidedAt }));
-  res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id), decisions });
+    .map((x) => ({ id: x.id, studentId: x.studentId, studentName: x.studentName, collegeRoll: x.collegeRoll, status: x.status, attendanceStatus: x.attendanceStatus || '', evidence: x.evidence, decidedAt: x.decidedAt,
+      geofence: x.geofence ? { result: x.geofence.result, distanceM: x.geofence.distanceM, accuracyM: x.geofence.accuracyM, source: x.geofence.source || null, reason: x.geofence.reason } : null }));
+  /* Live teacher dashboard: every enrolled student, including
+     No Check-in, so the teacher sees the whole class at a glance. */
+  const lecture = await records.getLectureById(session.lectureId);
+  const byStudent = new Map(decisions.map((x) => [x.studentId, x]));
+  const roster = lecture ? (db().students || [])
+    .filter((st) => st.active !== false && stats.sameScope(lecture, st))
+    .map((st) => {
+      const d = byStudent.get(st.id);
+      return { studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll,
+        status: d ? d.status : 'No Check-in', attendanceStatus: d ? d.attendanceStatus : '',
+        decidedAt: d ? d.decidedAt : null };
+    }) : [];
+  const counts = daSessionCounts(session.id);
+  counts.expected = roster.length;
+  counts['No Check-in'] = roster.filter((x) => x.status === 'No Check-in').length;
+  res.json({ ok: true, session: daSessionView(session), counts, decisions, roster });
 }));
 
 /* ---- Student: eligible lectures + check-in challenge ---- */
@@ -8548,6 +8781,11 @@ app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
       sessionId: session.id, lectureId: lecture.id, subject: lecture.subject, date: lecture.date,
       teacherName: lecture.teacherName || '', startTime: lecture.startTime || null, endTime: lecture.endTime || null,
       room: lecture.room || null, decision: decision ? decision.status : null,
+      attendanceStatus: decision ? (decision.attendanceStatus || '') : '',
+      decisionReason: decision && decision.geofence ? (decision.geofence.reason || '') : '',
+      centreSource: daSessionGeofenceState(lecture, session).centreSource,
+      geofenceConfigured: daSessionGeofenceState(lecture, session).geofenceConfigured,
+      centreStatus: session.centreStatus || '', centreUpdatedAt: session.centreUpdatedAt || null, radiusM: 10,
       checkInAvailable: (!decision || decision.status === 'Pending') && daCheckInWindow(lecture).state === 'open',
       window: daCheckInWindow(lecture), decisionId: decision ? decision.id : null,
     });
@@ -8566,8 +8804,27 @@ app.post('/api/digital-attendance/check-in/challenge', ah(async (req, res) => {
     return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can check in.' });
   const student = req.actor.record;
   if (!isActive(student)) return res.status(400).json({ ok: false, error: 'Your student account is deactivated.' });
+  /* One student <-> one bound mobile: if this phone's key belongs
+     to another student, refuse plainly (shared-phone proxy guard). */
+  if ((req.body || {}).devicePublicKey) {
+    const parsedKey = daParsePublicKey((req.body || {}).devicePublicKey);
+    if (parsedKey) {
+      const bound = daData().studentDevices.find((x) => x.publicKeyPem === parsedKey.pem && x.status !== 'Revoked');
+      if (bound && bound.studentId !== student.id)
+        return res.status(403).json({ ok: false, code: 'DEVICE_BOUND_OTHER_STUDENT', error: 'This mobile is bound to another student — you cannot check in from this mobile. Use your own registered mobile.' });
+    }
+  }
   const dev = daActiveDevice(student.id);
-  if (!dev) return res.status(409).json({ ok: false, code: 'NO_DEVICE', error: 'No active attendance device is registered for your account — register your device first.' });
+  if (!dev) {
+    const mine = daData().studentDevices.filter((x) => x.studentId === student.id);
+    if (mine.some((x) => x.status === 'Suspended'))
+      return res.status(403).json({ ok: false, code: 'DEVICE_SUSPENDED', error: 'Your registered attendance device is suspended by Admin/HOD and cannot check in. Contact the Admin/HOD office.' });
+    if (mine.some((x) => x.status === 'Pending'))
+      return res.status(409).json({ ok: false, code: 'DEVICE_PENDING', error: 'Your new device is Pending Admin/HOD approval — it cannot check in yet. Your previous device stays active until approval.' });
+    if (mine.length && mine.every((x) => x.status === 'Revoked'))
+      return res.status(403).json({ ok: false, code: 'DEVICE_REVOKED', error: 'Your attendance device was revoked and cannot check in. Register again with Admin/HOD approval.' });
+    return res.status(409).json({ ok: false, code: 'NO_DEVICE', error: 'No active attendance device is registered for your account — register this mobile first (one student, one bound mobile).' });
+  }
   const session = daData().digitalSessions.find((s) => s.id === String((req.body || {}).sessionId || ''));
   if (!session || session.status !== 'Open' || session.date !== todayStr())
     return res.status(409).json({ ok: false, code: 'SESSION_NOT_OPEN', error: 'This attendance session is not open.' });
@@ -8641,7 +8898,7 @@ async function daHandleCheckIn(req, res) {
      with another. Legacy unbound signatures are refused: the
      feature is still flag-OFF, so no live client breaks. */
   if (!daVerifySignature(dev.publicKeyPem, daCheckInMessage(challenge, b.location || null), b.signature))
-    return reject(401, 'BAD_SIGNATURE', 'Device authentication failed — check-in was not accepted.');
+    return reject(401, 'BAD_SIGNATURE', 'Device authentication failed — this is not your bound mobile, or the device key changed. Check in from your own registered mobile.');
   const geo = daEvaluateGeofence(lecture, dev, b.location || null, session);
   challenge.consumedAt = new Date().toISOString();
   /* Privacy: store only which classroom fence + when (for the
@@ -8679,7 +8936,7 @@ async function daHandleCheckIn(req, res) {
     d.attendanceDecisions.push(decision);
   }
   decision.status = decisionStatus; decision.evidence = evidence; decision.decidedAt = new Date().toISOString();
-  decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, classroomId: geo.classroomId || null, reason: geo.reason };
+  decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, classroomId: geo.classroomId || null, source: geo.source || null, reason: geo.reason };
   decision.participationRequired = needsParticipation ? settings.participationChallenges : 0;
   decision.participationDone = decision.participationDone || 0;
   d.counters.attendanceCheckIn = (d.counters.attendanceCheckIn || 0) + 1;
@@ -8729,7 +8986,7 @@ async function daHandleCheckIn(req, res) {
         ? geo.reason
         : decision.status === 'Exception Under Review'
           ? `Check-in received — ${geo.reason}`
-          : 'Check-in submitted — additional confirmation is required before attendance is finalized.',
+          : `Check-in submitted — Pending. ${geo.reason}`,
   });
 }
 

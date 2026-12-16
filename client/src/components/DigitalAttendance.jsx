@@ -72,7 +72,7 @@ function validFix(pos) {
     capturedAt: new Date(ts).toISOString(),
   };
 }
-function foregroundLocation() {
+export function captureForegroundLocation() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
     navigator.geolocation.getCurrentPosition(
@@ -110,9 +110,8 @@ function DisabledNotice() {
     <div className="card">
       <h3>Verified Digital Attendance</h3>
       <p className="muted">
-        Device-bound check-in is prepared but <b>not enabled yet</b> — it activates after a pilot
-        and owner approval. Until then, attendance continues through <b>Dynamic QR</b> and the
-        <b> QR ID card</b>, exactly as before.
+        GPS check-in is <b>not enabled on the server yet</b>. Attendance continues through
+        <b> Dynamic QR</b> and the <b>QR ID card</b> until the owner switches it on.
       </p>
     </div>
   );
@@ -143,7 +142,7 @@ export function StudentDigitalCheckIn() {
     try {
       const { publicSpki } = await deviceKeyPair();
       const r = await api.post('/api/digital-attendance/devices/register', {
-        platform: 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
+        platform: /Android/i.test(navigator.userAgent) ? 'android' : 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
       });
       setMsg(r.message || 'This device is now your registered attendance device.');
       if (enabled) load(); else setDevice(r.device || null);
@@ -152,10 +151,11 @@ export function StudentDigitalCheckIn() {
   async function checkIn(lecture) {
     setBusy(lecture.sessionId); setErr(''); setMsg('');
     try {
-      const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId });
+      const { publicSpki } = await deviceKeyPair();
+      const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId, devicePublicKey: publicSpki });
       if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); load(); return; }
-      const location = await foregroundLocation();
-      if (!location) setMsg('Location could not be read — this check-in will stay Pending until GPS can verify it. Allow location permission and try again inside the classroom.');
+      const location = await captureForegroundLocation();
+      if (!location) setMsg('Location could not be read — this check-in will stay Pending. Allow foreground location permission, stay inside the classroom near your teacher, and tap Check In again.');
       const signature = await signMessage(`${ch.message}:loc:${await locationDigest(location)}`);
       const r = await api.post('/api/digital-attendance/check-in', {
         challengeId: ch.challengeId, signature, location,
@@ -193,7 +193,7 @@ export function StudentDigitalCheckIn() {
       <DisabledNotice />
       <div className="card">
         <h3>Register This Device (preparation)</h3>
-        <p className="muted">You can register this phone now so GPS check-in is ready when it is switched on after the classroom pilot. Attendance today continues through Dynamic QR.</p>
+        <p className="muted">Register this phone now so GPS check-in is ready when it is switched on. Attendance today continues through Dynamic QR.</p>
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         {device ? <p className="muted"><b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}</p>
@@ -205,7 +205,7 @@ export function StudentDigitalCheckIn() {
     <div>
       <div className="card">
         <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-        <p className="muted">{note} Location is read only when you tap Check In, to confirm you are in the classroom area — there is no background tracking.</p>
+        <p className="muted">When your teacher starts the lecture you will get a notification. <b>Attendance does not mark itself</b> — open this screen inside the classroom and tap <b>Check In</b>. Your foreground location is read only for that tap (no background tracking) and the server verifies you are within <b>10 m of your teacher's lecture location</b> before recording Present/Late.</p>
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         <h4>Registered Device</h4>
@@ -242,20 +242,24 @@ export function StudentDigitalCheckIn() {
       <div className="card">
         <h3>Today&apos;s Lectures — Check In</h3>
         {lectures === null && <p className="muted">Loading today&apos;s lectures…</p>}
-        {lectures && lectures.length === 0 && <p className="muted">No digital attendance session is open for your class right now. When your teacher starts attendance, the lecture appears here.</p>}
+        {lectures && lectures.length === 0 && <p className="muted">No lecture is open for GPS check-in right now. When your teacher starts the lecture, it appears here and you tap Check In.</p>}
         {(lectures || []).map((l) => (
           <div className="roster-item" key={l.sessionId}>
             <div>
               <b>{l.subject}</b><br />
               <span className="muted">{[l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
-              {l.decision && <><br /><span className="chip present">{l.decision}</span></>}
+              <br /><span className="muted">{l.geofenceConfigured
+                ? `Lecture location ready (${l.centreSource === 'teacher-location' ? "teacher's location" : 'classroom fallback'}, 10 m radius) — tap Check In.`
+                : 'Lecture location is not ready yet — check-in will stay Pending until your teacher updates the lecture location.'}</span>
+              {l.decision && <><br /><span className="chip present">{l.decision}{l.attendanceStatus ? ` · ${l.attendanceStatus}` : ''}</span></>}
+              {l.decisionReason && <><br /><span className="muted">{l.decisionReason}</span></>}
             </div>
             {l.decisionId && ['Pending', 'Outside Geofence', 'Exception Under Review'].includes(l.decision) && (
               <button type="button" className="btn secondary" disabled={busy === l.sessionId} onClick={() => requestReview(l)}>Request Review</button>
             )}
             {l.checkInAvailable && device && (
               <button type="button" className="btn" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
-                {busy === l.sessionId ? 'Verifying…' : 'Check In'}
+                {busy === l.sessionId ? 'Verifying location…' : 'Check In'}
               </button>
             )}
           </div>
@@ -272,6 +276,7 @@ export function TeacherDigitalAttendance() {
   const [session, setSession] = useState(null);
   const [counts, setCounts] = useState(null);
   const [decisions, setDecisions] = useState([]);
+  const [roster, setRoster] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [rooms, setRooms] = useState([]);
@@ -291,7 +296,7 @@ export function TeacherDigitalAttendance() {
 
   const refresh = useCallback((id) => {
     api.get(`/api/digital-attendance/sessions/${id}/status`)
-      .then((r) => { setSession(r.session); setCounts(r.counts); setDecisions(r.decisions || []); })
+      .then((r) => { setSession(r.session); setCounts(r.counts); setDecisions(r.decisions || []); setRoster(r.roster || []); })
       .catch((ex) => setErr(ex.message));
   }, []);
   useEffect(() => {
@@ -300,15 +305,32 @@ export function TeacherDigitalAttendance() {
     return () => clearInterval(t);
   }, [session, refresh]);
 
+  const [msg, setMsg] = useState('');
   async function start(lecture) {
-    setBusy(lecture.id); setErr('');
+    setBusy(lecture.id); setErr(''); setMsg('');
     try {
+      /* The 10 m radius is created from the teacher's foreground
+         location at lecture start — permission is asked here, in
+         the classroom, never in the background. */
+      const teacherLocation = await captureForegroundLocation();
+      if (!teacherLocation) setMsg('Your location could not be read with enough accuracy — the session is open but student check-ins will stay Pending. Allow location permission and use Update Lecture Location.');
       const r = await api.post('/api/digital-attendance/sessions', {
-        lectureId: lecture.id,
+        lectureId: lecture.id, teacherLocation,
         ...(classroomId ? { roomId: classroomId } : {}),
       });
       setSession(r.session); setCounts(r.counts); refresh(r.session.id);
+      if (r.warning) setMsg(r.warning);
+      else if (teacherLocation) setMsg('Lecture location set — students have been notified to tap Check In within the 10 m radius.');
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function updateCentre() {
+    setBusy('centre'); setErr(''); setMsg('');
+    try {
+      const teacherLocation = await captureForegroundLocation();
+      if (!teacherLocation) { setErr('Location could not be read — allow foreground location permission, turn GPS on, and retry inside the classroom. Check-ins stay Pending until the centre is reliable (accuracy 5 m or better).'); return; }
+      const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre`, { teacherLocation });
+      setSession(r.session); setMsg(r.message || 'Lecture location updated.'); refresh(session.id);
+    } catch (ex) { setErr(ex.message); refresh(session.id); } finally { setBusy(''); }
   }
   async function close() {
     setBusy('close'); setErr('');
@@ -323,13 +345,14 @@ export function TeacherDigitalAttendance() {
   return (
     <div className="card">
       <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-      <p className="muted">Start attendance for an assigned lecture. Students check in from their registered device; the server verifies each check-in automatically — no manual verification per student. GPS verification needs the exact classroom: pick it here if the lecture room is wrong or missing, otherwise check-ins stay Pending.</p>
-      <div style={{ maxWidth: 360, marginBottom: 10 }}><label>Classroom for GPS (exact room)</label>
+      <p className="muted">Opening/starting your lecture creates the GPS session automatically and notifies students. The <b>10 m radius is created from your location</b> — allow foreground location permission in the classroom. Students tap Check In on their registered device and the server verifies each tap; no manual verification per student. A configured classroom centre is fallback only.</p>
+      <div style={{ maxWidth: 360, marginBottom: 10 }}><label>Fallback classroom (only if your location is unavailable)</label>
         <select value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
           <option value="">Use the lecture&apos;s scheduled room</option>
           {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
         </select></div>
       {err && <div className="error" role="alert">{err}</div>}
+      {msg && <div className="success" role="status">{msg}</div>}
       {!session && (
         <div>
           <h4>Today&apos;s Lectures</h4>
@@ -348,15 +371,24 @@ export function TeacherDigitalAttendance() {
       {session && (
         <div>
           <h4>{session.subject} — {session.status}</h4>
+          <p className="muted">{session.centreStatus === 'ready'
+            ? `Lecture location ready — 10 m radius from your location${session.centreAccuracyM != null ? ` (accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.`
+            : `Lecture location pending — ${session.centreReason || 'student check-ins will stay Pending until you update the lecture location.'}`}</p>
+          {session.status === 'Open' && (
+            <button type="button" className="btn secondary" disabled={busy === 'centre'} onClick={updateCentre} style={{ marginBottom: 10 }}>
+              {busy === 'centre' ? 'Reading location…' : 'Retry / Update Lecture Location'}
+            </button>
+          )}
           {counts && (
             <p className="muted">
-              Digitally Verified: <b>{counts['Digitally Verified'] || 0}</b> · Pending: <b>{counts.Pending || 0}</b> ·
-              Rejected: <b>{counts.Rejected || 0}</b> · Exception: <b>{counts.Exception || 0}</b> ·
-              Under Review: <b>{counts['Under Review'] || 0}</b>
+              Expected: <b>{counts.expected ?? '—'}</b> · Digitally Verified: <b>{counts['Digitally Verified'] || 0}</b> ·
+              Pending: <b>{counts.Pending || 0}</b> · Outside Geofence: <b>{counts['Outside Geofence'] || 0}</b> ·
+              No Check-in: <b>{counts['No Check-in'] || 0}</b> · Rejected: <b>{counts.Rejected || 0}</b> ·
+              Under Review: <b>{counts['Exception Under Review'] || counts['Under Review'] || 0}</b>
             </p>
           )}
-          {decisions.length === 0 && <p className="muted">No check-ins yet.</p>}
-          {decisions.map((d) => (
+          {roster.length === 0 && decisions.length === 0 && <p className="muted">No check-ins yet.</p>}
+          {(roster.length ? roster : decisions).map((d) => (
             <div className="roster-item" key={d.id}>
               <div><b>{d.studentName}</b> <span className="muted">{d.collegeRoll}</span></div>
               <span className="chip present">{d.status}{d.attendanceStatus ? ` · ${d.attendanceStatus}` : ''}</span>
@@ -378,6 +410,7 @@ export function AdminDigitalDevices() {
   const { enabled } = useDigitalStatus();
   const [data, setData] = useState(null);
   const [geofences, setGeofences] = useState([]);
+  const [unconfigured, setUnconfigured] = useState([]);
   const [reviewRequests, setReviewRequests] = useState([]);
   const [geoForm, setGeoForm] = useState({ name: '', building: '', floor: '', roomId: '', latitude: '', longitude: '', radiusM: '10', policy: 'required' });
   const [rooms, setRooms] = useState([]);
@@ -388,7 +421,7 @@ export function AdminDigitalDevices() {
       .then(setData)
       .catch((ex) => setErr(ex.message));
     api.get('/api/digital-attendance/geofences')
-      .then((r) => setGeofences(r.geofences || []))
+      .then((r) => { setGeofences(r.geofences || []); setUnconfigured(r.unconfiguredClassrooms || []); })
       .catch(() => setGeofences([]));
     api.get('/api/digital-attendance/review-requests')
       .then((r) => setReviewRequests(r.reviewRequests || []))
@@ -402,6 +435,11 @@ export function AdminDigitalDevices() {
   async function review(id, action) {
     setBusy(id); setErr('');
     try { await api.post(`/api/digital-attendance/recovery/${id}/${action}`, {}); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function deviceAction(id, action) {
+    setBusy(id); setErr('');
+    try { await api.post(`/api/digital-attendance/devices/${id}/${action}`, {}); load(); }
     catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   async function revoke(id) {
@@ -480,8 +518,14 @@ export function AdminDigitalDevices() {
         </div>
       )}
       <div className="card">
-        <h3>Classroom GPS Geofences</h3>
-        <p className="muted">Coordinates are read on the student device only at check-in, and raw coordinates are never stored. Verified only when the lecture&apos;s exact classroom has a geofence, accuracy is 5 m or better, the fix is fresh (30 s), and distance + accuracy fits the radius; no geofence, boundary overlap or poorer accuracy goes Pending — never Verified. Indoor GPS is imprecise — this is evidence, not proof of presence.</p>
+        <h3>Classroom Centre Fallback (optional)</h3>
+        <p className="muted">Primary centre is the <b>teacher&apos;s location at lecture start</b> with a 10 m radius. Classroom centres here are <b>fallback only</b> when the teacher location is unavailable or poor. Student coordinates are read only when the student taps Check In and are never stored. Verified only with accuracy 5 m or better, a fresh fix (30 s), and distance + accuracy within the radius; otherwise Pending — never Verified.</p>
+        {unconfigured.length > 0 && (
+          <div className="error" role="alert" style={{ marginBottom: 10 }}>
+            <b>{unconfigured.length} classroom(s) have no fallback centre:</b> {unconfigured.map((c) => c.name).join(', ')}.
+            That is fine while the teacher location works — set a centre below only as backup. Coordinates are never invented; stand at the classroom centre and enter the real reading.
+          </div>
+        )}
         <form onSubmit={addGeofence}>
           <div className="row">
             <div><label>Classroom Name</label><input value={geoForm.name} onChange={(e) => setGeoForm((f) => ({ ...f, name: e.target.value }))} required placeholder="e.g. IT Lab 1" /></div>
@@ -522,7 +566,12 @@ export function AdminDigitalDevices() {
                 <b>{d.studentName}</b> <span className="muted">{d.collegeRoll} · {d.platform} · {d.status}{d.primary ? ' · primary' : ''} · key {d.keyFingerprint}</span>
               </div>
               {d.status !== 'Revoked' && (
-                <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => revoke(d.id)}>Revoke</button>
+                <span>
+                  {d.status === 'Suspended'
+                    ? <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'activate')}>Re-activate</button>
+                    : <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'suspend')}>Suspend</button>}{' '}
+                  <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => revoke(d.id)}>Revoke</button>
+                </span>
               )}
             </div>
           ))}

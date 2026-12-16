@@ -550,8 +550,15 @@ function LifecycleLectures({ teacher = null, data = null }) {
     setErr(''); setMsg('');
     try {
       if (action === 'open') {
-        await api.post(`/api/lectures/${l.id}/open`, {});
-        setMsg(`Lecture opened: ${l.subject} (${l.date}).`);
+        /* Automatic GPS attendance: the 10 m radius is created from
+           the teacher's foreground location at lecture start. */
+        const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
+        const teacherLocation = await captureForegroundLocation();
+        const r = await api.post(`/api/lectures/${l.id}/open`, { teacherLocation });
+        const warn = r.automaticAttendance && r.automaticAttendance.warning;
+        setMsg(warn
+          ? `Lecture opened: ${l.subject} (${l.date}). GPS centre pending — ${warn} Use Digital Check-in → Retry / Update Lecture Location.`
+          : `Lecture opened: ${l.subject} (${l.date}). Students notified — they tap Check In within the 10 m radius from your location.`);
       } else if (action === 'close') {
         try {
           await api.post(`/api/lectures/${l.id}/close`, {});
@@ -570,8 +577,11 @@ function LifecycleLectures({ teacher = null, data = null }) {
       } else if (action === 'reopen') {
         const reason = window.prompt(`Reopen this closed lecture?\n\n${l.subject} — ${l.date}\nIt goes back to Open and marking resumes.\n\nReason (required, saved in the audit log):`, '') || '';
         if (!reason.trim()) return;
-        await api.post(`/api/lectures/${l.id}/reopen`, { reason: reason.trim() });
-        setMsg(`Lecture reopened: ${l.subject} (${l.date}).`);
+        const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
+        const teacherLocation = await captureForegroundLocation();
+        const r = await api.post(`/api/lectures/${l.id}/reopen`, { reason: reason.trim(), teacherLocation });
+        const warn = r.automaticAttendance && r.automaticAttendance.warning;
+        setMsg(warn ? `Lecture reopened: ${l.subject} (${l.date}). GPS centre pending — ${warn}` : `Lecture reopened: ${l.subject} (${l.date}).`);
       }
       load();
     } catch (ex) { setErr(ex.message); }
@@ -1813,9 +1823,14 @@ export function Scanner({ data, teacher }) {
   async function openLecture() {
     if (!lecture) return;
     try {
-      await api.post(`/api/lectures/${lecture.id}/open`, {});
+      const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
+      const teacherLocation = await captureForegroundLocation();
+      const r = await api.post(`/api/lectures/${lecture.id}/open`, { teacherLocation });
       setErr('');
-      setStatus(`✔ Lecture opened — marking is now live for ${lecture.subject}.`);
+      const warn = r.automaticAttendance && r.automaticAttendance.warning;
+      setStatus(warn
+        ? `✔ Lecture opened — marking is live for ${lecture.subject}. GPS centre pending: ${warn}`
+        : `✔ Lecture opened — marking is live for ${lecture.subject}. Students notified to tap Check In within 10 m of your location.`);
     } catch (ex) { setErr(ex.message); }
     loadRoster();
   }

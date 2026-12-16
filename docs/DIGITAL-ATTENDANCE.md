@@ -1,9 +1,31 @@
 # RollSync Verified Digital Attendance — Architecture & Activation Guide
 
-Status: **backend + web/Android-app screens implemented, feature flag
-OFF** (`VERIFIED_DIGITAL_ATTENDANCE_ENABLED`, only explicit `true`
-enables). Dynamic QR and QR ID cards remain the active attendance
-methods until a pilot passes and the owner approves activation.
+Status: **enabled in production by owner decision (2026-12-17)**
+(`VERIFIED_DIGITAL_ATTENDANCE_ENABLED=true` in Vercel). Dynamic QR
+and QR ID cards remain fallback attendance methods.
+
+## Automatic session, student taps Check In (owner, final)
+1. Teacher opens/starts the lecture and allows **foreground**
+   location permission in the classroom.
+2. Backend creates the GPS session automatically and notifies
+   enrolled students. The **10 m radius is created from the
+   teacher's location** (fresh fix, accuracy 5 m or better). A
+   pre-configured classroom centre is **fallback only**.
+3. **Attendance does not mark itself on app open.** The student
+   opens RollSync and taps **Check In**; only then is his
+   foreground location read (no background tracking).
+4. Backend verifies identity, registered device, signed one-time
+   challenge, enrollment, session and GPS: Verified iff accuracy
+   <= 5 m, fix age <= 30 s and distance + accuracy <= 10 m from the
+   teacher centre. It then records Present/Late automatically.
+5. Teacher location unavailable/poor: session opens, centre stays
+   Pending, Admin/HOD are alerted, student check-ins stay Pending
+   (fail-closed), and the teacher uses **Retry / Update Lecture
+   Location** while the lecture is active (audited). Centre
+   coordinates are never exposed in API views; student coordinates
+   are never stored.
+6. Closing the lecture closes the session. Pending decisions stay
+   Pending for review — never auto-absent/fraud.
 
 ## Honest capability boundary
 Verified Digital Attendance verifies the student account, the
@@ -95,8 +117,9 @@ and builds exist. It never fakes an accepted verdict.
 2. Play Console + Play Integrity; Apple Developer + App Attest;
    wire and test `attestation.js` on real devices (genuine, tampered,
    rooted/emulator, replay, counter cases).
-3. Set `VERIFIED_DIGITAL_ATTENDANCE_ENABLED=true` in Vercel for a
-   pilot class only; run the spec §23 test matrix on real phones.
+3. `VERIFIED_DIGITAL_ATTENDANCE_ENABLED=true` set in Vercel
+   production by owner decision; run the real-phone classroom
+   test (teacher centre + student tap) and watch Pending rates.
 4. Owner approval → gradual rollout. Dynamic QR / QR cards stay
    available as fallback; historical QR records are preserved.
 5. Rollback: set the flag to anything but `true` — endpoints refuse
@@ -118,7 +141,7 @@ distance + accuracy + result only — raw coordinates are not retained
 (device keeps only its last check-in point, overwritten, for the
 movement check). Indoor GPS is imprecise and can be spoofed on some
 devices: geofence evidence supports, never proves, presence. Same
-flag OFF until real-device classroom testing + owner activation.
+Enabled by owner 2026-12-17; real-classroom phone pilot still recommended (indoor GPS accuracy varies).
 
 ## Final GPS workflow (owner, exact)
 Reference point = classroom CENTRE pin, set in Academic Setup →
