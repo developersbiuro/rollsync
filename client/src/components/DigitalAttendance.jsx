@@ -205,7 +205,7 @@ export function StudentDigitalCheckIn() {
     <div>
       <div className="card">
         <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-        <p className="muted">When your teacher starts the lecture you will get a notification. <b>Attendance does not mark itself</b> — open this screen inside the classroom and tap <b>Check In</b>. Your foreground location is read only for that tap (no background tracking) and the server verifies you are within <b>10 m of your teacher's lecture location</b> before recording Present/Late.</p>
+        <p className="muted">When your teacher starts the lecture you will get a notification. <b>Attendance does not mark itself</b> — open this screen inside the classroom and tap <b>Check In</b>. Your foreground location is read only for that tap (no background tracking) and the server verifies you are within the <b>lecture radius of your teacher's location</b> (10 m classroom; larger in a hall) before recording Present/Late.</p>
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         <h4>Registered Device</h4>
@@ -250,7 +250,7 @@ export function StudentDigitalCheckIn() {
               <b>{l.subject}</b><br />
               <span className="muted">{[l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
               <br /><span className="muted">{l.geofenceConfigured
-                ? `Lecture location ready (${l.centreSource === 'teacher-location' ? "teacher's location" : 'classroom fallback'}, 10 m radius) — tap Check In.`
+                ? `Lecture location ready (${l.centreSource === 'teacher-location' ? "teacher's location" : 'classroom fallback'}, ${l.radiusM || 10} m radius) — tap Check In.`
                 : 'Lecture location is not ready yet — check-in will stay Pending until your teacher updates the lecture location.'}</span>
               {l.decision && <><br /><span className="chip present">{l.decision}{l.attendanceStatus ? ` · ${l.attendanceStatus}` : ''}</span></>}
               {l.decisionReason && <><br /><span className="muted">{l.decisionReason}</span></>}
@@ -282,6 +282,7 @@ export function TeacherDigitalAttendance() {
   const [busy, setBusy] = useState('');
   const [rooms, setRooms] = useState([]);
   const [classroomId, setClassroomId] = useState('');
+  const [radiusM, setRadiusM] = useState(10);
 
   const loadLectures = useCallback(() => {
     const today = todayLocal();
@@ -316,12 +317,12 @@ export function TeacherDigitalAttendance() {
       const teacherLocation = await captureForegroundLocation();
       if (!teacherLocation) setMsg('Your location could not be read with enough accuracy — the session is open but student check-ins will stay Pending. Allow location permission and use Update Lecture Location.');
       const r = await api.post('/api/digital-attendance/sessions', {
-        lectureId: lecture.id, teacherLocation,
+        lectureId: lecture.id, teacherLocation, radiusM,
         ...(classroomId ? { roomId: classroomId } : {}),
       });
       setSession(r.session); setCounts(r.counts); refresh(r.session.id);
       if (r.warning) setMsg(r.warning);
-      else if (teacherLocation) setMsg('Lecture location set — students have been notified to tap Check In within the 10 m radius.');
+      else if (teacherLocation) setMsg(`Lecture location set — students have been notified to tap Check In within the ${radiusM} m radius.`);
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   async function updateCentre() {
@@ -329,7 +330,7 @@ export function TeacherDigitalAttendance() {
     try {
       const teacherLocation = await captureForegroundLocation();
       if (!teacherLocation) { setErr('Location could not be read — allow foreground location permission, turn GPS on, and retry inside the classroom. Check-ins stay Pending until the centre is reliable (accuracy 5 m or better).'); return; }
-      const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre`, { teacherLocation });
+      const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre`, { teacherLocation, radiusM });
       setSession(r.session); setMsg(r.message || 'Lecture location updated.'); refresh(session.id);
     } catch (ex) { setErr(ex.message); refresh(session.id); } finally { setBusy(''); }
   }
@@ -346,7 +347,15 @@ export function TeacherDigitalAttendance() {
   return (
     <div className="card">
       <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-      <p className="muted">Opening/starting your lecture creates the GPS session automatically and notifies students. The <b>10 m radius is created from your location</b> — allow foreground location permission in the classroom. Students tap Check In on their registered device and the server verifies each tap; no manual verification per student. A configured classroom centre is fallback only.</p>
+      <p className="muted">Opening/starting your lecture creates the GPS session automatically and notifies students. The <b>radius is created from your location</b> — allow foreground location permission in the classroom/hall. Students tap Check In on their registered device and the server verifies each tap; no manual verification per student. A configured classroom centre is fallback only.</p>
+      <div style={{ maxWidth: 360, marginBottom: 10 }}><label>Attendance radius (from your location)</label>
+        <select value={radiusM} onChange={(e) => setRadiusM(Number(e.target.value))}>
+          <option value={10}>10 m — Classroom (default)</option>
+          <option value={20}>20 m — Large room</option>
+          <option value={30}>30 m — Hall (about 100–150 students)</option>
+          <option value={50}>50 m — Big hall (about 200 students)</option>
+        </select>
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Stand near the centre of the hall for the best result. You can change the radius and refresh your location while the lecture is open; every change is recorded.</div></div>
       <div style={{ maxWidth: 360, marginBottom: 10 }}><label>Fallback classroom (only if your location is unavailable)</label>
         <select value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
           <option value="">Use the lecture&apos;s scheduled room</option>
@@ -373,7 +382,7 @@ export function TeacherDigitalAttendance() {
         <div>
           <h4>{session.subject} — {session.status}</h4>
           <p className="muted">{session.centreStatus === 'ready'
-            ? `Lecture location ready — 10 m radius from your location${session.centreAccuracyM != null ? ` (accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.`
+            ? `Lecture location ready — ${session.radiusM || 10} m radius from your location${session.centreAccuracyM != null ? ` (accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.`
             : `Lecture location pending — ${session.centreReason || 'student check-ins will stay Pending until you update the lecture location.'}`}</p>
           {session.status === 'Open' && (
             <button type="button" className="btn secondary" disabled={busy === 'centre'} onClick={updateCentre} style={{ marginBottom: 10 }}>

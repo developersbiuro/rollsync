@@ -6345,7 +6345,7 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
   if (!lecture) return;
   const status = lectureStatus(lecture);
   if (status === 'Open') {
-    const automaticAttendance = await daEnsureAutomaticSession(req, lecture, { teacherLocation: (req.body || {}).teacherLocation || null });
+    const automaticAttendance = await daEnsureAutomaticSession(req, lecture, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: daParseRadius((req.body || {}).radiusM).radiusM });
     return res.json({ ok: true, lecture, alreadyOpen: true, automaticAttendance });
   }
   if (status === 'Closed') return res.status(409).json({ ok: false, error: 'Lecture closed — only the Super Admin can reopen it.' });
@@ -6362,7 +6362,7 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
      the trigger — backend creates the GPS session from the
      teacher's foreground location (10 m radius) and notifies the
      enrolled students. No separate teacher step. */
-  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null });
+  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: daParseRadius((req.body || {}).radiusM).radiusM });
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -6474,7 +6474,7 @@ app.post('/api/lectures/:id/reopen', ah(async (req, res) => {
     type: 'lecture-reopen', ...auditActor(req),
     lectureId: lecture.id, ...lectureSnapshot(lecture), reason,
   });
-  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null });
+  const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: daParseRadius((req.body || {}).radiusM).radiusM });
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -8248,7 +8248,7 @@ function daWithCheckInLock(studentId, fn) {
 app.get('/api/digital-attendance/status', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
   const out = {
-    ok: true, digitalAttendanceEnabled: daEnabled(), automaticAttendance: daEnabled(), centreSource: 'teacher-location', radiusM: 10,
+    ok: true, digitalAttendanceEnabled: daEnabled(), automaticAttendance: daEnabled(), centreSource: 'teacher-location', radiusM: 10, radiusOptions: DA_RADIUS_OPTIONS,
     dynamicQrActive: dqEnabled(), qrCardsActive: true,
     attestation: { playIntegrityConfigured: attestation.playIntegrityConfigured(), appAttestConfigured: attestation.appAttestConfigured(),
       status: (attestation.playIntegrityConfigured() || attestation.appAttestConfigured()) ? 'configured-unverified' : 'not-configured',
@@ -8436,6 +8436,19 @@ function daHaversineM(lat1, lng1, lat2, lng2) {
 function daClassroomIdFor(lecture, session) {
   return (session && (session.classroomId || session.roomId)) || (lecture && lecture.roomId) || null;
 }
+/* Hall upgrade (owner 2026-12-17): teacher-selectable radius at
+   lecture start / location update. 10 m = normal classroom
+   (default); 20/30/50 m = large room / hall / big hall with
+   100-200 students. Whitelist only — a teacher cannot set an
+   arbitrary huge radius. Backend enforces D+A <= chosen radius. */
+const DA_RADIUS_OPTIONS = [10, 20, 30, 50];
+function daParseRadius(v, current) {
+  if (v === undefined || v === null || v === '') return { radiusM: DA_RADIUS_OPTIONS.includes(Number(current)) ? Number(current) : 10 };
+  const n = Number(v);
+  if (!DA_RADIUS_OPTIONS.includes(n)) return { error: `Radius must be one of ${DA_RADIUS_OPTIONS.join(', ')} metres (10 = classroom, 20 = large room, 30 = hall, 50 = big hall).` };
+  return { radiusM: n };
+}
+const daSessionRadius = (session) => (DA_RADIUS_OPTIONS.includes(Number(session && session.radiusM)) ? Number(session.radiusM) : 10);
 function daGeofenceForLecture(lecture, session) {
   /* Owner change: the 10 m radius is created from the TEACHER's
      foreground location when the lecture starts. That session
@@ -8446,7 +8459,7 @@ function daGeofenceForLecture(lecture, session) {
     return { classroomId: daClassroomIdFor(lecture, session), source: 'teacher-location',
       fence: { id: `teacher-centre:${session.id}`, name: 'Teacher location (lecture start)', room: session.room || (lecture && lecture.room) || null,
         roomId: daClassroomIdFor(lecture, session), latitude: tc.latitude, longitude: tc.longitude,
-        radiusM: 10, policy: 'required', status: 'Active', source: 'teacher-location' } };
+        radiusM: daSessionRadius(session), policy: 'required', status: 'Active', source: 'teacher-location' } };
   }
   const classroomId = daClassroomIdFor(lecture, session);
   if (!classroomId) return { fence: null, classroomId: null };
@@ -8458,7 +8471,7 @@ function daGeofenceForLecture(lecture, session) {
     && Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
   if (room) {
     return { classroomId, source: 'classroom-fallback', fence: { id: room.id, name: room.name, room: room.name, roomId: room.id,
-      latitude: room.latitude, longitude: room.longitude, radiusM: room.radiusM || 10, policy: 'required', status: 'Active' } };
+      latitude: room.latitude, longitude: room.longitude, radiusM: (session && session.radiusM) ? daSessionRadius(session) : (room.radiusM || 10), policy: 'required', status: 'Active' } };
   }
   return { fence: null, classroomId };
 }
@@ -8609,7 +8622,7 @@ const daSessionView = (s) => s && ({
   centreSource: s.centreSource || (s.geofenceCentre ? 'teacher-location' : 'none'),
   centreStatus: s.centreStatus || (s.geofenceCentre ? 'ready' : 'pending'),
   centreAccuracyM: s.centreAccuracyM ?? null, centreUpdatedAt: s.centreUpdatedAt || null,
-  centreReason: s.centreReason || '', radiusM: 10, automatic: s.automatic === true,
+  centreReason: s.centreReason || '', radiusM: daSessionRadius(s), radiusOptions: DA_RADIUS_OPTIONS, automatic: s.automatic === true,
 });
 
 /* ---- Automatic session from teacher start (owner) ----
@@ -8620,9 +8633,9 @@ const daSessionView = (s) => s && ({
    backend verifies it against the 10 m radius around the
    TEACHER's location captured at lecture start. A pre-configured
    classroom centre is fallback only. */
-function daValidateTeacherCentre(req, lecture, location) {
+function daValidateTeacherCentre(req, lecture, location, radiusM = 10) {
   if (!req.actor || req.actor.role !== 'teacher' || lecture.teacherId !== req.actor.id) {
-    return { ok: false, code: 'NO_TEACHER_LOCATION', reason: 'Teacher lecture location was not captured (only the assigned teacher starting the lecture can set the 10 m centre).' };
+    return { ok: false, code: 'NO_TEACHER_LOCATION', reason: 'Teacher lecture location was not captured (only the assigned teacher starting the lecture can set the attendance centre).' };
   }
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
     return { ok: false, code: 'TEACHER_LOCATION_UNAVAILABLE', reason: 'Teacher location unavailable — allow foreground location permission in the classroom and retry/update the lecture location.' };
@@ -8638,10 +8651,10 @@ function daValidateTeacherCentre(req, lecture, location) {
   }
   if (accuracyM > 5) {
     return { ok: false, code: 'TEACHER_LOCATION_POOR', accuracyM: Math.round(accuracyM),
-      reason: `Teacher GPS accuracy ${Math.round(accuracyM)} m is worse than the required 5 m, so the 10 m centre is not reliable yet — check-ins stay Pending. Move near a window / wait for a better fix and retry/update the lecture location.` };
+      reason: `Teacher GPS accuracy ${Math.round(accuracyM)} m is worse than the required 5 m, so the attendance centre is not reliable yet — check-ins stay Pending. Move near a window / wait for a better fix and retry/update the lecture location.` };
   }
   return { ok: true, centre: { latitude, longitude, accuracyM: Math.round(accuracyM * 10) / 10,
-    capturedAt: new Date(capturedAt).toISOString(), radiusM: 10, source: 'teacher-location' } };
+    capturedAt: new Date(capturedAt).toISOString(), radiusM, source: 'teacher-location' } };
 }
 function daApplyTeacherCentre(session, verdict) {
   if (verdict.ok) {
@@ -8659,7 +8672,7 @@ function daApplyTeacherCentre(session, verdict) {
 function daSessionGeofenceState(lecture, session) {
   const g = daGeofenceForLecture(lecture, session);
   return { geofenceConfigured: !!g.fence, centreSource: g.fence ? (g.source || 'classroom-fallback') : 'none',
-    ambiguous: !!g.ambiguous, radiusM: 10 };
+    ambiguous: !!g.ambiguous, radiusM: daSessionRadius(session), radiusOptions: DA_RADIUS_OPTIONS };
 }
 function daNotifySessionStudents(lecture, session, payload) {
   let notified = 0;
@@ -8688,12 +8701,18 @@ async function daEnsureAutomaticSession(req, lecture, opts = {}) {
       /* Teacher retrying the start with a fresh location updates
          the centre (audited) instead of creating a second session. */
       let updated = false;
+      if (opts.radiusM !== undefined && opts.radiusM !== daSessionRadius(existing)) {
+        const oldRadius = daSessionRadius(existing);
+        existing.radiusM = opts.radiusM; updated = true;
+        await addAudit({ type: 'digital-attendance-radius-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+          reason: `Attendance radius changed for ${lecture.subject} (${lecture.date}): ${oldRadius} m -> ${opts.radiusM} m (teacher-selected${opts.radiusM > 10 ? ', hall/large class' : ', classroom'}).` });
+      }
       if (opts.teacherLocation) {
-        const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation);
+        const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation, daSessionRadius(existing));
         daApplyTeacherCentre(existing, verdict); updated = true;
         await addAudit({ type: 'digital-attendance-centre-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
           reason: verdict.ok
-            ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — 10 m radius, accuracy ${verdict.centre.accuracyM} m.`
+            ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — ${daSessionRadius(existing)} m radius, accuracy ${verdict.centre.accuracyM} m.`
             : `Teacher location centre update failed for ${lecture.subject} (${lecture.date}): ${verdict.reason}` });
         if (verdict.ok) daNotifySessionStudents(lecture, existing, { type: 'automatic-attendance',
           title: 'Lecture location updated — tap Check In',
@@ -8718,18 +8737,19 @@ async function daEnsureAutomaticSession(req, lecture, opts = {}) {
       status: 'Open', startedAt: new Date().toISOString(), closedAt: null,
       startedBy: req.actor ? req.actor.id : '', automatic: true,
       geofenceCentre: null, centreSource: 'none', centreStatus: 'pending', centreAccuracyM: null, centreReason: '', centreUpdatedAt: null,
+      radiusM: DA_RADIUS_OPTIONS.includes(Number(opts.radiusM)) ? Number(opts.radiusM) : 10,
     };
-    const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation || null);
+    const verdict = daValidateTeacherCentre(req, lecture, opts.teacherLocation || null, session.radiusM);
     daApplyTeacherCentre(session, verdict);
     d.digitalSessions.push(session);
     await addAudit({ type: 'digital-attendance-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
       reason: verdict.ok
-        ? `Automatic GPS attendance started for ${lecture.subject} (${lecture.date}) — 10 m radius from teacher location (accuracy ${verdict.centre.accuracyM} m). Students tap Check In; backend verifies.`
+        ? `Automatic GPS attendance started for ${lecture.subject} (${lecture.date}) — ${session.radiusM} m radius from teacher location (accuracy ${verdict.centre.accuracyM} m). Students tap Check In; backend verifies.`
         : `Automatic GPS attendance session created for ${lecture.subject} (${lecture.date}) but centre pending: ${verdict.reason}` });
     const state = daSessionGeofenceState(lecture, session);
     const notified = daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
       title: 'Lecture started — tap Check In',
-      message: `${lecture.subject} lecture has started${session.room ? ` in Room ${session.room}` : ''}. Open the RollSync Student app inside the classroom and tap Check In. Your foreground location is read only for that tap (no background tracking) and attendance is recorded only after the server verifies you are within 10 m of the teacher's lecture location.` });
+      message: `${lecture.subject} lecture has started${session.room ? ` in Room ${session.room}` : ''}. Open the RollSync Student app inside the classroom and tap Check In. Your foreground location is read only for that tap (no background tracking) and attendance is recorded only after the server verifies you are within ${session.radiusM} m of the teacher's lecture location.` });
     if (!state.geofenceConfigured) {
       notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture GPS centre pending',
         message: `${lecture.subject} (${lecture.date}) started without a reliable teacher location and no classroom-centre fallback is configured. Student check-ins will stay Pending. Ask the teacher to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
@@ -8775,8 +8795,10 @@ app.post('/api/digital-attendance/sessions', ah(async (req, res) => {
     if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) for the fallback centre.' });
     classroomId = roomRef.roomId; sessionRoom = roomRef.room;
   }
+  const radiusParsed = daParseRadius((req.body || {}).radiusM);
+  if (radiusParsed.error) return res.status(400).json({ ok: false, error: radiusParsed.error });
   const out = await daEnsureAutomaticSession(req, lecture, {
-    classroomId, room: sessionRoom, teacherLocation: (req.body || {}).teacherLocation || null,
+    classroomId, room: sessionRoom, teacherLocation: (req.body || {}).teacherLocation || null, radiusM: radiusParsed.radiusM,
   });
   if (!out) return res.status(409).json({ ok: false, error: 'Automatic attendance session could not be started for this lecture.' });
   if (out.closed) return res.status(409).json({ ok: false, code: 'SESSION_CLOSED', session: out.session, error: 'The digital attendance session for this lecture has already closed — it cannot be restarted.' });
@@ -8796,11 +8818,19 @@ app.post('/api/digital-attendance/sessions/:id/centre', ah(async (req, res) => {
   if (session.status !== 'Open') return res.status(409).json({ ok: false, error: 'This attendance session is closed — the lecture location can no longer be updated.' });
   const lecture = await records.getLectureById(session.lectureId);
   if (!lecture || lectureStatus(lecture) !== 'Open') return res.status(409).json({ ok: false, error: 'This lecture is not open.' });
-  const verdict = daValidateTeacherCentre(req, lecture, (req.body || {}).teacherLocation || (req.body || {}).location || null);
+  const radiusParsed = daParseRadius((req.body || {}).radiusM, session.radiusM);
+  if (radiusParsed.error) return res.status(400).json({ ok: false, error: radiusParsed.error });
+  if (radiusParsed.radiusM !== daSessionRadius(session)) {
+    const oldRadius = daSessionRadius(session);
+    session.radiusM = radiusParsed.radiusM;
+    await addAudit({ type: 'digital-attendance-radius-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+      reason: `Attendance radius changed for ${lecture.subject} (${lecture.date}): ${oldRadius} m -> ${session.radiusM} m (teacher-selected${session.radiusM > 10 ? ', hall/large class' : ', classroom'}).` });
+  }
+  const verdict = daValidateTeacherCentre(req, lecture, (req.body || {}).teacherLocation || (req.body || {}).location || null, daSessionRadius(session));
   daApplyTeacherCentre(session, verdict);
   await addAudit({ type: 'digital-attendance-centre-update', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
     reason: verdict.ok
-      ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — 10 m radius, accuracy ${verdict.centre.accuracyM} m.`
+      ? `Teacher location centre updated for ${lecture.subject} (${lecture.date}) — ${daSessionRadius(session)} m radius, accuracy ${verdict.centre.accuracyM} m.`
       : `Teacher location centre update failed for ${lecture.subject} (${lecture.date}): ${verdict.reason}` });
   const state = daSessionGeofenceState(lecture, session);
   if (verdict.ok) daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
@@ -8810,7 +8840,7 @@ app.post('/api/digital-attendance/sessions/:id/centre', ah(async (req, res) => {
   if (!verdict.ok) return res.status(422).json({ ok: false, code: verdict.code, error: verdict.reason,
     session: daSessionView(session), geofenceConfigured: state.geofenceConfigured, centreSource: state.centreSource });
   res.json({ ok: true, session: daSessionView(session), geofenceConfigured: state.geofenceConfigured,
-    centreSource: state.centreSource, message: 'Lecture location updated — students can now tap Check In within the 10 m radius.' });
+    centreSource: state.centreSource, message: `Lecture location updated — students can now tap Check In within the ${daSessionRadius(session)} m radius.` });
 }));
 app.post('/api/digital-attendance/sessions/:id/close', ah(async (req, res) => {
   invalidateDataView();
@@ -8875,7 +8905,7 @@ app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
       decisionReason: decision && decision.geofence ? (decision.geofence.reason || '') : '',
       centreSource: daSessionGeofenceState(lecture, session).centreSource,
       geofenceConfigured: daSessionGeofenceState(lecture, session).geofenceConfigured,
-      centreStatus: session.centreStatus || '', centreUpdatedAt: session.centreUpdatedAt || null, radiusM: 10,
+      centreStatus: session.centreStatus || '', centreUpdatedAt: session.centreUpdatedAt || null, radiusM: daSessionRadius(session),
       checkInAvailable: (!decision || decision.status === 'Pending') && daCheckInWindow(lecture).state === 'open',
       window: daCheckInWindow(lecture), decisionId: decision ? decision.id : null,
     });
