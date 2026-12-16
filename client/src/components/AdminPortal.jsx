@@ -14,6 +14,7 @@ const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m)
 const FingerprintAdmin = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintAdmin })));
 const TeacherAttendanceSection = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.TeacherAttendanceSection })));
 const AdminDynamicQrSessions = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.AdminDynamicQrSessions })));
+const AdminDigitalDevices = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.AdminDigitalDevices })));
 
 /* Super Admin: the audit trail — attendance corrections (with old/new
    status and the required reason), card reissues and student
@@ -951,7 +952,7 @@ const ACADEMIC_KIND_META = [
 const TEMPLATE_DAY_LABELS = { standard: 'Mon to Thu (standard)', friday: 'Friday', examination: 'Examination', special: 'Special' };
 function AcademicStructure({ data, refresh }) {
   const [kind, setKind] = useState('departments');
-  const blankForm = { name: '', department: '', code: '', programme: '', programmes: [], shared: false, semester: '', typicalSemester: '', session: '', teacherId: '', creditHours: '', theoryHours: '', practicalHours: '', subjectType: 'Theory', shift: '', rollFrom: '', rollTo: '', type: 'Classroom', dayType: 'standard', periods: [{ number: 1, start: '08:00', end: '08:50' }] };
+  const blankForm = { name: '', department: '', code: '', programme: '', programmes: [], shared: false, semester: '', typicalSemester: '', session: '', teacherId: '', creditHours: '', theoryHours: '', practicalHours: '', subjectType: 'Theory', shift: '', rollFrom: '', rollTo: '', type: 'Classroom', latitude: '', longitude: '', radiusM: '10', reason: '', dayType: 'standard', periods: [{ number: 1, start: '08:00', end: '08:50' }] };
   const [form, setForm] = useState(blankForm);
   const [editingId, setEditingId] = useState('');
   const [msg, setMsg] = useState('');
@@ -979,7 +980,7 @@ function AcademicStructure({ data, refresh }) {
       creditHours: r.creditHours ?? '', theoryHours: r.theoryHours ?? '', practicalHours: r.practicalHours ?? '',
       subjectType: r.subjectType || 'Theory', shift: r.shift || '',
       rollFrom: r.rollFrom ?? '', rollTo: r.rollTo ?? '',
-      type: r.type || 'Classroom', dayType: r.dayType || 'standard',
+      type: r.type || 'Classroom', latitude: r.latitude ?? '', longitude: r.longitude ?? '', radiusM: r.radiusM ?? '10', reason: '', dayType: r.dayType || 'standard',
       periods: Array.isArray(r.periods) && r.periods.length ? r.periods.map((x) => ({ ...x })) : blankForm.periods,
     });
     setMsg(''); setErr('');
@@ -1038,53 +1039,16 @@ function AcademicStructure({ data, refresh }) {
       {err && <div className="error">{err}</div>}
       <form onSubmit={submit}>
         <div className="row">
-          <div><label>Name</label><input value={form.name} onChange={(e) => set('name', e.target.value)} required
+          <div><label>{kind === 'subjects' ? 'Subject Name' : 'Name'}</label><input value={form.name} onChange={(e) => set('name', e.target.value)} required
             placeholder={kind === 'groups' ? 'e.g. 1-3' : kind === 'rooms' ? 'e.g. 24' : kind === 'periodTemplates' ? 'e.g. Evening — Mon to Thu' : kind === 'shifts' ? 'e.g. Evening' : ''} /></div>
           {kind === 'subjects' && (
             <>
-              <div><label>Department</label>
-                <select value={form.department} onChange={(e) => setForm((f) => ({ ...f, department: e.target.value, programmes: f.shared ? f.programmes : [] }))} required>
-                  <option value="">Select…</option>
-                  {lists.departments.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select></div>
-              <div><label>Code</label><input value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="e.g. CIT-601" /></div>
-              <div><label>Subject Type</label>
+              <div><label>Subject Code</label><input value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="e.g. CIT-601" /></div>
+              <div><label>Type</label>
                 <select value={form.subjectType} onChange={(e) => set('subjectType', e.target.value)}>
                   {['Theory', 'Practical', 'Both'].map((x) => <option key={x} value={x}>{x}</option>)}
                 </select></div>
               <div><label>Credit Hours</label><input type="number" min="0" max="30" step="0.5" value={form.creditHours} onChange={(e) => set('creditHours', e.target.value)} placeholder="e.g. 3" /></div>
-              <div><label>Theory Hours</label><input type="number" min="0" max="30" step="0.5" value={form.theoryHours} onChange={(e) => set('theoryHours', e.target.value)} /></div>
-              <div><label>Practical Hours</label><input type="number" min="0" max="30" step="0.5" value={form.practicalHours} onChange={(e) => set('practicalHours', e.target.value)} /></div>
-              <div><label>Typical Semester (optional)</label>
-                <select value={form.typicalSemester} onChange={(e) => set('typicalSemester', e.target.value)}>
-                  <option value="">—</option>
-                  {lists.semesters.map((x) => <option key={x} value={x}>{x}</option>)}
-                </select>
-                <div className="muted" style={{ fontSize: 12 }}>Only a hint — the same subject can be taught in a different semester to another batch.</div></div>
-              <div><label>Assigned Teacher</label>
-                <select value={form.teacherId} onChange={(e) => set('teacherId', e.target.value)}>
-                  <option value="">No teacher assigned</option>
-                  {(data.teachers || []).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId}){t.active === false ? ' — deactivated' : ''}</option>)}
-                </select></div>
-              <div style={{ flexBasis: '100%' }}>
-                <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 600 }}>
-                  <input type="checkbox" checked={form.shared === true}
-                    onChange={(e) => setForm((f) => ({ ...f, shared: e.target.checked, programmes: e.target.checked ? f.programmes : f.programmes.filter((x) => programmesForDepartment(data, f.department).includes(x)) }))} />
-                  Shared / common subject — one record offered across departments (e.g. THQ)
-                </label>
-                <div className="muted" style={{ fontSize: 12 }}>Shared subjects can be offered to classes of any department; tick the programmes it applies to below (none ticked = all programmes).</div>
-              </div>
-              <div style={{ flexBasis: '100%' }}><label>Programmes this subject applies to{form.shared ? ' (all departments)' : ''}</label>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {(form.shared ? lists.programmes : programmesForDepartment(data, form.department)).map((prog) => (
-                    <label key={prog} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
-                      <input type="checkbox" checked={form.programmes.includes(prog)}
-                        onChange={(e) => set('programmes', e.target.checked ? [...form.programmes, prog] : form.programmes.filter((x) => x !== prog))} /> {prog}
-                    </label>
-                  ))}
-                  {!form.shared && !form.department && <span className="muted">Choose a department first.</span>}
-                  {!form.shared && form.department && programmesForDepartment(data, form.department).length === 0 && <span className="muted">No programmes assigned to this department yet.</span>}
-                </div></div>
             </>
           )}
           {kind === 'groups' && (
@@ -1119,10 +1083,41 @@ function AcademicStructure({ data, refresh }) {
             </>
           )}
           {kind === 'rooms' && (
-            <div><label>Room Type</label>
-              <select value={form.type} onChange={(e) => set('type', e.target.value)}>
-                {['Classroom', 'Lab', 'Hall', 'Other'].map((x) => <option key={x} value={x}>{x}</option>)}
-              </select></div>
+            <>
+              <div><label>Room Type</label>
+                <select value={form.type} onChange={(e) => set('type', e.target.value)}>
+                  {['Classroom', 'Lab', 'Hall', 'Other'].map((x) => <option key={x} value={x}>{x}</option>)}
+                </select></div>
+              <div style={{ flexBasis: '100%' }}>
+                <label>Classroom Centre (GPS geofence pin)</label>
+                <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <svg width="110" height="110" viewBox="0 0 110 110" role="img" aria-label={`Geofence circle, radius ${form.radiusM || 10} metres`}>
+                    <circle cx="55" cy="55" r="46" fill="rgba(21,155,121,0.12)" stroke="#159B79" strokeWidth="2" />
+                    <circle cx="55" cy="55" r="4" fill="#0D233B" />
+                    <line x1="55" y1="55" x2="101" y2="55" stroke="#159B79" strokeDasharray="3 3" />
+                    <text x="62" y="50" fontSize="11" fill="#243746">{form.radiusM || 10} m</text>
+                  </svg>
+                  <div className="muted" style={{ maxWidth: 420 }}>
+                    The pin is the classroom centre. Students verify inside the {form.radiusM || 10} m circle
+                    (accuracy up to 5 m, fresh location). Stand in the classroom centre and tap
+                    “Use My Current Location”, or type coordinates.
+                    <br />
+                    <button type="button" className="btn secondary" style={{ marginTop: 8 }} onClick={() => {
+                      if (!navigator.geolocation) { setErr('Location is not available in this browser.'); return; }
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => setForm((f) => ({ ...f, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) })),
+                        () => setErr('Could not read current location — allow location permission and try again.'),
+                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+                      );
+                    }}>Use My Current Location as Centre</button>
+                  </div>
+                </div>
+              </div>
+              <div><label>Centre Latitude</label><input type="number" step="any" value={form.latitude} onChange={(e) => set('latitude', e.target.value)} placeholder="31.450400" /></div>
+              <div><label>Centre Longitude</label><input type="number" step="any" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} placeholder="73.135000" /></div>
+              <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={form.radiusM} onChange={(e) => set('radiusM', e.target.value)} /></div>
+              {editingId && <div><label>Reason for centre/radius change</label><input value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="Required if centre or radius changes" /></div>}
+            </>
           )}
           {kind === 'periodTemplates' && (
             <>
@@ -2266,6 +2261,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'dashboard' && <Dashboard data={data} goTo={goTo} />}
       {tab === 'scanner' && <AdminScanner data={data} />}
       {tab === 'dynamic-qr' && <AdminDynamicQrSessions />}
+      {tab === 'digital-devices' && <AdminDigitalDevices />}
       {tab === 'teachers' && (<><TeacherManagement data={data} refresh={refresh} goTo={goTo} /><ResponsibilitiesCard data={data} refresh={refresh} /></>)}
       {tab === 'hods' && <HodManagement data={data} />}
       {tab === 'register' && <Register data={data} refresh={refresh} role="admin" preset={preset} />}

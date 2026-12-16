@@ -4157,9 +4157,9 @@ app.post('/api/admin/reset-demo', async (req, res) => {
 app.post('/api/subjects', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const b = req.body || {};
-  if (!b.name || !b.department) return res.status(400).json({ ok: false, error: 'Missing field: name/department' });
+  if (!b.name) return res.status(400).json({ ok: false, error: 'Subject name is required.' });
   const name = String(b.name).trim();
-  const department = String(b.department).trim();
+  const department = String(b.department || '').trim();
   const code = String(b.code || '').trim();
   const programme = String(b.programme || b.program || '').trim();
   const semester = String(b.semester || '').trim();
@@ -4317,7 +4317,8 @@ app.post('/api/settings', ah(async (req, res) => {
   /* Dynamic QR: minutes after lecture start (or session start) at
      which a scan counts Late; explicit null disables Late marking. */
   const hasLateAfter = b.lateAfterMinutes !== undefined;
-  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload && !hasLateAfter && !hasDesignations) {
+  const hasDigital = b.digitalAttendance !== undefined;
+  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload && !hasLateAfter && !hasDesignations && !hasDigital) {
     return res.status(400).json({ ok: false, error: 'Nothing to update — send defaulterThreshold, lateCountsAsAttended, excludeApprovedLeave, workloadWarningAssignments, lateAfterMinutes, designations and/or the WhatsApp alert fields.' });
   }
   if (!db().settings) db().settings = {};
@@ -4393,6 +4394,54 @@ app.post('/api/settings', ah(async (req, res) => {
       changes.push(`designations: ${designationsList().length} value(s) → ${clean.length} value(s) (${clean.join(', ')})`);
     }
     db().settings.designations = clean;
+  }
+  if (hasDigital) {
+    const v = b.digitalAttendance;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return res.status(400).json({ ok: false, error: 'digitalAttendance must be an object.' });
+    const cur = (db().settings.digitalAttendance && typeof db().settings.digitalAttendance === 'object') ? db().settings.digitalAttendance : {};
+    const next = { ...cur };
+    if (v.participationChallenges !== undefined) {
+      const n = Number(v.participationChallenges);
+      if (!Number.isInteger(n) || n < 0 || n > 5) return res.status(400).json({ ok: false, error: 'Participation challenges must be a whole number between 0 and 5.' });
+      next.participationChallenges = n;
+    }
+    if (v.challengeExpirySeconds !== undefined) {
+      const n = Number(v.challengeExpirySeconds);
+      if (!Number.isInteger(n) || n < 30 || n > 900) return res.status(400).json({ ok: false, error: 'Challenge expiry must be between 30 and 900 seconds.' });
+      next.challengeExpirySeconds = n;
+    }
+    if (v.attestationPolicy !== undefined) {
+      if (!['limited-allowed', 'required'].includes(v.attestationPolicy)) return res.status(400).json({ ok: false, error: 'Attestation policy must be limited-allowed or required.' });
+      next.attestationPolicy = v.attestationPolicy;
+    }
+    if (v.countsAsPresent !== undefined) {
+      if (typeof v.countsAsPresent !== 'boolean') return res.status(400).json({ ok: false, error: 'countsAsPresent must be true or false.' });
+      next.countsAsPresent = v.countsAsPresent;
+    }
+    if (v.geofence !== undefined) {
+      if (!v.geofence || typeof v.geofence !== 'object' || Array.isArray(v.geofence)) return res.status(400).json({ ok: false, error: 'digitalAttendance.geofence must be an object.' });
+      const g = { ...((cur.geofence && typeof cur.geofence === 'object') ? cur.geofence : {}) };
+      for (const key of ['normalAccuracyM', 'pendingAccuracyM', 'maxFixAgeSeconds', 'maxSpeedMps']) {
+        if (v.geofence[key] === undefined) continue;
+        const n = Number(v.geofence[key]);
+        if (!Number.isFinite(n) || n <= 0 || n > 1000) return res.status(400).json({ ok: false, error: `geofence.${key} must be a positive number.` });
+        g[key] = n;
+      }
+      next.geofence = g;
+    }
+    if (v.checkInWindow !== undefined) {
+      if (!v.checkInWindow || typeof v.checkInWindow !== 'object' || Array.isArray(v.checkInWindow)) return res.status(400).json({ ok: false, error: 'digitalAttendance.checkInWindow must be an object.' });
+      const w = { ...((cur.checkInWindow && typeof cur.checkInWindow === 'object') ? cur.checkInWindow : {}) };
+      for (const key of ['openBeforeMinutes', 'closeAfterMinutes']) {
+        if (v.checkInWindow[key] === undefined) continue;
+        const n = Number(v.checkInWindow[key]);
+        if (!Number.isFinite(n) || n < 0 || n > 240) return res.status(400).json({ ok: false, error: `checkInWindow.${key} must be between 0 and 240.` });
+        w[key] = n;
+      }
+      next.checkInWindow = w;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(cur)) changes.push(`digitalAttendance: ${JSON.stringify(cur)} → ${JSON.stringify(next)}`);
+    db().settings.digitalAttendance = next;
   }
   if (changes.length) {
     await addAudit({ type: 'settings-change', ...auditActor(req), reason: `Settings changed — ${changes.join('; ')}` });
@@ -6997,6 +7046,843 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
   await maybeWarnLowAttendance(student.id);
   res.json(markedView(record, { marked: true }));
 }));
+
+
+/* ================= Verified Digital Attendance =================
+   Device-bound student check-in (owner spec, 26 sections).
+   Student's registered device signs a one-time server challenge;
+   the backend decision engine validates account, enrollment,
+   device, signature, session and duplicates, then records a
+   decision: Pending / Digitally Verified / No Check-in /
+   Rejected / Exception / Under Review.
+
+   HONEST BOUNDARY: this verifies account + registered device +
+   signed challenge. It does NOT prove physical classroom
+   presence and is never advertised as fraud-proof.
+
+   Flag: VERIFIED_DIGITAL_ATTENDANCE_ENABLED — OFF unless
+   explicitly 'true' (pilot + owner activation, spec Phase
+   11/12). While OFF every endpoint answers 503 and Dynamic QR
+   + QR ID cards remain the active attendance methods.
+   Historical QR records are preserved untouched. */
+const attestation = require('./attestation');
+const daEnabled = () => String(process.env.VERIFIED_DIGITAL_ATTENDANCE_ENABLED ?? '').trim().toLowerCase() === 'true';
+const DA_DEVICE_STATUSES = ['Pending', 'Active', 'Limited Trust', 'Revoked', 'Suspended'];
+const DA_DECISIONS = ['Pending', 'Digitally Verified', 'Outside Geofence', 'Rejected', 'No Check-in', 'Exception', 'Under Review', 'Exception Under Review'];
+function daData() {
+  const d = db();
+  for (const k of ['studentDevices', 'deviceRecoveryRequests', 'digitalSessions', 'attendanceChallenges', 'attendanceCheckIns', 'attendanceDecisions', 'deviceSecurityEvents', 'classroomGeofences']) {
+    if (!Array.isArray(d[k])) d[k] = [];
+  }
+  if (!d.counters) d.counters = {};
+  return d;
+}
+function daSettings() {
+  const s = (db().settings && db().settings.digitalAttendance) || {};
+  return {
+    participationChallenges: Math.min(5, Math.max(0, Number(s.participationChallenges) || 0)),
+    challengeExpirySeconds: Math.min(900, Math.max(30, Number(s.challengeExpirySeconds) || 120)),
+    attestationPolicy: s.attestationPolicy === 'required' ? 'required' : 'limited-allowed',
+    countsAsPresent: s.countsAsPresent !== false,
+    geofence: {
+      normalAccuracyM: Math.min(100, Math.max(1, Number(s.geofence && s.geofence.normalAccuracyM) || 5)),
+      pendingAccuracyM: Math.min(200, Math.max(2, Number(s.geofence && s.geofence.pendingAccuracyM) || 25)),
+      maxFixAgeSeconds: Math.min(600, Math.max(5, Number(s.geofence && s.geofence.maxFixAgeSeconds) || 30)),
+      maxSpeedMps: Math.min(300, Math.max(5, Number(s.geofence && s.geofence.maxSpeedMps) || 60)),
+    },
+    checkInWindow: {
+      openBeforeMinutes: Math.min(120, Math.max(0, Number(s.checkInWindow && s.checkInWindow.openBeforeMinutes) || 5)),
+      closeAfterMinutes: Math.min(240, Math.max(1, Number(s.checkInWindow && s.checkInWindow.closeAfterMinutes) || 15)),
+    },
+  };
+}
+function daRequireEnabled(res) {
+  if (daEnabled()) return true;
+  res.status(503).json({ ok: false, digitalAttendanceEnabled: false, error: 'Verified Digital Attendance is not enabled yet — it activates after a pilot and owner approval. Dynamic QR and QR ID card attendance remain active.' });
+  return false;
+}
+const daKeyFingerprint = (pem) => crypto.createHash('sha256').update(String(pem || '')).digest('hex').slice(0, 16);
+const daDeviceView = (dev) => dev && ({
+  id: dev.id, studentId: dev.studentId, studentName: dev.studentName || '', collegeRoll: dev.collegeRoll || '',
+  platform: dev.platform, label: dev.label || '', status: dev.status, primary: dev.primary === true,
+  keyFingerprint: daKeyFingerprint(dev.publicKeyPem), appVersion: dev.appVersion || '',
+  attestationTier: dev.attestationTier || 'Limited Trust',
+  registeredAt: dev.registeredAt, lastAuthenticatedAt: dev.lastAuthenticatedAt || null,
+  revokedAt: dev.revokedAt || null, revocationReason: dev.revocationReason || '',
+});
+const daActiveDevice = (studentId) => daData().studentDevices.find((x) => x.studentId === studentId && x.primary && (x.status === 'Active' || x.status === 'Limited Trust')) || null;
+async function daSecurityEvent(req, type, fields = {}) {
+  const d = daData();
+  d.counters.deviceSecurityEvent = (d.counters.deviceSecurityEvent || 0) + 1;
+  d.deviceSecurityEvents.push({ id: `DSE-${d.counters.deviceSecurityEvent}`, type, at: new Date().toISOString(), actorRole: req && req.actor ? req.actor.role : '', actorId: req && req.actor ? req.actor.id : '', ...fields });
+  if (d.deviceSecurityEvents.length > 5000) d.deviceSecurityEvents = d.deviceSecurityEvents.slice(-5000);
+  await addAudit({ type: `digital-attendance-${type}`, ...(req && req.actor ? auditActor(req) : { actorRole: 'system', actorId: '', actorName: '' }), studentId: fields.studentId || '', studentName: fields.studentName || '', collegeRoll: fields.collegeRoll || '', reason: fields.reason || type });
+}
+/* Parse an ECDSA P-256 / Ed25519 public key (PEM or base64 SPKI DER).
+   Returns { pem, keyObject } or null. Private keys never reach us. */
+function daParsePublicKey(input) {
+  const raw = String(input || '').trim();
+  if (!raw || raw.length > 4096) return null;
+  try {
+    const keyObject = raw.includes('BEGIN PUBLIC KEY')
+      ? crypto.createPublicKey(raw)
+      : crypto.createPublicKey({ key: Buffer.from(raw, 'base64'), format: 'der', type: 'spki' });
+    if (!['ec', 'ed25519'].includes(keyObject.asymmetricKeyType)) return null;
+    if (keyObject.asymmetricKeyType === 'ec' && (keyObject.asymmetricKeyDetails && keyObject.asymmetricKeyDetails.namedCurve) !== 'prime256v1') return null;
+    return { pem: keyObject.export({ type: 'spki', format: 'pem' }), keyObject };
+  } catch { return null; }
+}
+function daVerifySignature(publicKeyPem, message, signatureB64) {
+  try {
+    const keyObject = crypto.createPublicKey(publicKeyPem);
+    const sig = Buffer.from(String(signatureB64 || ''), 'base64');
+    if (!sig.length || sig.length > 512) return false;
+    if (keyObject.asymmetricKeyType === 'ed25519') return crypto.verify(null, Buffer.from(message), keyObject, sig);
+    return crypto.verify('sha256', Buffer.from(message), { key: keyObject, dsaEncoding: 'der' }, sig);
+  } catch { return false; }
+}
+const daChallengeMessage = (c) => `rollsync-digital-checkin:v1:${c.id}:${c.studentId}:${c.deviceId}:${c.lectureId}:${c.sessionId}:${c.nonce}:${c.expiresAt}`;
+
+/* ---- Status (any signed-in role; honest flag state) ---- */
+app.get('/api/digital-attendance/status', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
+  const out = {
+    ok: true, digitalAttendanceEnabled: daEnabled(),
+    dynamicQrActive: dqEnabled(), qrCardsActive: true,
+    attestation: { playIntegrityConfigured: attestation.playIntegrityConfigured(), appAttestConfigured: attestation.appAttestConfigured() },
+    settings: daSettings(),
+    note: 'Verified Digital Attendance verifies the student account and registered device. It does not by itself prove physical classroom presence.',
+  };
+  if (req.actor.role === 'student') {
+    const dev = daActiveDevice(req.actor.id);
+    out.myDevice = dev ? daDeviceView(dev) : null;
+    out.myDevices = daData().studentDevices.filter((x) => x.studentId === req.actor.id).map(daDeviceView);
+  }
+  res.json(out);
+}));
+
+/* ---- Device registration (student, own account only) ----
+   First device: becomes Active primary after key validation.
+   Replacement while a primary exists: NOT automatic — creates a
+   recovery request for Admin/HOD review (spec §6/§17); the old
+   device is revoked only when the replacement is approved. */
+app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can register his attendance device.' });
+  const student = req.actor.record;
+  if (!isActive(student)) return res.status(400).json({ ok: false, error: 'Your student account is deactivated.' });
+  const b = req.body || {};
+  const platform = ['android', 'ios', 'web'].includes(String(b.platform || '').toLowerCase()) ? String(b.platform).toLowerCase() : null;
+  if (!platform) return res.status(400).json({ ok: false, error: 'Platform must be android, ios or web.' });
+  const parsed = daParsePublicKey(b.publicKey);
+  if (!parsed) return res.status(400).json({ ok: false, error: 'A valid ECDSA P-256 or Ed25519 public key is required (PEM or base64 SPKI).' });
+  const d = daData();
+  const sameKey = d.studentDevices.find((x) => x.publicKeyPem === parsed.pem && x.status !== 'Revoked');
+  if (sameKey && sameKey.studentId !== student.id)
+    return res.status(409).json({ ok: false, code: 'KEY_IN_USE', error: 'This device credential is already registered to another student.' });
+  if (sameKey) return res.json({ ok: true, device: daDeviceView(sameKey), alreadyRegistered: true });
+  const existing = daActiveDevice(student.id);
+  d.counters.studentDevice = (d.counters.studentDevice || 0) + 1;
+  const dev = {
+    id: `SDV-${d.counters.studentDevice}`, studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+    platform, label: String(b.label || '').slice(0, 80), publicKeyPem: parsed.pem,
+    status: existing ? 'Pending' : 'Active', primary: !existing,
+    appVersion: String(b.appVersion || '').slice(0, 40), attestationTier: 'Limited Trust',
+    registeredAt: new Date().toISOString(), lastAuthenticatedAt: null, revokedAt: null, revocationReason: '',
+  };
+  d.studentDevices.push(dev);
+  if (existing) {
+    d.counters.deviceRecovery = (d.counters.deviceRecovery || 0) + 1;
+    const recovery = {
+      id: `DRR-${d.counters.deviceRecovery}`, studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      oldDeviceId: existing.id, newDeviceId: dev.id, reason: String(b.reason || 'New device registration').slice(0, 300),
+      status: 'Pending', requestedAt: new Date().toISOString(), reviewedBy: '', reviewedAt: null, reviewComment: '',
+    };
+    d.deviceRecoveryRequests.push(recovery);
+    await daSecurityEvent(req, 'device-replacement-requested', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, reason: `Device replacement requested for ${student.name} (${student.collegeRoll}) — pending Admin/HOD review; current device stays active.` });
+    notifyStudent(student, { type: 'device-replacement', title: 'Device replacement requested', message: 'A new attendance device was requested for your account. It becomes active only after review; your current device stays active until then.', relatedId: recovery.id });
+    store.persist();
+    return res.status(202).json({ ok: true, device: daDeviceView(dev), recoveryRequest: recovery, pendingReview: true, message: 'New device recorded as Pending — an Admin/HOD must approve the replacement before it can mark attendance.' });
+  }
+  await daSecurityEvent(req, 'device-registered', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, reason: `Attendance device registered for ${student.name} (${student.collegeRoll}) on ${platform}.` });
+  store.persist();
+  res.json({ ok: true, device: daDeviceView(dev) });
+}));
+
+/* Student revokes own device; Admin/HOD revokes any (reason kept). */
+app.post('/api/digital-attendance/devices/:id/revoke', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  const dev = daData().studentDevices.find((x) => x.id === String(req.params.id || ''));
+  if (!dev) return res.status(404).json({ ok: false, error: 'Device not found.' });
+  const ownStudent = req.actor && req.actor.role === 'student' && req.actor.id === dev.studentId;
+  if (!ownStudent && !requireAdmin(req, res)) return;
+  if (dev.status === 'Revoked') return res.json({ ok: true, device: daDeviceView(dev), alreadyRevoked: true });
+  dev.status = 'Revoked'; dev.primary = false; dev.revokedAt = new Date().toISOString();
+  dev.revocationReason = String((req.body || {}).reason || 'Revoked').slice(0, 300);
+  await daSecurityEvent(req, 'device-revoked', { studentId: dev.studentId, studentName: dev.studentName, collegeRoll: dev.collegeRoll, deviceId: dev.id, reason: `Attendance device ${dev.id} revoked for ${dev.studentName} (${dev.collegeRoll}): ${dev.revocationReason}` });
+  store.persist();
+  res.json({ ok: true, device: daDeviceView(dev) });
+}));
+
+/* Admin/HOD: device dashboard + recovery review. */
+app.get('/api/digital-attendance/devices', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const d = daData();
+  const counts = DA_DEVICE_STATUSES.reduce((acc, s) => ({ ...acc, [s]: d.studentDevices.filter((x) => x.status === s).length }), {});
+  res.json({
+    ok: true, counts, total: d.studentDevices.length,
+    devices: d.studentDevices.slice(-500).reverse().map(daDeviceView),
+    recoveryRequests: d.deviceRecoveryRequests.slice(-200).reverse(),
+    securityEvents: d.deviceSecurityEvents.slice(-100).reverse(),
+    decisions: DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: d.attendanceDecisions.filter((x) => x.status === s).length }), {}),
+  });
+}));
+app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const action = String(req.params.action || '');
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
+  const d = daData();
+  const recovery = d.deviceRecoveryRequests.find((x) => x.id === String(req.params.id || ''));
+  if (!recovery) return res.status(404).json({ ok: false, error: 'Recovery request not found.' });
+  if (recovery.status !== 'Pending') return res.status(409).json({ ok: false, error: `This request is already ${recovery.status}.` });
+  recovery.status = action === 'approve' ? 'Approved' : 'Rejected';
+  recovery.reviewedBy = req.actor.id; recovery.reviewedAt = new Date().toISOString();
+  recovery.reviewComment = String((req.body || {}).comment || '').slice(0, 300);
+  const newDev = d.studentDevices.find((x) => x.id === recovery.newDeviceId);
+  const oldDev = d.studentDevices.find((x) => x.id === recovery.oldDeviceId);
+  if (action === 'approve') {
+    if (oldDev && oldDev.status !== 'Revoked') { oldDev.status = 'Revoked'; oldDev.primary = false; oldDev.revokedAt = new Date().toISOString(); oldDev.revocationReason = 'Replaced after approved recovery'; }
+    if (newDev) { newDev.status = 'Active'; newDev.primary = true; }
+  } else if (newDev && newDev.status === 'Pending') {
+    newDev.status = 'Revoked'; newDev.primary = false; newDev.revokedAt = new Date().toISOString(); newDev.revocationReason = 'Replacement request rejected';
+  }
+  await daSecurityEvent(req, `device-recovery-${action}d`, { studentId: recovery.studentId, studentName: recovery.studentName, collegeRoll: recovery.collegeRoll, deviceId: recovery.newDeviceId, reason: `Device recovery ${recovery.status.toLowerCase()} for ${recovery.studentName} (${recovery.collegeRoll}).` });
+  const student = db().students.find((s) => s.id === recovery.studentId);
+  if (student) notifyStudent(student, { type: 'device-recovery', title: `Device replacement ${recovery.status}`, message: action === 'approve' ? 'Your new attendance device is now active. The old device can no longer mark attendance.' : 'Your device replacement request was rejected. Your current device stays active.', relatedId: recovery.id });
+  store.persist();
+  res.json({ ok: true, recoveryRequest: recovery, device: newDev ? daDeviceView(newDev) : null });
+}));
+
+
+/* ---- GPS classroom geofence (owner addendum) ----
+   Admin-configured classroom coordinates; the student app reads
+   FOREGROUND location only at check-in (no background tracking).
+   Server computes geodesic (haversine) distance. Accuracy policy:
+   <= normalAccuracyM (default 10 m) normal; up to pendingAccuracyM
+   (default 25 m) Pending; worse = inconclusive Pending. Stale fixes
+   are rejected asking for a fresh one. Mock-location / impossible
+   movement flags go to Under Review. Minimal retention: decisions
+   store distance + accuracy + result only, never raw coordinates;
+   the device keeps only its last check-in point (overwritten) for
+   the movement check. Honest limitation: GPS indoors is imprecise
+   and spoofable on some devices — evidence, not proof of presence.
+   Same feature flag: OFF until real-device classroom testing. */
+const daGeofenceView = (g) => g && ({
+  id: g.id, name: g.name, building: g.building || '', floor: g.floor || '', room: g.room || '',
+  latitude: g.latitude, longitude: g.longitude, radiusM: g.radiusM,
+  department: g.department || '', policy: g.policy, status: g.status,
+  createdAt: g.createdAt, updatedAt: g.updatedAt || null,
+});
+function daHaversineM(lat1, lng1, lat2, lng2) {
+  const R = 6371000; const rad = (x) => (x * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1); const dLng = rad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+function daGeofenceForLecture(lecture) {
+  const active = daData().classroomGeofences.filter((g) => g.status === 'Active');
+  if (lecture.room) {
+    const byRoom = active.find((g) => String(g.room || '').trim().toLowerCase() === String(lecture.room).trim().toLowerCase());
+    if (byRoom) return byRoom;
+  }
+  const byDept = active.find((g) => g.department && g.department === lecture.department);
+  if (byDept) return byDept;
+  /* Academic Setup → Classrooms centre pin fallback. */
+  if (lecture.room && db().academic && Array.isArray(db().academic.rooms)) {
+    const room = db().academic.rooms.find((r) => r.active !== false
+      && String(r.name).trim().toLowerCase() === String(lecture.room).trim().toLowerCase()
+      && Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+    if (room) return { id: room.id, name: room.name, room: room.name, latitude: room.latitude, longitude: room.longitude, radiusM: room.radiusM || 10, policy: 'required', status: 'Active' };
+  }
+  return null;
+}
+/* Evaluate one foreground fix. Returns
+   { result: 'inside'|'outside'|'pending'|'inconclusive'|'review'|'missing'|'stale'|'not-configured',
+     distanceM, accuracyM, geofenceId, reason } */
+function daEvaluateGeofence(lecture, dev, location) {
+  const settings = daSettings().geofence;
+  const fence = daGeofenceForLecture(lecture);
+  if (!fence) return { result: 'not-configured', reason: 'No classroom geofence configured for this lecture.' };
+  const base = { geofenceId: fence.id, radiusM: fence.radiusM };
+  if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude)))
+    return { ...base, result: fence.policy === 'required' ? 'missing' : 'not-configured', reason: 'Location was not provided at check-in.' };
+  const lat = Number(location.latitude); const lng = Number(location.longitude);
+  const accuracyM = Number(location.accuracyM);
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || !Number.isFinite(accuracyM) || accuracyM < 0)
+    return { ...base, result: 'inconclusive', reason: 'Location fix was invalid.' };
+  const capturedAt = Date.parse(location.capturedAt || '');
+  if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > settings.maxFixAgeSeconds * 1000 || capturedAt - Date.now() > 60000)
+    return { ...base, result: 'stale', accuracyM: Math.round(accuracyM), reason: 'Location fix is stale — a fresh foreground location is required.' };
+  const distanceM = Math.round(daHaversineM(lat, lng, fence.latitude, fence.longitude));
+  const out = { ...base, distanceM, accuracyM: Math.round(accuracyM) };
+  if (location.mock === true)
+    return { ...out, result: 'review', reason: 'Mock location flagged by the device — sent for review.' };
+  const last = dev.lastCheckInLocation;
+  if (last && Number.isFinite(last.latitude)) {
+    const movedM = daHaversineM(lat, lng, last.latitude, last.longitude);
+    const seconds = Math.max(1, (Date.now() - Date.parse(last.at)) / 1000);
+    if (movedM / seconds > settings.maxSpeedMps && movedM > 500)
+      return { ...out, result: 'review', reason: 'Impossible movement since the last check-in — sent for review.' };
+  }
+  /* Final owner rules: Verified iff accuracy <= preferred (5 m)
+     AND fresh AND distance + accuracy <= radius. Accuracy worse
+     than preferred, boundary overlap, stale or unavailable fix =
+     Pending. Outside Geofence iff fresh + sufficient accuracy AND
+     distance - accuracy > radius. */
+  if (accuracyM > settings.normalAccuracyM)
+    return { ...out, result: 'pending', reason: `GPS accuracy ${Math.round(accuracyM)} m is worse than the preferred ${settings.normalAccuracyM} m — Pending.` };
+  if (distanceM + accuracyM <= fence.radiusM)
+    return { ...out, result: 'inside', reason: `Location-based attendance verified (${distanceM} m from classroom centre + ${Math.round(accuracyM)} m accuracy within ${fence.radiusM} m radius).` };
+  if (distanceM - accuracyM > fence.radiusM)
+    return { ...out, result: 'outside', reason: `Outside Geofence (${distanceM} m from classroom centre, radius ${fence.radiusM} m).` };
+  return { ...out, result: 'pending', reason: `Boundary overlap (${distanceM} m from centre ± ${Math.round(accuracyM)} m, radius ${fence.radiusM} m) — Pending.` };
+}
+
+app.get('/api/digital-attendance/geofences', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, geofences: daData().classroomGeofences.map(daGeofenceView), settings: daSettings().geofence });
+}));
+app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  const latitude = Number(b.latitude); const longitude = Number(b.longitude);
+  const radiusM = b.radiusM === undefined || b.radiusM === '' ? 10 : Number(b.radiusM);
+  if (!name) return res.status(400).json({ ok: false, error: 'Classroom name is required.' });
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return res.status(400).json({ ok: false, error: 'Latitude must be between -90 and 90.' });
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return res.status(400).json({ ok: false, error: 'Longitude must be between -180 and 180.' });
+  if (!Number.isFinite(radiusM) || radiusM < 3 || radiusM > 500) return res.status(400).json({ ok: false, error: 'Radius must be between 3 and 500 metres (default 10).' });
+  const policy = ['required', 'optional'].includes(String(b.policy || '')) ? String(b.policy) : 'required';
+  const d = daData();
+  d.counters.classroomGeofence = (d.counters.classroomGeofence || 0) + 1;
+  const fence = {
+    id: `GEO-${d.counters.classroomGeofence}`, name: name.slice(0, 120),
+    building: String(b.building || '').slice(0, 80), floor: String(b.floor || '').slice(0, 40),
+    room: String(b.room || '').slice(0, 40), latitude, longitude, radiusM,
+    department: String(b.department || '').slice(0, 120), policy,
+    status: b.status === 'Inactive' ? 'Inactive' : 'Active',
+    createdAt: new Date().toISOString(), updatedAt: null, createdBy: req.actor.id,
+  };
+  d.classroomGeofences.push(fence);
+  await addAudit({ type: 'digital-attendance-geofence-create', ...auditActor(req), reason: `Classroom geofence created: ${fence.name} (room ${fence.room || '—'}, radius ${radiusM} m, policy ${policy})` });
+  store.persist();
+  res.json({ ok: true, geofence: daGeofenceView(fence) });
+}));
+app.post('/api/digital-attendance/geofences/:id/:action', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const action = String(req.params.action || '');
+  if (!['activate', 'deactivate'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be activate or deactivate.' });
+  const fence = daData().classroomGeofences.find((g) => g.id === String(req.params.id || ''));
+  if (!fence) return res.status(404).json({ ok: false, error: 'Geofence not found.' });
+  fence.status = action === 'activate' ? 'Active' : 'Inactive';
+  fence.updatedAt = new Date().toISOString();
+  await addAudit({ type: `digital-attendance-geofence-${action}`, ...auditActor(req), reason: `Classroom geofence ${fence.name} ${fence.status.toLowerCase()}.` });
+  store.persist();
+  res.json({ ok: true, geofence: daGeofenceView(fence) });
+}));
+
+
+/* ---- Lecture digital session (teacher assigned-only / Admin) ---- */
+const daSessionView = (s) => s && ({
+  id: s.id, lectureId: s.lectureId, date: s.date, teacherId: s.teacherId, subject: s.subject,
+  status: s.status, startedAt: s.startedAt, closedAt: s.closedAt || null, scope: s.scope || {},
+});
+function daSessionCounts(sessionId) {
+  const list = daData().attendanceDecisions.filter((x) => x.sessionId === sessionId);
+  return DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: list.filter((x) => x.status === s).length }), { total: list.length });
+}
+app.post('/api/digital-attendance/sessions', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!requireStaff(req, res)) return;
+  const lecture = await records.getLectureById(String((req.body || {}).lectureId || ''));
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found — open a lecture first.' });
+  if (req.actor.role === 'teacher' && lecture.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This lecture is not assigned to you.' });
+  if (lecture.date !== todayStr())
+    return res.status(409).json({ ok: false, error: `Digital attendance is only for today's lectures — this lecture is dated ${lecture.date}.` });
+  const d = daData();
+  const existing = d.digitalSessions.find((s) => s.lectureId === lecture.id);
+  if (existing && existing.status === 'Open')
+    return res.json({ ok: true, session: daSessionView(existing), counts: daSessionCounts(existing.id), alreadyOpen: true });
+  if (existing)
+    return res.status(409).json({ ok: false, code: 'SESSION_CLOSED', session: daSessionView(existing), error: 'The digital attendance session for this lecture has already closed — it cannot be restarted.' });
+  if (lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting digital attendance.' });
+  d.counters.digitalSession = (d.counters.digitalSession || 0) + 1;
+  const session = {
+    id: `DAS-${d.counters.digitalSession}`, lectureId: lecture.id, date: lecture.date,
+    teacherId: lecture.teacherId, subject: lecture.subject,
+    scope: { department: lecture.department, programme: lecture.programme || null, session: lecture.session, semester: lecture.semester || null, shift: lecture.shift, groupId: lecture.groupId || null },
+    status: 'Open', startedAt: new Date().toISOString(), closedAt: null, startedBy: req.actor.id,
+  };
+  d.digitalSessions.push(session);
+  await addAudit({ type: 'digital-attendance-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Verified Digital Attendance started for ${lecture.subject} (${lecture.date})` });
+  store.persist();
+  res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id) });
+}));
+app.post('/api/digital-attendance/sessions/:id/close', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const session = daData().digitalSessions.find((s) => s.id === String(req.params.id || ''));
+  if (!session) return res.status(404).json({ ok: false, error: 'Digital attendance session not found.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  if (session.status === 'Closed') return res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id), alreadyClosed: true });
+  session.status = 'Closed'; session.closedAt = new Date().toISOString(); session.closedBy = req.actor.id;
+  /* Pending decisions stay Pending for review — never auto-fraud/absent. */
+  await addAudit({ type: 'digital-attendance-session-close', ...auditActor(req), lectureId: session.lectureId, subject: session.subject, date: session.date, reason: `Verified Digital Attendance session ${session.id} closed for ${session.subject} (${session.date})` });
+  store.persist();
+  res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id) });
+}));
+app.get('/api/digital-attendance/sessions/:id/status', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const session = daData().digitalSessions.find((s) => s.id === String(req.params.id || ''));
+  if (!session) return res.status(404).json({ ok: false, error: 'Digital attendance session not found.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  const decisions = daData().attendanceDecisions.filter((x) => x.sessionId === session.id)
+    .map((x) => ({ id: x.id, studentId: x.studentId, studentName: x.studentName, collegeRoll: x.collegeRoll, status: x.status, attendanceStatus: x.attendanceStatus || '', evidence: x.evidence, decidedAt: x.decidedAt }));
+  res.json({ ok: true, session: daSessionView(session), counts: daSessionCounts(session.id), decisions });
+}));
+
+/* ---- Student: eligible lectures + check-in challenge ---- */
+app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can view his check-in lectures.' });
+  const student = req.actor.record;
+  const d = daData();
+  const lectures = [];
+  for (const session of d.digitalSessions.filter((s) => s.status === 'Open' && s.date === todayStr())) {
+    const lecture = await records.getLectureById(session.lectureId);
+    if (!lecture || !stats.sameScope(lecture, student)) continue;
+    const decision = d.attendanceDecisions.find((x) => x.lectureId === lecture.id && x.studentId === student.id);
+    lectures.push({
+      sessionId: session.id, lectureId: lecture.id, subject: lecture.subject, date: lecture.date,
+      teacherName: lecture.teacherName || '', startTime: lecture.startTime || null, endTime: lecture.endTime || null,
+      room: lecture.room || null, decision: decision ? decision.status : null,
+      checkInAvailable: (!decision || decision.status === 'Pending') && daCheckInWindow(lecture).state === 'open',
+      window: daCheckInWindow(lecture), decisionId: decision ? decision.id : null,
+    });
+  }
+  const dev = daActiveDevice(student.id);
+  res.json({ ok: true, lectures, device: dev ? daDeviceView(dev) : null });
+}));
+
+/* Step 1: server issues a one-time challenge bound to student +
+   device + lecture + session. Step 2: app signs it with the
+   device key and submits. Idempotency key makes retries safe. */
+app.post('/api/digital-attendance/check-in/challenge', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can check in.' });
+  const student = req.actor.record;
+  if (!isActive(student)) return res.status(400).json({ ok: false, error: 'Your student account is deactivated.' });
+  const dev = daActiveDevice(student.id);
+  if (!dev) return res.status(409).json({ ok: false, code: 'NO_DEVICE', error: 'No active attendance device is registered for your account — register your device first.' });
+  const session = daData().digitalSessions.find((s) => s.id === String((req.body || {}).sessionId || ''));
+  if (!session || session.status !== 'Open' || session.date !== todayStr())
+    return res.status(409).json({ ok: false, code: 'SESSION_NOT_OPEN', error: 'This attendance session is not open.' });
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'This lecture is not open.' });
+  if (!stats.sameScope(lecture, student))
+    return res.status(403).json({ ok: false, code: 'NOT_IN_CLASS', error: 'You are not enrolled in this class — check-in not available.' });
+  const win = daCheckInWindow(lecture);
+  if (win.state === 'not-open')
+    return res.status(409).json({ ok: false, code: 'CHECKIN_NOT_OPEN', opensAt: win.opensAt, error: 'Check-in has not opened yet for this lecture.' });
+  if (win.state === 'closed')
+    return res.status(409).json({ ok: false, code: 'CHECKIN_CLOSED', closesAt: win.closesAt, error: 'Normal check-in for this lecture has closed — ask your teacher about a review request.' });
+  const d = daData();
+  const decided = d.attendanceDecisions.find((x) => x.lectureId === lecture.id && x.studentId === student.id && x.status === 'Digitally Verified');
+  if (decided) return res.json({ ok: true, alreadyVerified: true, decision: decided.status, subject: lecture.subject, date: lecture.date });
+  d.counters.attendanceChallenge = (d.counters.attendanceChallenge || 0) + 1;
+  const expiresAt = new Date(Date.now() + daSettings().challengeExpirySeconds * 1000).toISOString();
+  const challenge = {
+    id: `DCH-${d.counters.attendanceChallenge}`, kind: 'check-in',
+    studentId: student.id, deviceId: dev.id, lectureId: lecture.id, sessionId: session.id,
+    nonce: crypto.randomBytes(24).toString('base64url'), expiresAt,
+    consumedAt: null, createdAt: new Date().toISOString(),
+  };
+  d.attendanceChallenges.push(challenge);
+  store.persist();
+  res.json({ ok: true, challengeId: challenge.id, message: daChallengeMessage(challenge), expiresAt, subject: lecture.subject, date: lecture.date });
+}));
+
+app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can check in.' });
+  const student = req.actor.record;
+  const b = req.body || {};
+  const idempotencyKey = String(b.idempotencyKey || '').slice(0, 128);
+  const d = daData();
+  if (idempotencyKey) {
+    const prior = d.attendanceCheckIns.find((x) => x.studentId === student.id && x.idempotencyKey === idempotencyKey);
+    if (prior) {
+      const decision = d.attendanceDecisions.find((x) => x.id === prior.decisionId);
+      return res.json({ ok: true, idempotentReplay: true, decision: decision ? decision.status : prior.validationStatus, checkInId: prior.id });
+    }
+  }
+  const challenge = d.attendanceChallenges.find((x) => x.id === String(b.challengeId || ''));
+  const reject = async (status, code, error) => {
+    await daSecurityEvent(req, 'check-in-rejected', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: challenge ? challenge.deviceId : '', lectureId: challenge ? challenge.lectureId : '', reason: `Digital check-in rejected (${code}) for ${student.name} (${student.collegeRoll})` });
+    store.persist();
+    return res.status(status).json({ ok: false, code, error, decision: 'Rejected' });
+  };
+  if (!challenge || challenge.studentId !== student.id) return reject(400, 'INVALID_CHALLENGE', 'This check-in challenge is not valid — tap Check In again.');
+  if (challenge.consumedAt) return reject(409, 'CHALLENGE_REPLAYED', 'This check-in challenge was already used — tap Check In again.');
+  if (Date.parse(challenge.expiresAt) < Date.now()) return reject(410, 'CHALLENGE_EXPIRED', 'This check-in challenge expired — tap Check In again.');
+  const dev = d.studentDevices.find((x) => x.id === challenge.deviceId);
+  if (!dev || dev.studentId !== student.id || dev.status === 'Revoked' || dev.status === 'Suspended' || !dev.primary)
+    return reject(403, 'DEVICE_NOT_ACTIVE', 'Your registered attendance device is not active — contact the Admin/HOD office.');
+  const session = d.digitalSessions.find((s) => s.id === challenge.sessionId);
+  if (!session || session.status !== 'Open' || session.date !== todayStr())
+    return reject(409, 'SESSION_NOT_OPEN', 'This attendance session is not open.');
+  const lecture = await records.getLectureById(challenge.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open' || !stats.sameScope(lecture, student))
+    return reject(403, 'NOT_ELIGIBLE', 'You are not eligible for attendance in this lecture.');
+  if (!daVerifySignature(dev.publicKeyPem, daChallengeMessage(challenge), b.signature))
+    return reject(401, 'BAD_SIGNATURE', 'Device authentication failed — check-in was not accepted.');
+  const geo = daEvaluateGeofence(lecture, dev, b.location || null);
+  challenge.consumedAt = new Date().toISOString();
+  if (b.location && Number.isFinite(Number(b.location.latitude)) && Number.isFinite(Number(b.location.longitude)))
+    dev.lastCheckInLocation = { latitude: Number(b.location.latitude), longitude: Number(b.location.longitude), at: new Date().toISOString() };
+  dev.lastAuthenticatedAt = new Date().toISOString();
+  if (b.appVersion) dev.appVersion = String(b.appVersion).slice(0, 40);
+  const att = await attestation.verifyAttestation(dev.platform, b.attestation || {}, challenge.nonce);
+  if (att.status === 'rejected') return reject(401, 'ATTESTATION_REJECTED', 'App verification failed — check-in was not accepted.');
+  const settings = daSettings();
+  const needsParticipation = settings.participationChallenges > 0;
+  const attestationBlocks = settings.attestationPolicy === 'required' && att.status !== 'accepted';
+  let decisionStatus = (needsParticipation || attestationBlocks) ? 'Pending' : 'Digitally Verified';
+  if (geo.result === 'outside') decisionStatus = 'Outside Geofence';
+  else if (geo.result === 'review') decisionStatus = 'Exception Under Review';
+  else if (['missing', 'pending', 'inconclusive', 'stale'].includes(geo.result)) decisionStatus = 'Pending';
+  const evidence = `Digital Check-in + Device Authentication + App Attestation (${att.status}, ${att.tier})${needsParticipation ? ' + Participation Challenge (pending)' : ''} + GPS Geofence (${geo.result}${geo.distanceM !== undefined ? `, ${geo.distanceM} m` : ''})`;
+  let decision = d.attendanceDecisions.find((x) => x.lectureId === lecture.id && x.studentId === student.id);
+  if (decision && decision.status === 'Digitally Verified') {
+    store.persist();
+    return res.json({ ok: true, alreadyVerified: true, decision: decision.status, subject: lecture.subject, date: lecture.date });
+  }
+  if (!decision) {
+    d.counters.attendanceDecision = (d.counters.attendanceDecision || 0) + 1;
+    decision = { id: `DAD-${d.counters.attendanceDecision}`, studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, lectureId: lecture.id, sessionId: session.id, deviceId: dev.id, subject: lecture.subject, date: lecture.date, createdAt: new Date().toISOString() };
+    d.attendanceDecisions.push(decision);
+  }
+  decision.status = decisionStatus; decision.evidence = evidence; decision.decidedAt = new Date().toISOString();
+  decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, reason: geo.reason };
+  decision.participationRequired = needsParticipation ? settings.participationChallenges : 0;
+  decision.participationDone = decision.participationDone || 0;
+  d.counters.attendanceCheckIn = (d.counters.attendanceCheckIn || 0) + 1;
+  const checkIn = {
+    id: `DCI-${d.counters.attendanceCheckIn}`, studentId: student.id, lectureId: lecture.id, sessionId: session.id,
+    deviceId: dev.id, challengeId: challenge.id, decisionId: decision.id,
+    idempotencyKey, submittedAt: new Date().toISOString(),
+    deviceAuthResult: 'verified', attestationResult: att.status, attestationTier: att.tier,
+    validationStatus: decisionStatus, geofenceResult: geo.result,
+  };
+  d.attendanceCheckIns.push(checkIn);
+  /* Official attendance record only on Digitally Verified (policy
+     countsAsPresent) — Pending never silently marks Present, and
+     approved Leave is never overwritten. */
+  let attendanceStatus = '';
+  if (decisionStatus === 'Digitally Verified' && settings.countsAsPresent) {
+    const existing = await records.findAttendance(lecture.id, student.id);
+    attendanceStatus = dqAttendanceStatus(lecture, session, Date.now());
+    if (existing && existing.status === 'Leave') {
+      decision.status = 'Exception Under Review'; decision.evidence += ' — approved leave on record, not overwritten';
+      attendanceStatus = 'Leave';
+    } else if (existing && (existing.status === 'Present' || existing.status === 'Late')) {
+      attendanceStatus = existing.status;
+    } else if (existing) {
+      await records.updateAttendance(existing.id, { status: attendanceStatus, method: 'Verified Digital Attendance', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: session.id, markedAt: new Date().toISOString() });
+    } else {
+      const { record } = await records.insertAttendance({
+        id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
+        status: attendanceStatus, ...markingFields(req, null),
+        method: 'Verified Digital Attendance', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance',
+        digitalSessionId: session.id, markedAt: new Date().toISOString(),
+      });
+      attendanceStatus = record.status;
+    }
+    decision.attendanceStatus = attendanceStatus;
+  }
+  await daSecurityEvent(req, 'check-in', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, lectureId: lecture.id, reason: `Digital check-in ${decision.status} for ${student.name} (${student.collegeRoll}) in ${lecture.subject} (${lecture.date}). Evidence: ${evidence}` });
+  store.persist();
+  if (decision.status === 'Digitally Verified') await maybeWarnLowAttendance(student.id);
+  res.json({
+    ok: true, decision: decision.status, attendanceStatus, subject: lecture.subject, date: lecture.date,
+    checkInId: checkIn.id, evidence,
+    geofence: decision.geofence,
+    message: decision.status === 'Digitally Verified'
+      ? `Location-based attendance verified — attendance recorded for ${lecture.subject}.`
+      : decision.status === 'Outside Geofence'
+        ? geo.reason
+        : decision.status === 'Exception Under Review'
+          ? `Check-in received — ${geo.reason}`
+          : 'Check-in submitted — additional confirmation is required before attendance is finalized.',
+  });
+}));
+
+/* Participation challenge: unpredictable in-session confirmation.
+   Teacher/Admin issues for a Pending decision; student signs. */
+app.post('/api/digital-attendance/participation/issue', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const d = daData();
+  const decision = d.attendanceDecisions.find((x) => x.id === String((req.body || {}).decisionId || ''));
+  if (!decision || decision.status !== 'Pending')
+    return res.status(409).json({ ok: false, error: 'Participation challenges are issued only for Pending decisions.' });
+  const session = d.digitalSessions.find((s) => s.id === decision.sessionId);
+  if (!session || session.status !== 'Open') return res.status(409).json({ ok: false, error: 'This attendance session is not open.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  d.counters.attendanceChallenge = (d.counters.attendanceChallenge || 0) + 1;
+  const challenge = {
+    id: `DCH-${d.counters.attendanceChallenge}`, kind: 'participation', decisionId: decision.id,
+    studentId: decision.studentId, deviceId: decision.deviceId, lectureId: decision.lectureId, sessionId: decision.sessionId,
+    nonce: crypto.randomBytes(24).toString('base64url'),
+    expiresAt: new Date(Date.now() + daSettings().challengeExpirySeconds * 1000).toISOString(),
+    consumedAt: null, createdAt: new Date().toISOString(),
+  };
+  d.attendanceChallenges.push(challenge);
+  const student = db().students.find((s) => s.id === decision.studentId);
+  if (student) notifyStudent(student, { type: 'participation-challenge', title: 'Additional confirmation required', message: `Open RollSync and confirm your attendance for ${decision.subject}.`, relatedId: challenge.id });
+  store.persist();
+  res.json({ ok: true, challengeId: challenge.id, expiresAt: challenge.expiresAt });
+}));
+app.get('/api/digital-attendance/participation/pending', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can view his confirmation challenges.' });
+  const now = Date.now();
+  const list = daData().attendanceChallenges
+    .filter((c) => c.kind === 'participation' && c.studentId === req.actor.id && !c.consumedAt && Date.parse(c.expiresAt) > now)
+    .map((c) => ({ challengeId: c.id, message: daChallengeMessage(c), expiresAt: c.expiresAt, lectureId: c.lectureId }));
+  res.json({ ok: true, challenges: list });
+}));
+app.post('/api/digital-attendance/participation/respond', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can respond.' });
+  const student = req.actor.record;
+  const d = daData();
+  const challenge = d.attendanceChallenges.find((x) => x.id === String((req.body || {}).challengeId || '') && x.kind === 'participation');
+  if (!challenge || challenge.studentId !== student.id) return res.status(400).json({ ok: false, code: 'INVALID_CHALLENGE', error: 'This confirmation challenge is not valid.' });
+  if (challenge.consumedAt) return res.status(409).json({ ok: false, code: 'CHALLENGE_REPLAYED', error: 'This confirmation was already submitted.' });
+  if (Date.parse(challenge.expiresAt) < Date.now()) return res.status(410).json({ ok: false, code: 'CHALLENGE_EXPIRED', error: 'This confirmation challenge expired — your attendance stays Pending for review.' });
+  const dev = d.studentDevices.find((x) => x.id === challenge.deviceId);
+  if (!dev || dev.status === 'Revoked' || !dev.primary) return res.status(403).json({ ok: false, code: 'DEVICE_NOT_ACTIVE', error: 'Your registered attendance device is not active.' });
+  if (!daVerifySignature(dev.publicKeyPem, daChallengeMessage(challenge), (req.body || {}).signature))
+    return res.status(401).json({ ok: false, code: 'BAD_SIGNATURE', error: 'Device authentication failed.' });
+  challenge.consumedAt = new Date().toISOString();
+  const decision = d.attendanceDecisions.find((x) => x.id === challenge.decisionId);
+  if (!decision) { store.persist(); return res.status(404).json({ ok: false, error: 'Attendance decision not found.' }); }
+  decision.participationDone = (decision.participationDone || 0) + 1;
+  const settings = daSettings();
+  if (decision.status === 'Pending' && decision.participationDone >= (decision.participationRequired || 0)
+    && !(settings.attestationPolicy === 'required')) {
+    decision.status = 'Digitally Verified'; decision.decidedAt = new Date().toISOString();
+    decision.evidence = String(decision.evidence || '').replace('Participation Challenge (pending)', 'Participation Challenge (completed)');
+    const lecture = await records.getLectureById(decision.lectureId);
+    if (lecture && settings.countsAsPresent) {
+      const existing = await records.findAttendance(lecture.id, student.id);
+      const status = dqAttendanceStatus(lecture, { startedAt: decision.createdAt }, Date.now());
+      if (existing && existing.status === 'Leave') { decision.status = 'Exception Under Review'; }
+      else if (existing && existing.status !== 'Present' && existing.status !== 'Late') {
+        await records.updateAttendance(existing.id, { status, method: 'Verified Digital Attendance', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: decision.sessionId, markedAt: new Date().toISOString() });
+        decision.attendanceStatus = status;
+      } else if (!existing) {
+        await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status, ...markingFields(req, null), method: 'Verified Digital Attendance', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: decision.sessionId, markedAt: new Date().toISOString() });
+        decision.attendanceStatus = status;
+      }
+    }
+  }
+  await daSecurityEvent(req, 'participation-response', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, lectureId: decision.lectureId, reason: `Participation confirmation received for ${student.name} (${student.collegeRoll}) — decision ${decision.status}.` });
+  store.persist();
+  res.json({ ok: true, decision: decision.status, attendanceStatus: decision.attendanceStatus || '' });
+}));
+
+/* Admin/HOD decision review: Pending/Exception/Under Review can be
+   moved with a reason (audited); Digitally Verified is not silently
+   rewritten here — corrections use the existing workflow. */
+app.post('/api/digital-attendance/decisions/:id/review', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const decision = daData().attendanceDecisions.find((x) => x.id === String(req.params.id || ''));
+  if (!decision) return res.status(404).json({ ok: false, error: 'Attendance decision not found.' });
+  const next = String((req.body || {}).status || '');
+  const reason = String((req.body || {}).reason || '').trim();
+  if (!['Under Review', 'Exception', 'Exception Under Review', 'Outside Geofence', 'Rejected', 'No Check-in'].includes(next))
+    return res.status(400).json({ ok: false, error: 'Review status must be Exception Under Review, Outside Geofence, Rejected or No Check-in.' });
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required.' });
+  const old = decision.status;
+  decision.status = next; decision.decidedAt = new Date().toISOString();
+  decision.reviewReason = reason.slice(0, 300); decision.reviewedBy = req.actor.id;
+  await daSecurityEvent(req, 'decision-review', { studentId: decision.studentId, studentName: decision.studentName, collegeRoll: decision.collegeRoll, lectureId: decision.lectureId, reason: `Digital attendance decision for ${decision.studentName} (${decision.collegeRoll}) changed ${old} → ${next}: ${reason}` });
+  store.persist();
+  res.json({ ok: true, decision: { id: decision.id, status: decision.status } });
+}));
+
+
+
+/* Check-in timing window (server time): opens openBeforeMinutes
+   (default 5) before lecture start, normal check-in closes
+   closeAfterMinutes (default 15) after start. Lectures without a
+   start time rely on the open session. Late/exception cases go
+   through the review-request workflow, never silent acceptance. */
+function daCheckInWindow(lecture) {
+  const w = daSettings().checkInWindow;
+  if (!lecture.startTime || !/^\d{2}:\d{2}/.test(lecture.startTime)) return { state: 'open' };
+  const startMs = new Date(`${lecture.date}T${lecture.startTime.slice(0, 5)}:00+05:00`).getTime();
+  if (!Number.isFinite(startMs)) return { state: 'open' };
+  const now = Date.now();
+  const opensAt = startMs - w.openBeforeMinutes * 60000;
+  const closesAt = startMs + w.closeAfterMinutes * 60000;
+  if (now < opensAt) return { state: 'not-open', opensAt: new Date(opensAt).toISOString(), closesAt: new Date(closesAt).toISOString() };
+  if (now > closesAt) return { state: 'closed', opensAt: new Date(opensAt).toISOString(), closesAt: new Date(closesAt).toISOString() };
+  return { state: 'open', opensAt: new Date(opensAt).toISOString(), closesAt: new Date(closesAt).toISOString() };
+}
+
+/* Edit a geofence (centre/radius/policy) — reason required, audited. */
+app.put('/api/digital-attendance/geofences/:id', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const fence = daData().classroomGeofences.find((g) => g.id === String(req.params.id || ''));
+  if (!fence) return res.status(404).json({ ok: false, error: 'Geofence not found.' });
+  const b = req.body || {};
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required to change a classroom geofence.' });
+  const changes = [];
+  for (const key of ['name', 'building', 'floor', 'room', 'department']) {
+    if (b[key] === undefined) continue;
+    const v = String(b[key]).slice(0, 120);
+    if (v !== fence[key]) { changes.push(`${key}: ${fence[key] || '—'} → ${v || '—'}`); fence[key] = v; }
+  }
+  for (const key of ['latitude', 'longitude']) {
+    if (b[key] === undefined) continue;
+    const v = Number(b[key]);
+    const limit = key === 'latitude' ? 90 : 180;
+    if (!Number.isFinite(v) || v < -limit || v > limit) return res.status(400).json({ ok: false, error: `${key} is out of range.` });
+    if (v !== fence[key]) { changes.push(`${key}: ${fence[key]} → ${v}`); fence[key] = v; }
+  }
+  if (b.radiusM !== undefined) {
+    const v = Number(b.radiusM);
+    if (!Number.isFinite(v) || v < 3 || v > 500) return res.status(400).json({ ok: false, error: 'Radius must be between 3 and 500 metres.' });
+    if (v !== fence.radiusM) { changes.push(`radiusM: ${fence.radiusM} → ${v}`); fence.radiusM = v; }
+  }
+  if (b.policy !== undefined) {
+    if (!['required', 'optional'].includes(String(b.policy))) return res.status(400).json({ ok: false, error: 'Policy must be required or optional.' });
+    if (b.policy !== fence.policy) { changes.push(`policy: ${fence.policy} → ${b.policy}`); fence.policy = b.policy; }
+  }
+  fence.updatedAt = new Date().toISOString();
+  await addAudit({ type: 'digital-attendance-geofence-update', ...auditActor(req), reason: `Classroom geofence ${fence.name} changed (${changes.join('; ') || 'no field changes'}): ${reason}` });
+  store.persist();
+  res.json({ ok: true, geofence: daGeofenceView(fence), changes });
+}));
+
+/* Review-request workflow: student asks for review of a Pending /
+   Outside Geofence / Exception decision with a reason; Admin/HOD
+   approves (→ Digitally Verified + attendance record) or rejects
+   (decision stands). Every step audited, student notified. */
+app.post('/api/digital-attendance/decisions/:id/review-request', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can request a review.' });
+  const decision = daData().attendanceDecisions.find((x) => x.id === String(req.params.id || ''));
+  if (!decision || decision.studentId !== req.actor.id)
+    return res.status(404).json({ ok: false, error: 'Attendance decision not found.' });
+  if (!['Pending', 'Outside Geofence', 'Exception', 'Under Review', 'Exception Under Review', 'Rejected', 'No Check-in'].includes(decision.status))
+    return res.status(409).json({ ok: false, error: `A ${decision.status} decision does not need a review request.` });
+  const reason = String((req.body || {}).reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'Please give a reason for the review request.' });
+  if (decision.reviewRequest && decision.reviewRequest.status === 'Pending')
+    return res.json({ ok: true, alreadyRequested: true, reviewRequest: decision.reviewRequest });
+  decision.reviewRequest = { status: 'Pending', reason: reason.slice(0, 500), requestedAt: new Date().toISOString(), reviewedBy: '', reviewedAt: null, reviewComment: '' };
+  const before = decision.status;
+  decision.status = 'Exception Under Review';
+  await daSecurityEvent(req, 'review-requested', { studentId: decision.studentId, studentName: decision.studentName, collegeRoll: decision.collegeRoll, lectureId: decision.lectureId, reason: `Review requested by ${decision.studentName} (${decision.collegeRoll}) for ${decision.subject} (${decision.date}), was ${before}: ${reason}` });
+  store.persist();
+  res.json({ ok: true, decision: decision.status, reviewRequest: decision.reviewRequest });
+}));
+app.get('/api/digital-attendance/review-requests', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const list = daData().attendanceDecisions
+    .filter((x) => x.reviewRequest && x.reviewRequest.status === 'Pending')
+    .map((x) => ({ id: x.id, studentId: x.studentId, studentName: x.studentName, collegeRoll: x.collegeRoll, subject: x.subject, date: x.date, status: x.status, evidence: x.evidence, geofence: x.geofence || null, reviewRequest: x.reviewRequest }));
+  res.json({ ok: true, reviewRequests: list });
+}));
+app.post('/api/digital-attendance/decisions/:id/review-request/:action', ah(async (req, res) => {
+  invalidateDataView();
+  if (!daRequireEnabled(res)) return;
+  if (!requireAdmin(req, res)) return;
+  const action = String(req.params.action || '');
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
+  const decision = daData().attendanceDecisions.find((x) => x.id === String(req.params.id || ''));
+  if (!decision || !decision.reviewRequest || decision.reviewRequest.status !== 'Pending')
+    return res.status(409).json({ ok: false, error: 'No pending review request for this decision.' });
+  decision.reviewRequest.status = action === 'approve' ? 'Approved' : 'Rejected';
+  decision.reviewRequest.reviewedBy = req.actor.id;
+  decision.reviewRequest.reviewedAt = new Date().toISOString();
+  decision.reviewRequest.reviewComment = String((req.body || {}).comment || '').slice(0, 300);
+  if (action === 'approve') {
+    decision.status = 'Digitally Verified';
+    decision.evidence = `${decision.evidence || ''} + Review approved by Admin/HOD`;
+    decision.decidedAt = new Date().toISOString();
+    const lecture = await records.getLectureById(decision.lectureId);
+    if (lecture && daSettings().countsAsPresent) {
+      const existing = await records.findAttendance(lecture.id, decision.studentId);
+      const status = dqAttendanceStatus(lecture, { startedAt: decision.createdAt }, Date.now());
+      if (existing && existing.status === 'Leave') decision.status = 'Exception Under Review';
+      else if (existing && existing.status !== 'Present' && existing.status !== 'Late') {
+        await records.updateAttendance(existing.id, { status, method: 'Verified Digital Attendance (review approved)', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: decision.sessionId, markedAt: new Date().toISOString() });
+        decision.attendanceStatus = status;
+      } else if (!existing) {
+        await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: decision.studentId, status, ...markingFields(req, null), method: 'Verified Digital Attendance (review approved)', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: decision.sessionId, markedAt: new Date().toISOString() });
+        decision.attendanceStatus = status;
+      }
+    }
+  }
+  await daSecurityEvent(req, `review-${action}d`, { studentId: decision.studentId, studentName: decision.studentName, collegeRoll: decision.collegeRoll, lectureId: decision.lectureId, reason: `Review request ${decision.reviewRequest.status.toLowerCase()} for ${decision.studentName} (${decision.collegeRoll}) in ${decision.subject} (${decision.date}) — decision ${decision.status}.` });
+  const student = db().students.find((s) => s.id === decision.studentId);
+  if (student) notifyStudent(student, { type: 'attendance-review', title: `Attendance review ${decision.reviewRequest.status}`, message: action === 'approve' ? `Your attendance for ${decision.subject} (${decision.date}) is now verified.` : `Your review request for ${decision.subject} (${decision.date}) was not approved.`, relatedId: decision.id });
+  store.persist();
+  res.json({ ok: true, decision: { id: decision.id, status: decision.status, attendanceStatus: decision.attendanceStatus || '' }, reviewRequest: decision.reviewRequest });
+}));
+
 
 /* Audit log — Super Admin only. */
 app.get('/api/audit', ah(async (req, res) => {
@@ -10768,6 +11654,30 @@ app.get('/api/academic', (req, res) => {
   });
 });
 
+
+/* Classroom centre pin (GPS geofence reference point): optional
+   latitude/longitude + radius (default 10 m) on a Room record.
+   Changing centre/radius on update requires a reason (audited). */
+function roomGeoFields(b, base) {
+  const cur = base || {};
+  const out = {};
+  for (const key of ['latitude', 'longitude']) {
+    if (b[key] === undefined) { out[key] = cur[key] ?? null; continue; }
+    if (b[key] === null || String(b[key]).trim() === '') { out[key] = null; continue; }
+    const v = Number(b[key]); const limit = key === 'latitude' ? 90 : 180;
+    if (!Number.isFinite(v) || v < -limit || v > limit) return { error: `${key} must be between -${limit} and ${limit}.` };
+    out[key] = v;
+  }
+  if (b.radiusM === undefined) out.radiusM = cur.radiusM ?? 10;
+  else if (b.radiusM === null || String(b.radiusM).trim() === '') out.radiusM = 10;
+  else {
+    const v = Number(b.radiusM);
+    if (!Number.isFinite(v) || v < 3 || v > 500) return { error: 'Radius must be between 3 and 500 metres (default 10).' };
+    out.radiusM = v;
+  }
+  return { fields: out };
+}
+
 app.post('/api/academic/:kind', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const kind = req.params.kind;
@@ -10779,7 +11689,6 @@ app.post('/api/academic/:kind', ah(async (req, res) => {
   const list = academicList(kind);
   if (kind === 'subjects') {
     const department = String(b.department || '').trim();
-    if (!department) return res.status(400).json({ ok: false, error: 'Subject department is required.' });
     const acadNameClash = subjectNameClash(name, department, b.shared === true, null);
     if (acadNameClash)
       return res.status(409).json({ ok: false, error: subjectNameClashError(acadNameClash, name, department) });
@@ -10821,7 +11730,9 @@ app.post('/api/academic/:kind', ah(async (req, res) => {
       if (!ROOM_TYPES.includes(type)) return res.status(400).json({ ok: false, error: `Room type must be one of ${ROOM_TYPES.join(', ')}.` });
       if (list.some((x) => x.name.toLowerCase() === name.toLowerCase()))
         return res.status(409).json({ ok: false, error: `A room named "${name}" already exists.` });
-      fields = { type };
+      const geo = roomGeoFields(b, null);
+      if (geo.error) return res.status(400).json({ ok: false, error: geo.error });
+      fields = { type, ...geo.fields };
     } else {
       const t = periodTemplateFields(b, null);
       if (t.error) return res.status(400).json({ ok: false, error: t.error });
@@ -10958,10 +11869,15 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
     const g = groupFields(b, rec);
     if (g.error) return res.status(400).json({ ok: false, error: g.error });
     mergeFields(g.fields);
-  } else if (kind === 'rooms' && b.type !== undefined) {
-    const type = String(b.type || '').trim() || 'Classroom';
+  } else if (kind === 'rooms') {
+    const type = String(b.type || rec.type || '').trim() || 'Classroom';
     if (!ROOM_TYPES.includes(type)) return res.status(400).json({ ok: false, error: `Room type must be one of ${ROOM_TYPES.join(', ')}.` });
-    mergeFields({ type });
+    const geo = roomGeoFields(b, rec);
+    if (geo.error) return res.status(400).json({ ok: false, error: geo.error });
+    const geoChanged = ['latitude', 'longitude', 'radiusM'].some((k) => JSON.stringify(geo.fields[k]) !== JSON.stringify(rec[k] ?? (k === 'radiusM' ? 10 : null)));
+    if (geoChanged && !String(b.reason || '').trim())
+      return res.status(400).json({ ok: false, error: 'A reason is required to change the classroom centre or radius.' });
+    mergeFields({ type, ...geo.fields });
   } else if (kind === 'periodTemplates') {
     const t = periodTemplateFields(b, rec);
     if (t.error) return res.status(400).json({ ok: false, error: t.error });

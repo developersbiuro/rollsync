@@ -17,6 +17,7 @@ const MyTimetable = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ d
 const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintTeacher })));
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
+const TeacherDigitalAttendance = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.TeacherDigitalAttendance })));
 import {
   I, HeroRow, StatCard, AttendanceChart, QuickActions, TodayLectures, RecentActivity,
   todayLocal, lectureProgress, relDay, dayLabel,
@@ -1259,7 +1260,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
           </>
         )}
         <div className="row">
-          <ListDropdown label="Department" value={form.department} onChange={onDeptChange} options={deptOptions} />
+          {kind !== 'subject' && <ListDropdown label="Department" value={form.department} onChange={onDeptChange} options={deptOptions} />}
           {kind === 'student' && <ListDropdown label="Program" value={form.program} onChange={onProgramChange} options={programOptions} />}
           {kind === 'student' && (
             <div>
@@ -1272,40 +1273,12 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
           {kind === 'student' && <ListDropdown label="Session" value={form.session} onChange={(v) => set('session', v)} options={sessionOptions} />}
           {kind === 'subject' && (
             <>
-              <div><label>Subject Code (optional)</label><input value={subExtra.code} onChange={(e) => setSubExtra((x) => ({ ...x, code: e.target.value }))} placeholder="e.g. IT-301" /></div>
-              <div><label>Subject Type</label>
+              <div><label>Subject Code</label><input value={subExtra.code} onChange={(e) => setSubExtra((x) => ({ ...x, code: e.target.value }))} placeholder="e.g. IT-301" /></div>
+              <div><label>Type</label>
                 <select value={subExtra.subjectType} onChange={(e) => setSubExtra((x) => ({ ...x, subjectType: e.target.value }))}>
                   {['Theory', 'Practical', 'Both'].map((x) => <option key={x} value={x}>{x}</option>)}
                 </select></div>
               <div><label>Credit Hours</label><input type="number" min="0" max="30" step="0.5" value={subExtra.creditHours} onChange={(e) => setSubExtra((x) => ({ ...x, creditHours: e.target.value }))} placeholder="e.g. 3" /></div>
-              <div><label>Theory Hours</label><input type="number" min="0" max="30" step="0.5" value={subExtra.theoryHours} onChange={(e) => setSubExtra((x) => ({ ...x, theoryHours: e.target.value }))} /></div>
-              <div><label>Practical Hours</label><input type="number" min="0" max="30" step="0.5" value={subExtra.practicalHours} onChange={(e) => setSubExtra((x) => ({ ...x, practicalHours: e.target.value }))} /></div>
-              <div>
-                <label>Typical Semester (optional)</label>
-                <select value={subExtra.typicalSemester} onChange={(e) => setSubExtra((x) => ({ ...x, typicalSemester: e.target.value }))}>
-                  <option value="">—</option>
-                  {subjectSemesterOptions.map((x) => <option key={x} value={x}>{x} Semester</option>)}
-                </select>
-                <div className="muted" style={{ fontSize: 12 }}>Only a hint — the subject can be taught in a different semester to another batch.</div>
-              </div>
-              <div style={{ flexBasis: '100%' }}><label>Programmes this subject applies to</label>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {programOptions.map((prog) => (
-                    <label key={prog} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
-                      <input type="checkbox" checked={subExtra.programmes.includes(prog)}
-                        onChange={(e) => setSubExtra((x) => ({ ...x, programmes: e.target.checked ? [...x.programmes, prog] : x.programmes.filter((v) => v !== prog) }))} /> {prog}
-                    </label>
-                  ))}
-                  {!form.department && <span className="muted">Choose a department first.</span>}
-                </div></div>
-              <div>
-                <label>Assigned Teacher (optional)</label>
-                <select value={subExtra.teacherId} onChange={(e) => setSubExtra((x) => ({ ...x, teacherId: e.target.value }))}>
-                  <option value="">No teacher assigned</option>
-                  {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
-                </select>
-              </div>
-              <ListDropdown label="Session (optional)" value={subExtra.session} onChange={(v) => setSubExtra((x) => ({ ...x, session: v }))} options={sessionOptions} />
             </>
           )}
           {kind !== 'subject' && (
@@ -2615,6 +2588,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {tab === 'cards' && <QrCards data={data} refresh={refresh} teacher={teacher} />}
       {tab === 'scanner' && <Scanner data={data} teacher={teacher} />}
       {tab === 'dynamic-qr' && <TeacherDynamicQr teacher={teacher} goTo={goTo} />}
+      {tab === 'digital-attendance' && <TeacherDigitalAttendance />}
       {tab === 'fingerprint' && <FingerprintTeacher />}
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
       {tab === 'subjects' && <MySubjects teacher={teacher} data={data} />}

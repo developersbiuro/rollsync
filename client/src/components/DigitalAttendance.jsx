@@ -1,0 +1,471 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { api } from '../api.js';
+import { I, todayLocal } from './Dashboard.jsx';
+
+/* Verified Digital Attendance (frontend).
+   Device-bound student check-in: this device holds an ECDSA P-256
+   key pair (WebCrypto); the private key never leaves the device,
+   the server stores only the public key and verifies a signature
+   over a one-time challenge. The backend makes every attendance
+   decision — this screen never shows Present before the server
+   answers. It verifies account + registered device; it does not
+   by itself prove physical classroom presence.
+   Behind VERIFIED_DIGITAL_ATTENDANCE_ENABLED (default OFF): while
+   off, screens show an honest notice and Dynamic QR / QR ID card
+   attendance remains the active method. */
+
+const KEY_STORE = 'rollsync_digital_device_key_v1';
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
+
+async function deviceKeyPair() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY_STORE) || 'null');
+    if (saved && saved.privateJwk && saved.publicSpki) {
+      const privateKey = await crypto.subtle.importKey('jwk', saved.privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+      return { privateKey, publicSpki: saved.publicSpki };
+    }
+  } catch { /* regenerate below */ }
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const privateJwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const publicSpki = b64(await crypto.subtle.exportKey('spki', pair.publicKey));
+  try { localStorage.setItem(KEY_STORE, JSON.stringify({ privateJwk, publicSpki })); } catch { /* private mode */ }
+  return { privateKey: pair.privateKey, publicSpki };
+}
+/* WebCrypto ECDSA signatures are raw r||s; the server verifies DER. */
+function rawToDer(raw) {
+  const bytes = new Uint8Array(raw);
+  const half = bytes.length / 2;
+  const enc = (part) => {
+    let p = [...part];
+    while (p.length > 1 && p[0] === 0) p = p.slice(1);
+    if (p[0] & 0x80) p = [0, ...p];
+    return [0x02, p.length, ...p];
+  };
+  const body = [...enc(bytes.slice(0, half)), ...enc(bytes.slice(half))];
+  return b64(new Uint8Array([0x30, body.length, ...body]).buffer);
+}
+async function signMessage(message) {
+  const { privateKey } = await deviceKeyPair();
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, new TextEncoder().encode(message));
+  return rawToDer(sig);
+}
+
+/* Foreground location ONLY at check-in — no background tracking.
+   Resolves null when denied/unavailable; the server then decides
+   (Pending when a required geofence has no fix). */
+function foregroundLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({
+        latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+        accuracyM: pos.coords.accuracy, capturedAt: new Date(pos.timestamp).toISOString(),
+      }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  });
+}
+function useDigitalStatus() {
+  const [state, setState] = useState({ enabled: null, note: '' });
+  useEffect(() => {
+    let alive = true;
+    api.get('/api/digital-attendance/status')
+      .then((r) => { if (alive) setState({ enabled: r.digitalAttendanceEnabled === true, note: r.note || '' }); })
+      .catch(() => { if (alive) setState({ enabled: false, note: '' }); });
+    return () => { alive = false; };
+  }, []);
+  return state;
+}
+function DisabledNotice() {
+  return (
+    <div className="card">
+      <h3>Verified Digital Attendance</h3>
+      <p className="muted">
+        Device-bound check-in is prepared but <b>not enabled yet</b> — it activates after a pilot
+        and owner approval. Until then, attendance continues through <b>Dynamic QR</b> and the
+        <b> QR ID card</b>, exactly as before.
+      </p>
+    </div>
+  );
+}
+
+/* ============================ STUDENT ============================ */
+export function StudentDigitalCheckIn() {
+  const { enabled, note } = useDigitalStatus();
+  const [lectures, setLectures] = useState(null);
+  const [device, setDevice] = useState(undefined);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [challenges, setChallenges] = useState([]);
+
+  const load = useCallback(() => {
+    api.get('/api/digital-attendance/eligible')
+      .then((r) => { setLectures(r.lectures || []); setDevice(r.device || null); })
+      .catch((ex) => { setErr(ex.message); setLectures([]); });
+    api.get('/api/digital-attendance/participation/pending')
+      .then((r) => setChallenges(r.challenges || []))
+      .catch(() => setChallenges([]));
+  }, []);
+  useEffect(() => { if (enabled) load(); }, [enabled, load]);
+
+  async function registerDevice() {
+    setBusy('register'); setErr(''); setMsg('');
+    try {
+      const { publicSpki } = await deviceKeyPair();
+      const r = await api.post('/api/digital-attendance/devices/register', {
+        platform: 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
+      });
+      setMsg(r.message || 'This device is now your registered attendance device.');
+      load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function checkIn(lecture) {
+    setBusy(lecture.sessionId); setErr(''); setMsg('');
+    try {
+      const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId });
+      if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); load(); return; }
+      const signature = await signMessage(ch.message);
+      const location = await foregroundLocation();
+      const r = await api.post('/api/digital-attendance/check-in', {
+        challengeId: ch.challengeId, signature, location,
+        idempotencyKey: `${ch.challengeId}-${Date.now()}`,
+      });
+      setMsg(r.message || `Decision: ${r.decision}`);
+      load();
+    } catch (ex) {
+      setErr(ex.message || 'Check-in failed — check your internet connection and try again. Attendance is not recorded until the server confirms.');
+    } finally { setBusy(''); }
+  }
+  async function requestReview(lecture) {
+    const reason = window.prompt('Why should this attendance be reviewed?');
+    if (!reason) return;
+    setBusy(lecture.sessionId); setErr(''); setMsg('');
+    try {
+      const r = await api.post(`/api/digital-attendance/decisions/${lecture.decisionId}/review-request`, { reason });
+      setMsg(`Review requested — decision: ${r.decision}. The Admin/HOD office will decide.`);
+      load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function respond(challenge) {
+    setBusy(challenge.challengeId); setErr(''); setMsg('');
+    try {
+      const signature = await signMessage(challenge.message);
+      const r = await api.post('/api/digital-attendance/participation/respond', { challengeId: challenge.challengeId, signature });
+      setMsg(`Confirmation received — decision: ${r.decision}.`);
+      load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+
+  if (enabled === null) return <div className="card">Loading…</div>;
+  if (!enabled) return <DisabledNotice />;
+  return (
+    <div>
+      <div className="card">
+        <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
+        <p className="muted">{note} Location is read only when you tap Check In, to confirm you are in the classroom area — there is no background tracking.</p>
+        {err && <div className="error" role="alert">{err}</div>}
+        {msg && <div className="success" role="status">{msg}</div>}
+        <h4>Registered Device</h4>
+        {device === undefined && <p className="muted">Loading device status…</p>}
+        {device === null && (
+          <div>
+            <p className="muted">No attendance device is registered for your account yet. Register this device to enable check-in. Only one primary device is active at a time.</p>
+            <button type="button" className="btn" disabled={busy === 'register'} onClick={registerDevice}>
+              {busy === 'register' ? 'Registering…' : 'Register This Device'}
+            </button>
+          </div>
+        )}
+        {device && (
+          <p className="muted">
+            <b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}
+            {device.lastAuthenticatedAt ? ` · last used ${new Date(device.lastAuthenticatedAt).toLocaleString()}` : ''}
+            <br />Lost this device? Ask the Admin/HOD office — a replacement needs review before it can mark attendance.
+          </p>
+        )}
+      </div>
+      {challenges.length > 0 && (
+        <div className="card">
+          <h3>Additional Confirmation Required</h3>
+          {challenges.map((c) => (
+            <div className="roster-item" key={c.challengeId}>
+              <div>Confirm your attendance for the current lecture before {new Date(c.expiresAt).toLocaleTimeString()}.</div>
+              <button type="button" className="btn" disabled={busy === c.challengeId} onClick={() => respond(c)}>
+                {busy === c.challengeId ? 'Confirming…' : 'Confirm Attendance'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card">
+        <h3>Today&apos;s Lectures — Check In</h3>
+        {lectures === null && <p className="muted">Loading today&apos;s lectures…</p>}
+        {lectures && lectures.length === 0 && <p className="muted">No digital attendance session is open for your class right now. When your teacher starts attendance, the lecture appears here.</p>}
+        {(lectures || []).map((l) => (
+          <div className="roster-item" key={l.sessionId}>
+            <div>
+              <b>{l.subject}</b><br />
+              <span className="muted">{[l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
+              {l.decision && <><br /><span className="chip present">{l.decision}</span></>}
+            </div>
+            {l.decisionId && ['Pending', 'Outside Geofence', 'Exception Under Review'].includes(l.decision) && (
+              <button type="button" className="btn secondary" disabled={busy === l.sessionId} onClick={() => requestReview(l)}>Request Review</button>
+            )}
+            {l.checkInAvailable && device && (
+              <button type="button" className="btn" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
+                {busy === l.sessionId ? 'Verifying…' : 'Check In'}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================ TEACHER ============================ */
+export function TeacherDigitalAttendance() {
+  const { enabled } = useDigitalStatus();
+  const [lectures, setLectures] = useState(null);
+  const [session, setSession] = useState(null);
+  const [counts, setCounts] = useState(null);
+  const [decisions, setDecisions] = useState([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const loadLectures = useCallback(() => {
+    const today = todayLocal();
+    api.get(`/api/lectures/mine?date=${today}`)
+      .then((r) => setLectures((r.lectures || []).filter((l) => !l.date || l.date === today)))
+      .catch((ex) => { setErr(ex.message); setLectures([]); });
+  }, []);
+  useEffect(() => { if (enabled) loadLectures(); }, [enabled, loadLectures]);
+
+  const refresh = useCallback((id) => {
+    api.get(`/api/digital-attendance/sessions/${id}/status`)
+      .then((r) => { setSession(r.session); setCounts(r.counts); setDecisions(r.decisions || []); })
+      .catch((ex) => setErr(ex.message));
+  }, []);
+  useEffect(() => {
+    if (!session || session.status !== 'Open') return undefined;
+    const t = setInterval(() => refresh(session.id), 5000);
+    return () => clearInterval(t);
+  }, [session, refresh]);
+
+  async function start(lecture) {
+    setBusy(lecture.id); setErr('');
+    try {
+      const r = await api.post('/api/digital-attendance/sessions', { lectureId: lecture.id });
+      setSession(r.session); setCounts(r.counts); refresh(r.session.id);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function close() {
+    setBusy('close'); setErr('');
+    try {
+      const r = await api.post(`/api/digital-attendance/sessions/${session.id}/close`, {});
+      setSession(r.session); setCounts(r.counts); refresh(r.session.id);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+
+  if (enabled === null) return <div className="card">Loading…</div>;
+  if (!enabled) return <DisabledNotice />;
+  return (
+    <div className="card">
+      <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
+      <p className="muted">Start attendance for an assigned lecture. Students check in from their registered device; the server verifies each check-in automatically — no manual verification per student.</p>
+      {err && <div className="error" role="alert">{err}</div>}
+      {!session && (
+        <div>
+          <h4>Today&apos;s Lectures</h4>
+          {lectures === null && <p className="muted">Loading…</p>}
+          {lectures && lectures.length === 0 && <p className="muted">No lectures assigned to you today.</p>}
+          {(lectures || []).map((l) => (
+            <div className="roster-item" key={l.id}>
+              <div><b>{l.subject}</b><br /><span className="muted">{[l.department, l.session, l.shift, l.startTime, l.status].filter(Boolean).join(' · ')}</span></div>
+              <button type="button" className="btn" disabled={busy === l.id || l.status !== 'Open'} onClick={() => start(l)}>
+                {busy === l.id ? 'Starting…' : l.status === 'Open' ? 'Start Attendance' : 'Open Lecture First'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {session && (
+        <div>
+          <h4>{session.subject} — {session.status}</h4>
+          {counts && (
+            <p className="muted">
+              Digitally Verified: <b>{counts['Digitally Verified'] || 0}</b> · Pending: <b>{counts.Pending || 0}</b> ·
+              Rejected: <b>{counts.Rejected || 0}</b> · Exception: <b>{counts.Exception || 0}</b> ·
+              Under Review: <b>{counts['Under Review'] || 0}</b>
+            </p>
+          )}
+          {decisions.length === 0 && <p className="muted">No check-ins yet.</p>}
+          {decisions.map((d) => (
+            <div className="roster-item" key={d.id}>
+              <div><b>{d.studentName}</b> <span className="muted">{d.collegeRoll}</span></div>
+              <span className="chip present">{d.status}{d.attendanceStatus ? ` · ${d.attendanceStatus}` : ''}</span>
+            </div>
+          ))}
+          {session.status === 'Open' && (
+            <button type="button" className="btn" disabled={busy === 'close'} onClick={close}>
+              {busy === 'close' ? 'Closing…' : 'Close Attendance'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================ ADMIN / HOD ============================ */
+export function AdminDigitalDevices() {
+  const { enabled } = useDigitalStatus();
+  const [data, setData] = useState(null);
+  const [geofences, setGeofences] = useState([]);
+  const [reviewRequests, setReviewRequests] = useState([]);
+  const [geoForm, setGeoForm] = useState({ name: '', building: '', floor: '', room: '', latitude: '', longitude: '', radiusM: '10', department: '', policy: 'required' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const load = useCallback(() => {
+    api.get('/api/digital-attendance/devices')
+      .then(setData)
+      .catch((ex) => setErr(ex.message));
+    api.get('/api/digital-attendance/geofences')
+      .then((r) => setGeofences(r.geofences || []))
+      .catch(() => setGeofences([]));
+    api.get('/api/digital-attendance/review-requests')
+      .then((r) => setReviewRequests(r.reviewRequests || []))
+      .catch(() => setReviewRequests([]));
+  }, []);
+  useEffect(() => { if (enabled) load(); }, [enabled, load]);
+
+  async function review(id, action) {
+    setBusy(id); setErr('');
+    try { await api.post(`/api/digital-attendance/recovery/${id}/${action}`, {}); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function revoke(id) {
+    setBusy(id); setErr('');
+    try { await api.post(`/api/digital-attendance/devices/${id}/revoke`, { reason: 'Revoked by Admin/HOD' }); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+
+  async function addGeofence(e) {
+    e.preventDefault(); setBusy('geofence'); setErr('');
+    try {
+      await api.post('/api/digital-attendance/geofences', {
+        ...geoForm, latitude: Number(geoForm.latitude), longitude: Number(geoForm.longitude),
+        radiusM: geoForm.radiusM === '' ? 10 : Number(geoForm.radiusM),
+      });
+      setGeoForm({ name: '', building: '', floor: '', room: '', latitude: '', longitude: '', radiusM: '10', department: '', policy: 'required' });
+      load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function decideReview(id, action) {
+    setBusy(id); setErr('');
+    try { await api.post(`/api/digital-attendance/decisions/${id}/review-request/${action}`, {}); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function toggleGeofence(g) {
+    setBusy(g.id); setErr('');
+    try { await api.post(`/api/digital-attendance/geofences/${g.id}/${g.status === 'Active' ? 'deactivate' : 'activate'}`, {}); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  if (enabled === null) return <div className="card">Loading…</div>;
+  if (!enabled) return <DisabledNotice />;
+  const pending = (data && data.recoveryRequests || []).filter((r) => r.status === 'Pending');
+  return (
+    <div>
+      <div className="card">
+        <h3><span className="dash-ic">{I.key(20)}</span> Student Devices — Verified Digital Attendance</h3>
+        {err && <div className="error" role="alert">{err}</div>}
+        {!data && !err && <p className="muted">Loading…</p>}
+        {data && (
+          <p className="muted">
+            Active: <b>{data.counts.Active || 0}</b> · Pending: <b>{data.counts.Pending || 0}</b> ·
+            Limited Trust: <b>{data.counts['Limited Trust'] || 0}</b> · Revoked: <b>{data.counts.Revoked || 0}</b> ·
+            Suspended: <b>{data.counts.Suspended || 0}</b>
+            <br />Decisions — Digitally Verified: <b>{data.decisions['Digitally Verified'] || 0}</b> ·
+            Pending: <b>{data.decisions.Pending || 0}</b> · Rejected: <b>{data.decisions.Rejected || 0}</b>
+          </p>
+        )}
+      </div>
+      {pending.length > 0 && (
+        <div className="card">
+          <h3>Device Replacement Requests</h3>
+          {pending.map((r) => (
+            <div className="roster-item" key={r.id}>
+              <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.reason}</span></div>
+              <span>
+                <button type="button" className="btn" disabled={busy === r.id} onClick={() => review(r.id, 'approve')}>Approve</button>{' '}
+                <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => review(r.id, 'reject')}>Reject</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {reviewRequests.length > 0 && (
+        <div className="card">
+          <h3>Attendance Review Requests</h3>
+          {reviewRequests.map((r) => (
+            <div className="roster-item" key={r.id}>
+              <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.subject} · {r.date} · {r.status}</span><br />
+                <span className="muted">{r.reviewRequest.reason}{r.geofence ? ` · GPS: ${r.geofence.result}${r.geofence.distanceM !== null ? `, ${r.geofence.distanceM} m` : ''}` : ''}</span></div>
+              <span>
+                <button type="button" className="btn" disabled={busy === r.id} onClick={() => decideReview(r.id, 'approve')}>Approve</button>{' '}
+                <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => decideReview(r.id, 'reject')}>Reject</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card">
+        <h3>Classroom GPS Geofences</h3>
+        <p className="muted">Coordinates are read on the student device only at check-in. Verified only when accuracy is 5 m or better, the fix is fresh (30 s), and distance + accuracy fits the radius; boundary overlap or poorer accuracy goes Pending. Indoor GPS is imprecise — this is evidence, not proof of presence.</p>
+        <form onSubmit={addGeofence}>
+          <div className="row">
+            <div><label>Classroom Name</label><input value={geoForm.name} onChange={(e) => setGeoForm((f) => ({ ...f, name: e.target.value }))} required placeholder="e.g. IT Lab 1" /></div>
+            <div><label>Building</label><input value={geoForm.building} onChange={(e) => setGeoForm((f) => ({ ...f, building: e.target.value }))} /></div>
+            <div><label>Floor</label><input value={geoForm.floor} onChange={(e) => setGeoForm((f) => ({ ...f, floor: e.target.value }))} /></div>
+            <div><label>Room</label><input value={geoForm.room} onChange={(e) => setGeoForm((f) => ({ ...f, room: e.target.value }))} placeholder="e.g. 24" /></div>
+            <div><label>Latitude</label><input type="number" step="any" value={geoForm.latitude} onChange={(e) => setGeoForm((f) => ({ ...f, latitude: e.target.value }))} required placeholder="31.450400" /></div>
+            <div><label>Longitude</label><input type="number" step="any" value={geoForm.longitude} onChange={(e) => setGeoForm((f) => ({ ...f, longitude: e.target.value }))} required placeholder="73.135000" /></div>
+            <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={geoForm.radiusM} onChange={(e) => setGeoForm((f) => ({ ...f, radiusM: e.target.value }))} /></div>
+            <div><label>Department</label><input value={geoForm.department} onChange={(e) => setGeoForm((f) => ({ ...f, department: e.target.value }))} placeholder="e.g. Information Technology" /></div>
+            <div><label>Policy</label>
+              <select value={geoForm.policy} onChange={(e) => setGeoForm((f) => ({ ...f, policy: e.target.value }))}>
+                <option value="required">Required</option>
+                <option value="optional">Optional</option>
+              </select></div>
+          </div>
+          <button type="submit" className="btn" disabled={busy === 'geofence'}>{busy === 'geofence' ? 'Saving…' : 'Add Geofence'}</button>
+        </form>
+        {geofences.length === 0 && <p className="muted">No classroom geofences configured yet.</p>}
+        {geofences.map((g) => (
+          <div className="roster-item" key={g.id}>
+            <div><b>{g.name}</b> <span className="muted">{[g.building, g.floor, g.room ? `Room ${g.room}` : '', `${g.radiusM} m`, g.department, g.policy, g.status].filter(Boolean).join(' · ')}</span></div>
+            <button type="button" className="btn secondary" disabled={busy === g.id} onClick={() => toggleGeofence(g)}>{g.status === 'Active' ? 'Deactivate' : 'Activate'}</button>
+          </div>
+        ))}
+      </div>
+      {data && (
+        <div className="card">
+          <h3>Registered Devices</h3>
+          {data.devices.length === 0 && <p className="muted">No student devices registered yet.</p>}
+          {data.devices.map((d) => (
+            <div className="roster-item" key={d.id}>
+              <div>
+                <b>{d.studentName}</b> <span className="muted">{d.collegeRoll} · {d.platform} · {d.status}{d.primary ? ' · primary' : ''} · key {d.keyFingerprint}</span>
+              </div>
+              {d.status !== 'Revoked' && (
+                <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => revoke(d.id)}>Revoke</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

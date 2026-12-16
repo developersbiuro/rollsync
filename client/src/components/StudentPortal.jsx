@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 const StudentScanQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.StudentScanQr })));
+const StudentDigitalCheckIn = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.StudentDigitalCheckIn })));
 import { HelpButton } from './Help.jsx';
 import { api, LEAVE_REASONS } from '../api.js';
 import QrCard from './QrCard.jsx';
@@ -413,6 +414,11 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'scan-qr' && (
         <Suspense fallback={<div className="card">Loading…</div>}>
           <StudentScanQr student={sum.student} goTo={goTo} />
+        </Suspense>
+      )}
+      {tab === 'digital-checkin' && (
+        <Suspense fallback={<div className="card">Loading…</div>}>
+          <StudentDigitalCheckIn />
         </Suspense>
       )}
       {tab === 'fingerprint' && <FingerprintStudent />}
