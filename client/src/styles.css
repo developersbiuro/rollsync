@@ -1906,3 +1906,34 @@ input, select, textarea { box-shadow: none; }
 .settings-tabs button:hover{border-color:#22a99a}
 .settings-tabs button.active{background:#142f4a;color:#fff;border-color:#142f4a}
 @media (prefers-reduced-motion:reduce){.settings-tabs button{transition:none}}
+
+/* Responsive hardening (2026-12-16, owner: fully responsive so the
+   APK never looks weird). Mobile-first guards only; desktop layout
+   and the print sheet are untouched. */
+html, body { max-width: 100%; overflow-x: hidden; }
+img, video, canvas, svg { max-width: 100%; }
+.shell, .login-wrap, .dl-page { min-height: 100dvh; }
+.main, .content, .card { min-width: 0; }
+.tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.modal, .dialog, [role="dialog"] { max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (max-width: 760px) {
+  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  .topbar, .topbar2 { padding-top: env(safe-area-inset-top, 0px); }
+  button, .btn, .side-item, input, select, textarea { min-height: 44px; }
+  input, select, textarea { font-size: 16px; } /* stops iOS/Android WebView zoom-on-focus */
+  .row { flex-direction: column; align-items: stretch !important; }
+  .row > div { flex: 1 1 auto !important; min-width: 0; }
+  .tt-sheet { padding: 8px; }
+  .tt-sheet-head { flex-direction: column; }
+  .tt-sheet-sem { border-right: none; border-bottom: 1px solid #243746; min-width: 0; }
+  .tt-sheet-table { min-width: 640px; } /* sheet scrolls sideways on phones; print stays A4 */
+  .tt-stats { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+  .breadcrumb { font-size: 12.5px; }
+}
+@media (max-width: 380px) {
+  .tt-stats { grid-template-columns: repeat(2, 1fr); }
+  .settings-tabs button { padding: 8px 10px; font-size: 13px; }
+}
+@media (max-width: 900px) {
+  button, .btn { min-height: 40px; }
+}

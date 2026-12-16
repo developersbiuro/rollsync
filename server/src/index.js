@@ -4513,6 +4513,70 @@ function groupsDisjoint(a, b) {
   if (ra && rb) return ra[1] < rb[0] || rb[1] < ra[0];
   return true;
 }
+
+/* Simplified academic structure (2026-12-16): Subject Offerings and
+   Teaching Assignments are no longer admin-facing modules. Teacher
+   allocation happens directly inside Timetable Management — the
+   admin picks subject + teacher + room on the entry itself. The
+   internal offering/assignment records (which teacher scope,
+   reports and historical attendance reference) are resolved or
+   created silently here, invisible to the admin. Legacy records
+   are preserved untouched; nothing is deleted. */
+async function autoLinkTimetableAllocation(entry, subject) {
+  if (!db().counters) db().counters = {};
+  const now = new Date().toISOString();
+  if (!entry.offeringId) {
+    const all = await records.listOfferings();
+    const match = all.find((o) => o.active !== false && o.subjectId === entry.subjectId
+      && o.department === entry.department && o.programme === entry.programme
+      && o.session === entry.session && o.semester === entry.semester
+      && o.shift === entry.shift && (o.groupId || null) === (entry.groupId || null));
+    if (match) entry.offeringId = match.id;
+    else {
+      db().counters.offering = (db().counters.offering || 0) + 1;
+      const doc = {
+        id: `OFF-${db().counters.offering}`,
+        department: entry.department, programme: entry.programme,
+        session: entry.session, semester: entry.semester, shift: entry.shift,
+        academicYear: '', effectiveFrom: null, effectiveTo: null,
+        subjectId: entry.subjectId, subjectName: entry.subject,
+        subjectCode: entry.subjectCode || '', subjectType: (subject && subject.subjectType) || 'Theory',
+        subjectShared: true, subjectDepartment: (subject && subject.department) || '',
+        groupId: entry.groupId || null, groupName: entry.groupName || '',
+        status: 'Active', active: true, autoCreated: true, source: 'timetable',
+        createdAt: now, updatedAt: now, createdBy: 'timetable', createdByName: 'Timetable Management',
+      };
+      const { offering } = await records.createOffering(doc);
+      entry.offeringId = offering.id;
+    }
+  }
+  if (!entry.teachingAssignmentId) {
+    const all = await records.listTeachingAssignments();
+    const match = all.find((a) => a.active !== false && a.teacherId === entry.teacherId
+      && a.offeringId === entry.offeringId);
+    if (match) entry.teachingAssignmentId = match.id;
+    else {
+      db().counters.teachingAssignment = (db().counters.teachingAssignment || 0) + 1;
+      const doc = {
+        id: `TA-${db().counters.teachingAssignment}`,
+        teacherId: entry.teacherId, teacherName: entry.teacherName,
+        offeringId: entry.offeringId,
+        subjectId: entry.subjectId, subjectName: entry.subject,
+        subjectCode: entry.subjectCode || '', subjectType: (subject && subject.subjectType) || 'Theory',
+        department: entry.department, programme: entry.programme,
+        session: entry.session, semester: entry.semester, shift: entry.shift,
+        groupId: entry.groupId || null, groupName: entry.groupName || '',
+        startDate: null, endDate: null, status: 'Active', active: true,
+        assignmentRole: 'Lead Teacher', autoCreated: true, source: 'timetable',
+        createdAt: now, updatedAt: now, createdBy: 'timetable', createdByName: 'Timetable Management',
+      };
+      const { assignment } = await records.createTeachingAssignment(doc);
+      entry.teachingAssignmentId = assignment.id;
+    }
+  }
+  store.persist();
+}
+
 async function validateTimetable(b, selfId, opts = {}) {
   const entry = {
     department: String(b.department || '').trim(),
@@ -4643,33 +4707,21 @@ async function validateTimetable(b, selfId, opts = {}) {
       return { status: 400, error: `This entry (${entry.effectiveFrom} → ${entry.effectiveTo}) is outside the teaching assignment dates (${aFrom || '…'} → ${aTo || '…'}).` };
     }
   }
-  /* Phase 10D (audit Part 8): an entry bound to a subject offering
-     must have an ACTIVE teaching assignment for that teacher +
-     offering — auto-linked when one exists, refused with a clear
-     message when none does. Legacy entries without an offering keep
-     working (dual operation) but carry a warning. */
-  let warning = null;
-  if (entry.offeringId && !entry.teachingAssignmentId) {
-    /* Phase 10F assign-and-schedule pre-validates entries before the
-       assignment record exists; the caller guarantees it creates that
-       exact assignment in the same request, so the lookup is skipped
-       only for that teacher + offering pair. */
-    const pending = opts.pendingAssignment;
-    if (!(pending && pending.teacherId === entry.teacherId && pending.offeringId === entry.offeringId)) {
-      const all = await records.listTeachingAssignments();
-      const match = all.find((a) => a.active !== false && a.teacherId === entry.teacherId && a.offeringId === entry.offeringId);
-      if (!match) {
-        return { status: 400, error: `No active teaching assignment: ${entry.teacherName} is not assigned to teach this subject to this class. Assign the teacher first (Teaching Assignments), then schedule.` };
-      }
-      entry.teachingAssignmentId = match.id;
-    }
-  }
-  if (!entry.offeringId) {
-    warning = 'Legacy entry: no subject offering linked. Link an offering so the teaching assignment is verified.';
-  }
+  /* Simplified structure: no offering/assignment is required from
+     the admin. Internal records are auto-linked AFTER conflict
+     checks pass (below), so a refused entry leaves nothing behind.
+     The pendingAssignment caller (legacy assign-and-schedule) still
+     guarantees its own record in the same request. */
+  const warning = null;
+  const pendingPair = opts.pendingAssignment
+    && opts.pendingAssignment.teacherId === entry.teacherId
+    && opts.pendingAssignment.offeringId === entry.offeringId;
   /* Copy-as-draft: conflicts are allowed into the DRAFT and flagged
      by validation; publishing stays blocked until resolved. */
-  if (opts.skipConflicts) return { entry, warning };
+  if (opts.skipConflicts) {
+    if (!pendingPair) await autoLinkTimetableAllocation(entry, subject);
+    return { entry, warning };
+  }
   const overlapping = timetableList().filter((e) => e.id !== selfId && e.active !== false &&
     e.day === entry.day &&
     e.effectiveFrom <= entry.effectiveTo && entry.effectiveFrom <= e.effectiveTo &&
@@ -4703,6 +4755,7 @@ async function validateTimetable(b, selfId, opts = {}) {
       return { status: 409, error: `Room conflict — Room ${entry.room} is already booked on ${entry.day} ${rClash.startTime}–${rClash.endTime} for "${rClash.subject}" (${rClash.department} / ${rClash.session} / ${rClash.shift}, teacher ${rTeacher ? rTeacher.name : rClash.teacherId}) within that period.` };
     }
   }
+  if (!pendingPair) await autoLinkTimetableAllocation(entry, subject);
   return { entry, warning };
 }
 
@@ -5448,6 +5501,26 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
     if (sheet.approvedBy) doc.text(`Approved by: ${sheet.approvedBy}`);
     doc.text('Generated by RollSync from the published timetable records.');
     doc.end();
+    return;
+  }
+  if (format === 'xlsx' || format === 'excel') {
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Timetable');
+    ws.addRow([sheet.college]);
+    ws.addRow([`Semester ${sheet.semester} (${sheet.shift})`, `Session ${sheet.session}`, sheet.version ? `Version ${sheet.version}` : '', sheet.publishedAt ? `Published ${String(sheet.publishedAt).slice(0, 10)}` : '']);
+    ws.addRow(['No.', 'Programme', 'Department', 'Room', ...sheet.periods.map((p) => `Period ${p.number} (${p.start}-${p.end})`)]);
+    sheet.rows.forEach((row, i) => ws.addRow([i + 1, row.programme, row.department, row.room,
+      ...sheet.periods.map((p) => cellText(row.cells[String(p.number)]))]));
+    if (sheet.fridayPeriods.length) {
+      ws.addRow(['', 'FRIDAY TIMING', '', '', ...sheet.periods.map((p, i) => sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}-${sheet.fridayPeriods[i].end}` : '')]);
+    }
+    ws.columns.forEach((c, i) => { c.width = i < 4 ? 16 : 26; });
+    ws.eachRow((row) => { row.alignment = { wrapText: true, vertical: 'top' }; });
+    const buf = await wb.xlsx.writeBuffer();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}.xlsx"`);
+    res.send(Buffer.from(buf));
     return;
   }
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -11605,7 +11678,7 @@ function subjectCodeClash(candidate, selfId) {
        with the same code for an overlapping programme ANYWHERE.
        Two normal subjects in different departments may still
        reuse a code, exactly as before. */
-    if (x.department !== candidate.department && x.shared !== true && candidate.shared !== true) return false;
+    /* University-wide catalogue: a code belongs to ONE subject. */
     const otherProgs = subjectProgrammesOf(x).map((v) => v.toLowerCase());
     if (!candProgs.length || !otherProgs.length) return true;
     return candProgs.some((v) => otherProgs.includes(v));
@@ -11619,13 +11692,13 @@ function subjectCodeClash(candidate, selfId) {
    or not) in another department would fork it. */
 function subjectNameClash(name, department, shared, selfId) {
   const needle = String(name || '').trim().toLowerCase();
+  /* University-wide catalogue: one record per subject name. */
   return db().subjects.find((x) => x.id !== selfId
-    && x.name.toLowerCase() === needle
-    && (x.department === department || x.shared === true || shared === true)) || null;
+    && x.name.toLowerCase() === needle) || null;
 }
 const subjectNameClashError = (clash, name, department) => (clash && clash.department !== department
-  ? `"${name}" already exists as a ${clash.shared === true ? 'shared (common) ' : ''}subject in ${clash.department} — offer that one record to ${department} classes instead of creating a duplicate. Mark it Shared in Academic Structure if it is not already.`
-  : `A subject named "${name}" already exists in ${department}.`);
+  ? `"${name}" already exists in the shared university-wide Subject Catalogue — the same subject is used for every programme and class from that one record. Pick it directly in Timetable Management instead of creating a duplicate.`
+  : `A subject named "${name}" already exists in the Subject Catalogue.`);
 
 /* Phase 7 (G-04): pre-deactivation dependency check — the counts a
    record carries BEFORE anyone deactivates it, so the client can

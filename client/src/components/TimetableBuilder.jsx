@@ -111,7 +111,9 @@ export function TimetableBuilder({ data }) {
   const offeringChoices = form ? offerings.filter((o) => o.department === form.department && o.programme === form.programme
     && o.session === form.session && o.semester === form.semester && o.shift === form.shift
     && (o.groupId || '') === (form.groupId || '')) : [];
-  const deptSubjects = form ? subjectRecords.filter((s) => s.department === form.department) : [];
+  /* University-wide catalogue: every active subject is selectable for
+     any class — no department restriction (e.g. Islamiyat everywhere). */
+  const deptSubjects = form ? subjectRecords : [];
   const onOffering = (id) => {
     const o = offerings.find((x) => x.id === id);
     if (!o) { set({ offeringId: '' }); return; }
@@ -195,7 +197,7 @@ export function TimetableBuilder({ data }) {
   return (
     <div className="card">
       <h3>Timetable Builder <HelpButton guide="timetable" /></h3>
-      <p className="muted">A grid like the paper date sheet — periods in columns, classes in rows. Click an empty cell to add an entry, a filled cell to edit. Save as <b>Draft</b> first, then <b>Publish</b> — publishing creates lectures and notifies teachers. Morning has 6 lectures, Evening 3; Friday timings apply automatically.</p>
+      <p className="muted">A grid like the paper date sheet — periods in columns, classes in rows. Click an empty cell to add an entry — pick the subject from the university catalogue, the teacher and the room right here; no separate offering or assignment step. Save as <b>Draft</b> first, then <b>Publish</b> — publishing creates lectures and notifies teachers. Morning has 6 lectures, Evening 3; Friday timings apply automatically.</p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
 
@@ -323,15 +325,7 @@ export function TimetableBuilder({ data }) {
               </select></div>
           </div>
           <div className="row" style={{ alignItems: 'end' }}>
-            <div><label>Subject Offering (optional)</label>
-              <select value={form.offeringId || ''} onChange={(e) => onOffering(e.target.value)}>
-                <option value="">— No offering linked —</option>
-                {offeringChoices.map((o) => (
-                  <option key={o.id} value={o.id}>{o.subjectCode && o.subjectCode !== o.subjectName ? `${o.subjectCode} — ${o.subjectName}` : o.subjectName}</option>
-                ))}
-              </select>
-              <span className="muted" style={{ fontSize: 12 }}>When an offering is linked, the teacher assignment is verified.</span></div>
-            <div><label>Subject</label>
+            <div><label>Subject (university catalogue)</label>
               <select value={form.subject} onChange={(e) => set({ subject: e.target.value })}>
                 <option value="">Select subject…</option>
                 {[...new Set([...deptSubjects.map((s) => s.name), form.subject].filter(Boolean))].map((name) => {
@@ -408,6 +402,9 @@ export function TimetableBuilder({ data }) {
             <button className="btn" disabled={busy} onClick={() => save(true)}>{busy ? 'Saving…' : 'Save as Draft'}</button>
             <button className="primary" disabled={busy} onClick={() => save(false)}>{busy ? 'Saving…' : 'Save & Publish'}</button>
             <button disabled={busy} onClick={() => { setEditing(null); setForm(null); }}>Cancel</button>
+            {editingEntry && (
+              <button disabled={busy} onClick={() => { setForm({ ...form, days: [form.days[0]] }); setEditing('new'); setMsg('Copying this entry — change the day, period or class, then save.'); }}>Copy Entry</button>
+            )}
             {editingEntry && editingEntry.active !== false && (
               <button className="btn red" disabled={busy} onClick={() => act(editingEntry, 'deactivate')}>Remove Entry</button>
             )}
@@ -469,6 +466,7 @@ export function MyTimetable({ role }) {
             <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
             <button onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
             <button onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
+            <button onClick={() => downloadSheet(sheetParams, 'xlsx').catch((ex) => setErr(ex.message))}>Download Excel</button>
             <button onClick={() => setSheet(null)}>Close Sheet</button>
           </>}
         </p>
@@ -630,8 +628,8 @@ export function TimetableManagement({ data }) {
         {stat(s.activeSemesters, 'Active semesters')}
         {stat(s.scheduledLectures, 'Scheduled lectures')}
         {stat(s.criticalConflicts, 'Critical conflicts')}
-        {stat(s.unassignedOfferings, 'Unassigned offerings')}
-        {stat(s.unscheduledOfferings, 'Unscheduled offerings')}
+        {stat(s.unscheduledSubjects ?? s.unassignedOfferings, 'Subjects not scheduled')}
+        {stat(s.archivedEntries, 'Archived entries')}
       </div>
       <div className="row" style={{ alignItems: 'end' }}>
         <div><label>Session</label><select value={filter.session} onChange={(e) => applyFilter({ session: e.target.value })}>
@@ -707,7 +705,7 @@ export function TimetableManagement({ data }) {
         </div>
       )}
       {(mgmt?.unassignedOfferings || []).length > 0 && (
-        <p className="muted" style={{ marginTop: 10 }}>Unassigned subject offerings: {mgmt.unassignedOfferings.slice(0, 8).map((o) => `${o.subject} (${o.programme} Sem ${o.semester})`).join('; ')}{mgmt.unassignedOfferings.length > 8 ? '; …' : ''} — assign a teacher in Teaching Assignments.</p>
+        <p className="muted" style={{ marginTop: 10 }}>Subjects with no teacher yet in the timetable: {mgmt.unassignedOfferings.slice(0, 8).map((o) => `${o.subject} (${o.programme} Sem ${o.semester})`).join('; ')}{mgmt.unassignedOfferings.length > 8 ? '; …' : ''} — add them directly as timetable entries above.</p>
       )}
       {(mgmt?.recentPublications || []).length > 0 && (
         <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>
@@ -721,6 +719,7 @@ export function TimetableManagement({ data }) {
             <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
             <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
             <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
+            <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'xlsx').catch((ex) => setErr(ex.message))}>Download Excel</button>
             <button onClick={() => setSheet(null)}>Close Preview</button>
           </div>
           <SemesterSheet sheet={sheet} />

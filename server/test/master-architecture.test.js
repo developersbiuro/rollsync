@@ -113,12 +113,12 @@ test('sidebar source: exact groups, removed items absent, Announcements label', 
   const src = fs.readFileSync(path.join(__dirname, '../../client/src/App.jsx'), 'utf8');
   for (const label of [
     'Faculty & Department Management', 'HOD Management', 'Teacher Management', 'Student Registration',
-    'Academic Setup', 'Subject Catalogue', 'Subject Offerings', 'Teaching Assignments', 'Timetable Management',
+    'Academic Setup', 'Subject Catalogue', 'Timetable Management',
     'Attendance Corrections', 'Dynamic QR Sessions', 'Lectures', 'Attendance Records', 'QR Cards', 'Leave Requests',
     'Reports & Exports', 'Announcements', 'Notifications', 'Audit Logs',
     'Settings', 'User Roles & Permissions', 'My Profile',
   ]) assert.ok(src.includes(`label: '${label}'`), `missing nav label ${label}`);
-  for (const gone of ["label: 'Fingerprint", "label: 'Mark Attendance'", "label: 'Teacher Attendance'", "label: 'News'"]) {
+  for (const gone of ["label: 'Fingerprint", "label: 'Mark Attendance'", "label: 'Teacher Attendance'", "label: 'News'", "label: 'Subject Offerings'", "label: 'Teaching Assignments'"]) {
     assert.ok(!src.includes(gone), `nav should not contain ${gone}`);
   }
   for (const group of ["group: 'People'", "group: 'Academics'", "group: 'Attendance'", "group: 'Reports & Communication'", "group: 'System'"]) {

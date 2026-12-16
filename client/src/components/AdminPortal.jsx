@@ -7,8 +7,6 @@ const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 import { NewsSection } from './News.jsx';
 import PhoneInput from './PhoneInput.jsx';
 import { formatPkPhone } from '../phone.js';
-const OfferingsSection = lazy(() => import('./Offerings.jsx').then((m) => ({ default: m.OfferingsSection })));
-const TeachingAssignmentsSection = lazy(() => import('./TeachingAssignments.jsx').then((m) => ({ default: m.TeachingAssignmentsSection })));
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
 const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableManagement })));
 const FingerprintAdmin = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintAdmin })));
@@ -261,17 +259,17 @@ function LegacyScopeView({ teacher, goTo }) {
       <b>Legacy class scope (read-only)</b>
       <p className="muted" style={{ margin: '2px 0 8px' }}>
         Legacy checkbox method — these classes still grant access; nobody has lost access.
-        New assignments are now made in <b>Teaching Assignments</b> (Teacher → Subject → Class).
+        Teachers are allocated directly inside <b>Timetable Management</b> — subject, teacher and room are picked on each timetable entry.
         Each row can be converted to a proper assignment there; after conversion the
         legacy scope keeps working until an Admin removes it from the server.
       </p>
-      {scopes.length === 0 && <p className="muted" style={{ margin: 0 }}>No legacy class scope — this teacher's access comes from Teaching Assignments only.</p>}
+      {scopes.length === 0 && <p className="muted" style={{ margin: 0 }}>No legacy class scope — this teacher's access comes from their published timetable entries.</p>}
       {scopes.map((a, i) => (
         <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: i ? '1px dashed var(--line, #dde3ec)' : 'none' }}>
           <span><b>{a.department}</b> · {a.session} · {a.shift} · {Array.isArray(a.subjects) && a.subjects.length ? a.subjects.join(', ') : 'All subjects'}</span>
           {goTo && (
             <button type="button" className="btn small ghost"
-              onClick={() => goTo('teaching', { convertScope: { department: a.department, session: a.session, shift: a.shift, teacherId: teacher.teacherId } })}>
+              onClick={() => goTo('timetable', { convertScope: { department: a.department, session: a.session, shift: a.shift, teacherId: teacher.teacherId } })}>
               Convert to Teaching Assignment →
             </button>
           )}
@@ -279,7 +277,7 @@ function LegacyScopeView({ teacher, goTo }) {
       ))}
       {goTo && (
         <button type="button" className="btn small" style={{ marginTop: 8 }}
-          onClick={() => goTo('teaching', { teacherId: teacher.teacherId })}>
+          onClick={() => goTo('timetable')}>
           Assign a subject to {teacher.name} →
         </button>
       )}
@@ -450,7 +448,7 @@ function TeacherManagement({ data, refresh, goTo }) {
   return (
     <div className="card">
       <h3>Faculty Management — {shownTeachers.length} <HelpButton guide="teachers" /></h3>
-      <p className="muted">Teacher records, profiles, permissions and account lifecycle are managed here. Add a new teacher from the <b>Student Register</b> tab. Subjects are now assigned in <b>Teaching Assignments</b> (Teacher → Subject → Class) — the legacy checkbox classes below are read-only and still grant access. Teachers are never deleted — deactivation keeps their history.</p>
+      <p className="muted">Teacher records, profiles, permissions and account lifecycle are managed here. Add a new teacher from the <b>Student Register</b> tab. Teachers are allocated directly in <b>Timetable Management</b> — the legacy checkbox classes below are read-only and still grant access. Teachers are never deleted — deactivation keeps their history.</p>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
@@ -670,7 +668,7 @@ function ThresholdSetting() {
         <div style={{ maxWidth: 260 }}>
           <label>Teacher workload warning (assignments)</label>
           <input type="number" min="1" max="100" value={workloadWarn} onChange={(e) => setWorkloadWarn(e.target.value)} />
-          <span className="muted" style={{ fontSize: 12.5 }}>Assigning a teacher beyond this many overlapping teaching assignments asks for confirmation first (warning only, never a hard block).</span>
+          <span className="muted" style={{ fontSize: 12.5 }}>Workload warning level for teacher allocation in the timetable (warning only, never a hard block).</span>
         </div>
       </div>
       <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 12 }}>
@@ -1663,7 +1661,7 @@ function RolesPermissions({ data }) {
     ['Create HOD accounts', 'Yes', 'No', 'No', 'No'],
     ['Manage teachers & designations', 'Yes', 'Yes', 'Own profile', 'No'],
     ['Register / edit students', 'Yes', 'Yes', 'Assigned classes', 'Own profile'],
-    ['Subject catalogue, offerings, assignments', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
+    ['Subject catalogue & timetable allocation', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
     ['Timetable create / publish', 'Yes', 'Yes', 'View own', 'View own'],
     ['Start Dynamic QR attendance', 'Yes', 'Yes', 'Assigned lectures', 'Scan only'],
     ['Decide corrections & leave', 'Yes', 'Yes', 'Own lectures', 'Request only'],
@@ -1754,7 +1752,7 @@ function Settings({ onReset, msg, data, refresh }) {
         </div>)}
       {tab === 'academic' && (
         <div className="card"><h3>Academic Settings</h3>
-          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; subject catalogue and offerings have their own sections. Deactivation preserves history — academic records are never deleted.</p>
+          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; the subject catalogue has its own section. Deactivation preserves history — academic records are never deleted.</p>
           <DemoDataCard refresh={refresh} />
         </div>)}
       {tab === 'timetable' && (
@@ -2270,8 +2268,6 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'teacher-attendance' && <TeacherAttendanceSection />}
       {tab === 'cards' && <QrCards data={data} refresh={refresh} />}
       {tab === 'fingerprint' && <FingerprintAdmin data={data} />}
-      {tab === 'offerings' && <OfferingsSection data={data} refresh={refresh} goTo={goTo} />}
-      {tab === 'teaching' && <TeachingAssignmentsSection data={data} preset={preset} />}
       {tab === 'news' && <NewsSection isAdmin />}
       {tab === 'reports' && <ReportsCenter data={data} />}
       {tab === 'leaves' && <Leaves approverName="Super Admin" isAdmin data={data} />}

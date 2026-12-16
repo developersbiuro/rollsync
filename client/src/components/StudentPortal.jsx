@@ -95,7 +95,7 @@ function StudentMySubjects({ student }) {
       {err && <div className="error">{err}</div>}
       {rows === null && <p className="muted">Loading…</p>}
       {rows !== null && rows.length === 0 && (
-        <p className="muted">No subjects have been added for your class yet — they will appear here once the Admin/HOD adds them in Subject Offerings.</p>
+        <p className="muted">No subjects have been added for your class yet — they will appear here once the Admin/HOD publishes your class timetable.</p>
       )}
       {rows !== null && rows.length > 0 && (
         <div className="tbl-wrap">

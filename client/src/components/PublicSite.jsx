@@ -73,7 +73,7 @@ const FEATURES = [
   },
   {
     icon: 'calendar', title: 'Timetable and Lectures',
-    text: 'Departments, classes, subjects, subject offerings and teaching assignments are set up once. The timetable builder then produces the lectures that attendance is marked against, period by period.',
+    text: 'Departments, classes and subjects are set up once. Teachers are allocated directly in the timetable, which then produces the lectures that attendance is marked against, period by period.',
   },
   {
     icon: 'chart', title: 'Reports and Percentages',
@@ -110,7 +110,7 @@ const PORTALS = [
   },
   {
     icon: 'users', title: 'HOD Portal',
-    text: 'Heads of department administer the college-wide setup — faculty, students, subjects, offerings, teaching assignments and the timetable — and review attendance across departments.',
+    text: 'Heads of department administer the college-wide setup — faculty, students, subjects and the timetable — and review attendance across departments.',
     points: ['College-wide administration', 'Timetable and assignments', 'Leave and report oversight'],
   },
   {
@@ -123,7 +123,7 @@ const PORTALS = [
 const STEPS = [
   {
     title: 'The lecture is scheduled',
-    text: 'Administration and HODs set up departments, classes, subjects and teaching assignments, and build the timetable. RollSync turns the timetable into dated lectures.',
+    text: 'Administration and HODs set up departments, classes and subjects, and build the timetable with teachers allocated directly in it. RollSync turns the timetable into dated lectures.',
   },
   {
     title: 'The teacher opens the session',
@@ -492,7 +492,7 @@ function About({ link }) {
             </p>
             <p>
               The system covers the full cycle: academic setup (departments, classes, subjects and
-              teaching assignments), the timetable, lecture attendance by Dynamic QR or student QR
+              timetable allocation), the timetable, lecture attendance by Dynamic QR or student QR
               ID card, leave applications, teacher attendance, college news and notifications, and
               reporting for teachers, HODs and administration.
             </p>
@@ -701,7 +701,7 @@ function Privacy({ link }) {
             <ul>
               <li><strong>Account and identity details</strong> issued or confirmed by the college: name, role (student, teacher, HOD or administrator), college roll number and related identifiers, department and class.</li>
               <li><strong>Contact details</strong> provided for the account, including the registered email address used for password recovery.</li>
-              <li><strong>Academic setup:</strong> subjects, subject offerings, teaching assignments, timetable and lectures.</li>
+              <li><strong>Academic setup:</strong> subjects, timetable with direct teacher allocation, and lectures.</li>
               <li><strong>Attendance records:</strong> present, absent, late and leave status per lecture, including how attendance was marked (for example a Dynamic QR scan or an ID-card scan) and any later correction.</li>
               <li><strong>Leave applications</strong> and their decisions, and college news and notifications.</li>
               <li><strong>QR data:</strong> the code on a student ID card and the short-lived codes used in Dynamic QR sessions. Dynamic QR codes expire after about 20 seconds and are not a record of location.</li>

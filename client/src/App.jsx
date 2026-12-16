@@ -58,8 +58,6 @@ const NAV = {
     { id: 'students', tab: 'register', kind: 'student', label: 'Student Registration', icon: 'userPlus', group: 'People' },
     { id: 'academic', tab: 'academic', label: 'Academic Setup', icon: 'sliders', group: 'Academics' },
     { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
-    { id: 'offerings', tab: 'offerings', label: 'Subject Offerings', icon: 'list', group: 'Academics' },
-    { id: 'teaching', tab: 'teaching', label: 'Teaching Assignments', icon: 'users', group: 'Academics' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
     { id: 'corrections', tab: 'corrections', label: 'Attendance Corrections', icon: 'checkCircle', group: 'Attendance' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions', icon: 'qr', group: 'Attendance' },

@@ -2393,7 +2393,7 @@ export function MySubjects({ teacher, data }) {
       <p className="muted">The subjects assigned to you, grouped by class. Lecture counts and recent lectures come from your own lectures.</p>
       {err && <div className="error">{err}</div>}
       {lectures === null && <p className="muted">Loading…</p>}
-      {lectures !== null && !hasAny && <p className="muted">No subjects are assigned to you yet — the Super Admin assigns subjects in Teaching Assignments or on the subject itself.</p>}
+      {lectures !== null && !hasAny && <p className="muted">No subjects are assigned to you yet — the Admin/HOD allocates you subjects in the published timetable.</p>}
       {lectures !== null && groupList.map((g, gi) => (
         <div key={gi} style={{ borderTop: gi ? '1px dashed var(--line, #dde3ec)' : 'none', padding: '10px 0' }}>
           <b>{g.department}</b>{g.programme ? <span className="muted"> • {g.programme}</span> : null}{g.session ? <span className="muted"> • {g.session}</span> : null}{g.semester ? <span className="muted"> • {g.semester} Sem</span> : null}{g.shift ? <span className="muted"> • {g.shift}</span> : null}{g.groupName ? <span className="muted"> • Group {g.groupName}</span> : null}
@@ -2467,7 +2467,7 @@ export function MyClasses({ teacher, data }) {
       {err && <div className="error">{err}</div>}
       {teaching === null && <p className="muted">Loading…</p>}
       {teaching !== null && list.length === 0 && (
-        <p className="muted">No class is assigned yet — it will appear here once the Admin/HOD assigns one in Teaching Assignments.</p>
+        <p className="muted">No class is assigned yet — it will appear here once the Admin/HOD publishes a timetable with your lectures.</p>
       )}
       {list.map((c, i) => (
         <div key={i} style={{ borderTop: i ? '1px dashed var(--line, #dde3ec)' : 'none', padding: '10px 0' }}>
