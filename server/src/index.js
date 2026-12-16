@@ -1751,8 +1751,8 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   androidStudent: {
-    versionCode: 1,
-    versionName: '1.0.0',
+    versionCode: 2,
+    versionName: '1.0.1',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktop: {
@@ -8171,7 +8171,7 @@ app.get('/api/digital-attendance/status', ah(async (req, res) => {
    device is revoked only when the replacement is approved. */
 app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
   invalidateDataView();
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!req.actor || req.actor.role !== 'student')
     return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can register his attendance device.' });
   const student = req.actor.record;
@@ -8217,7 +8217,7 @@ app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
 /* Student revokes own device; Admin/HOD revokes any (reason kept). */
 app.post('/api/digital-attendance/devices/:id/revoke', ah(async (req, res) => {
   invalidateDataView();
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   const dev = daData().studentDevices.find((x) => x.id === String(req.params.id || ''));
   if (!dev) return res.status(404).json({ ok: false, error: 'Device not found.' });
   const ownStudent = req.actor && req.actor.role === 'student' && req.actor.id === dev.studentId;
@@ -8232,7 +8232,7 @@ app.post('/api/digital-attendance/devices/:id/revoke', ah(async (req, res) => {
 
 /* Admin/HOD: device dashboard + recovery review. */
 app.get('/api/digital-attendance/devices', ah(async (req, res) => {
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
   const d = daData();
   const counts = DA_DEVICE_STATUSES.reduce((acc, s) => ({ ...acc, [s]: d.studentDevices.filter((x) => x.status === s).length }), {});
@@ -8247,7 +8247,7 @@ app.get('/api/digital-attendance/devices', ah(async (req, res) => {
 app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => {
   invalidateDataView();
   if (!requireAdmin(req, res)) return;
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   const action = String(req.params.action || '');
   if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
   const d = daData();
@@ -8388,13 +8388,13 @@ function daEvaluateGeofence(lecture, dev, location, session) {
 }
 
 app.get('/api/digital-attendance/geofences', ah(async (req, res) => {
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
   res.json({ ok: true, geofences: daData().classroomGeofences.map(daGeofenceView), settings: daSettings().geofence });
 }));
 app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
   invalidateDataView();
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
   const b = req.body || {};
   const name = String(b.name || '').trim();
@@ -8434,7 +8434,7 @@ app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
 }));
 app.post('/api/digital-attendance/geofences/:id/:action', ah(async (req, res) => {
   invalidateDataView();
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
   const action = String(req.params.action || '');
   if (!['activate', 'deactivate'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be activate or deactivate.' });
@@ -8868,7 +8868,7 @@ function daCheckInWindow(lecture) {
 /* Edit a geofence (centre/radius/policy) — reason required, audited. */
 app.put('/api/digital-attendance/geofences/:id', ah(async (req, res) => {
   invalidateDataView();
-  if (!daRequireEnabled(res)) return;
+  /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!requireAdmin(req, res)) return;
   const fence = daData().classroomGeofences.find((g) => g.id === String(req.params.id || ''));
   if (!fence) return res.status(404).json({ ok: false, error: 'Geofence not found.' });

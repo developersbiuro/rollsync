@@ -1,7 +1,8 @@
 'use strict';
-/* Verified Digital Attendance flag default OFF: status reports the
-   honest state and every action endpoint refuses with 503, leaving
-   Dynamic QR + QR ID cards as the active methods. */
+/* Verified Digital Attendance flag default OFF: check-in/session
+   endpoints refuse with 503 (Dynamic QR + QR ID cards stay active),
+   while SETUP (device pre-registration, geofence configuration)
+   is allowed so the classroom pilot can be prepared. */
 delete process.env.MONGO_URI;
 delete process.env.VERIFIED_DIGITAL_ATTENDANCE_ENABLED;
 const { test, before, after } = require('node:test');
@@ -23,15 +24,20 @@ test('digital attendance flag OFF by default', async () => {
   assert.equal(cfg.json.digitalAttendanceEnabled, false);
   assert.equal(cfg.json.qrCardsActive, true);
   for (const [method, path, body] of [
-    ['POST', '/api/digital-attendance/devices/register', { platform: 'android', publicKey: 'x' }],
     ['POST', '/api/digital-attendance/sessions', { lectureId: 'x' }],
     ['POST', '/api/digital-attendance/check-in/challenge', { sessionId: 'x' }],
     ['POST', '/api/digital-attendance/check-in', { challengeId: 'x', signature: 'x' }],
     ['GET', '/api/digital-attendance/eligible', undefined],
-    ['GET', '/api/digital-attendance/devices', undefined],
   ]) {
     const r = await req(method, path, { token: st, body });
     assert.equal(r.status, 503, `${method} ${path} → ${r.status} ${JSON.stringify(r.json)}`);
     assert.equal(r.json.digitalAttendanceEnabled, false);
   }
+  /* Setup while OFF: invalid key is a plain 400 (not the flag 503),
+     and the admin device/geofence lists answer for configuration. */
+  const reg = await req('POST', '/api/digital-attendance/devices/register', { token: st, body: { platform: 'android', publicKey: 'x' } });
+  assert.equal(reg.status, 400);
+  const adm = (await req('POST', '/api/auth/admin-login', { body: { adminId: 'admin', password: 'Admin#123' } })).json.token;
+  assert.equal((await req('GET', '/api/digital-attendance/devices', { token: adm })).status, 200);
+  assert.equal((await req('GET', '/api/digital-attendance/geofences', { token: adm })).status, 200);
 });

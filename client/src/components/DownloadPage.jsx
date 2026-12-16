@@ -171,7 +171,7 @@ export default function DownloadPage() {
                       <span className="dl-btn-icon" aria-hidden="true"><AndroidIcon /></span>
                       <span className="dl-btn-text">
                         <strong>Student Android App</strong>
-                        <small>For students · v1.0.0 · 0.21 MB</small>
+                        <small>For students · v1.0.1 · 0.21 MB</small>
                       </span>
                     </a>
                     {promptEvent && (
@@ -272,7 +272,7 @@ export default function DownloadPage() {
               <div className="dl-card-btns">
                 <a className="dl-card-btn dl-card-btn-primary" href="/RollSync-Student.apk" download="RollSync-Student.apk">
                   <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download Student App</span>
-                  <small>RollSync-Student.apk · v1.0.0 · 0.21 MB · student login only</small>
+                  <small>RollSync-Student.apk · v1.0.1 · 0.21 MB · student login only</small>
                 </a>
                 <a className="dl-card-btn" href="/RollSync.apk" download="RollSync.apk">
                   <span className="dl-card-btn-main"><AndroidIcon size={22} /> Staff / All-Role App</span>

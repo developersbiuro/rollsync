@@ -136,7 +136,7 @@ export function StudentDigitalCheckIn() {
       .then((r) => setChallenges(r.challenges || []))
       .catch(() => setChallenges([]));
   }, []);
-  useEffect(() => { if (enabled) load(); }, [enabled, load]);
+  useEffect(() => { if (enabled) load(); else if (enabled === false) api.get('/api/digital-attendance/status').then((r) => setDevice(r.myDevice || null)).catch(() => setDevice(null)); }, [enabled, load]);
 
   async function registerDevice() {
     setBusy('register'); setErr(''); setMsg('');
@@ -146,7 +146,7 @@ export function StudentDigitalCheckIn() {
         platform: 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
       });
       setMsg(r.message || 'This device is now your registered attendance device.');
-      load();
+      if (enabled) load(); else setDevice(r.device || null);
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   async function checkIn(lecture) {
@@ -188,7 +188,19 @@ export function StudentDigitalCheckIn() {
   }
 
   if (enabled === null) return <div className="card">Loading…</div>;
-  if (!enabled) return <DisabledNotice />;
+  if (!enabled) return (
+    <div>
+      <DisabledNotice />
+      <div className="card">
+        <h3>Register This Device (preparation)</h3>
+        <p className="muted">You can register this phone now so GPS check-in is ready when it is switched on after the classroom pilot. Attendance today continues through Dynamic QR.</p>
+        {err && <div className="error" role="alert">{err}</div>}
+        {msg && <div className="success" role="status">{msg}</div>}
+        {device ? <p className="muted"><b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}</p>
+          : <button type="button" className="btn" disabled={busy === 'register'} onClick={registerDevice}>{busy === 'register' ? 'Registering…' : 'Register This Device'}</button>}
+      </div>
+    </div>
+  );
   return (
     <div>
       <div className="card">
@@ -385,7 +397,7 @@ export function AdminDigitalDevices() {
       .then((r) => setRooms((r.rooms || []).filter((x) => x.active !== false)))
       .catch(() => setRooms([]));
   }, []);
-  useEffect(() => { if (enabled) load(); }, [enabled, load]);
+  useEffect(() => { if (enabled !== null) load(); }, [enabled, load]);
 
   async function review(id, action) {
     setBusy(id); setErr('');
@@ -420,10 +432,10 @@ export function AdminDigitalDevices() {
     catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   if (enabled === null) return <div className="card">Loading…</div>;
-  if (!enabled) return <DisabledNotice />;
   const pending = (data && data.recoveryRequests || []).filter((r) => r.status === 'Pending');
   return (
     <div>
+      {!enabled && <DisabledNotice />}
       <div className="card">
         <h3><span className="dash-ic">{I.key(20)}</span> Student Devices — Verified Digital Attendance</h3>
         {err && <div className="error" role="alert">{err}</div>}
