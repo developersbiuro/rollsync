@@ -1183,7 +1183,24 @@ function scopeAssigned(t, scope = {}, teachingAssignments = []) {
     a.department === department && a.session === session && a.shift === shift &&
     (!subject || !Array.isArray(a.subjects) || a.subjects.length === 0 || a.subjects.includes(subject)));
   if (legacy) return true;
-  return (teachingAssignments || []).some((a) => teachingAssignmentCovers(t, a, scope));
+  if ((teachingAssignments || []).some((a) => teachingAssignmentCovers(t, a, scope))) return true;
+  /* Simplified structure (2026-12-16): allocation happens directly in
+     Timetable Management, so a PUBLISHED timetable entry naming this
+     teacher for this class/subject IS the assignment. Entries created
+     before the auto-link existed (offeringId/teachingAssignmentId
+     null, no assignment record — e.g. Sir Salman T-104's CIT-601/602
+     lectures) must not lock the teacher out of his own lectures. */
+  if (!t || !t.teacherId) return false;
+  const eq = (x, y) => !y || String(x || '').toLowerCase() === String(y).toLowerCase();
+  return (db().timetable || []).some((e) => e.active !== false
+    && (!e.status || e.status === 'published')
+    && e.teacherId === t.teacherId
+    && eq(e.department, scope.department) && eq(e.session, scope.session)
+    && eq(e.shift, scope.shift) && eq(e.programme, scope.programme || scope.program)
+    && eq(e.semester, scope.semester)
+    && (!scope.groupId || !e.groupId || e.groupId === scope.groupId)
+    && (!subject || e.subject === subject || e.subjectCode === subject)
+    && (!scope.subjectId || !e.subjectId || e.subjectId === scope.subjectId));
 }
 function studentScopeAssigned(t, student, teachingAssignments = []) {
   return !!student && scopeAssigned(t, {
@@ -1192,6 +1209,22 @@ function studentScopeAssigned(t, student, teachingAssignments = []) {
   }, teachingAssignments);
 }
 async function loadTeachingAssignments() {
+  /* Self-heal legacy timetable entries created before direct
+     allocation auto-linking: a published entry naming a teacher is
+     his assignment, so create the internal offering/assignment
+     records it is missing (invisible to admins, audit source
+     'timetable'). Without this, teachers like T-104 saw their
+     lectures but every open/mark action refused them. */
+  try {
+    for (const e of (db().timetable || [])) {
+      if (e.active === false || (e.status && e.status !== 'published')) continue;
+      if (!e.teacherId || !e.subject || (e.offeringId && e.teachingAssignmentId)) continue;
+      const subject = (db().subjects || []).find((s) => s.id === e.subjectId)
+        || (db().subjects || []).find((s) => s.name === e.subject);
+      if (subject && !e.subjectId) e.subjectId = subject.id;
+      if (e.subjectId) await autoLinkTimetableAllocation(e, subject);
+    }
+  } catch { /* scopeAssigned's timetable fallback still applies */ }
   const [assignments, offerings] = await Promise.all([records.listTeachingAssignments(), records.listOfferings()]);
   const activeOfferings = new Set(offerings.filter((o) => o.active !== false).map((o) => o.id));
   return assignments.filter((a) => a.active !== false && activeOfferings.has(a.offeringId));

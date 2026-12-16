@@ -95,3 +95,22 @@ test('direct timetable allocation: no offering/assignment required, auto-linked,
   assert.equal(xlsx.status, 200);
   assert.match(xlsx.type, /spreadsheetml/);
 });
+
+test('legacy timetable entry without assignment record: teacher can still open his lecture (T-104 bug)', async () => {
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const today = days[new Date().getDay()];
+  const made = await req('POST', '/api/timetable', { ...ADM(), body: entry({
+    department: 'Computer Science', programme: 'BS-CS', day: today, teacherId: 'T-102',
+    startTime: '15:10', endTime: '16:00', room: '32', status: 'published' }) });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  // Simulate the pre-auto-link legacy state: no active assignment record.
+  const off = await req('POST', `/api/teaching-assignments/${made.json.entry.teachingAssignmentId}/deactivate`, { ...ADM(), body: {} });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  const login = await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-102', password: 'Bilal#102' } });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  const mine = await req('GET', '/api/lectures/mine?all=1', { token: login.json.token });
+  const lec = mine.json.lectures.find((l) => l.subject === 'Islamiyat' && l.programme === 'BS-CS');
+  assert.ok(lec, 'lecture generated from published timetable entry');
+  const opened = await req('POST', `/api/lectures/${lec.id}/open`, { token: login.json.token, body: {} });
+  assert.equal(opened.status, 200, JSON.stringify(opened.json));
+});
