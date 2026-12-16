@@ -166,10 +166,10 @@ app.use(express.json({ limit: '2mb' }));
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && 'body' in err))) {
-    return res.status(400).json({ ok: false, error: 'Invalid JSON' });
+    return res.status(400).json({ ok: false, error: 'The request could not be read. Refresh the page and try again; if it repeats, check your internet connection.' });
   }
   if (err && err.type === 'entity.too.large') {
-    return res.status(413).json({ ok: false, error: 'Request body too large' });
+    return res.status(413).json({ ok: false, error: 'The file/data sent is too large. Use a smaller file (photos and documents have size limits shown on the form) and try again.' });
   }
   return next(err);
 });
@@ -4431,7 +4431,12 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
     return [...new Set(bad)];
   };
   const checks = [];
-  const add = (name, examples) => checks.push({ name, count: examples.length, examples: examples.slice(0, 5) });
+  /* Owner 2026-12-17: every issue carries its SOLUTION — what to
+     do next — never just a bare failure count. */
+  const add = (name, examples, solution) => checks.push({
+    name, count: examples.length, examples: examples.slice(0, 5),
+    solution: solution || 'Open the record, correct the duplicate/missing link, or deactivate the mistaken record. If it has no linked history, Delete (type-name confirmation) removes it safely.',
+  });
   add('Duplicate College Roll numbers', dup(d.students, 'collegeRoll'));
   add('Duplicate GC Roll numbers (when present)', dup(d.students, 'gcRoll'));
   add('Duplicate teacher employee IDs', dup(d.teachers, 'teacherId'));
@@ -4447,6 +4452,39 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
     }
     return [...new Set(bad)];
   })());
+  add('Duplicate subject names (university-wide catalogue)', dup(d.subjects, 'name'),
+    'One subject = one catalogue record. Rename or deactivate the duplicate; use the single record in every timetable.');
+  add('Duplicate subject codes (university-wide)', dup(d.subjects, 'code'),
+    'Give each subject a unique code in Subject Catalogue, or clear the code on the mistaken duplicate.');
+  add('Duplicate teacher Employee IDs', dup(d.teachers, 'employeeId'));
+  add('Duplicate HOD login IDs', dup(d.admins, 'loginId'));
+  add('Duplicate emails across all accounts (student/teacher/HOD)', (() => {
+    const seen = new Map(); const bad = [];
+    for (const r of [...(d.students || []), ...(d.teachers || []), ...(d.admins || [])]) {
+      const v = String((r && r.email) || '').trim().toLowerCase();
+      if (!v) continue;
+      if (seen.has(v)) bad.push(v); else seen.set(v, 1);
+    }
+    return [...new Set(bad)];
+  })(), 'Each person needs a unique email for password-reset OTP. Correct the email on one of the accounts (Edit).');
+  add('Students with more than one active primary device', (() => {
+    const byStudent = new Map();
+    for (const dev of d.studentDevices || []) {
+      if (!dev.primary || dev.status === 'Revoked' || dev.status === 'Suspended') continue;
+      byStudent.set(dev.studentId, (byStudent.get(dev.studentId) || 0) + 1);
+    }
+    return [...byStudent.entries()].filter(([, n]) => n > 1).map(([id]) => id);
+  })(), 'One student = one bound mobile. In Student Devices, revoke the extra device; replacement needs Admin/HOD approval.');
+  add('Same device key bound to multiple students', (() => {
+    const seen = new Map(); const bad = [];
+    for (const dev of d.studentDevices || []) {
+      if (dev.status === 'Revoked') continue;
+      const k = String(dev.publicKeyFingerprint || dev.publicKeyPem || '').trim();
+      if (!k) continue;
+      if (seen.has(k) && seen.get(k) !== dev.studentId) bad.push(dev.studentId); else seen.set(k, dev.studentId);
+    }
+    return [...new Set(bad)];
+  })(), 'A mobile can belong to one student only. Revoke the wrong binding in Student Devices, then register the correct mobile.');
   const deptNames = new Set(((d.academic && d.academic.departments) || []).map((x) => x.name));
   add('Students pointing at a missing department',
     (d.students || []).filter((st) => st.department && deptNames.size && !deptNames.has(st.department)).map((st) => st.collegeRoll));
@@ -4472,7 +4510,24 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
       const k = `${a.lectureId}|${a.studentId}`;
       if (seenPair.has(k)) dupPairs.push(k); else seenPair.set(k, 1);
     }
-    add('Duplicate attendance (same student + lecture)', [...new Set(dupPairs)]);
+    add('Duplicate attendance (same student + lecture)', [...new Set(dupPairs)],
+      'Attendance history is never auto-deleted. Use Attendance Corrections with a reason; the audit log keeps both states.');
+    add('Duplicate lecture identity (same class/subject/teacher/date/slot)', (() => {
+      const seen = new Map(); const bad = [];
+      for (const l of lectures || []) {
+        const k = [l.date, l.department, l.session, l.shift, l.subject, l.teacherId, l.groupId || '', l.slotKey || l.period || l.startTime || ''].join('|');
+        if (seen.has(k)) bad.push(k); else seen.set(k, 1);
+      }
+      return [...new Set(bad)];
+    })(), 'Two lectures share one identity. Cancel the mistaken duplicate lecture with a reason; marked attendance stays in history.');
+    add('Timetable entries pointing at a missing room', (() => {
+      const roomIds = new Set((((d.academic || {}).rooms) || []).map((r) => r.id));
+      return (d.timetable || []).filter((e) => e.roomId && roomIds.size && !roomIds.has(e.roomId)).map((e) => e.roomId);
+    })(), 'Edit the timetable entry and pick an existing room from Academic Setup (Rooms).');
+    add('Timetable entries pointing at a missing class group', (() => {
+      const groupIds = new Set((((d.academic || {}).groups) || []).map((g) => g.id));
+      return (d.timetable || []).filter((e) => e.groupId && groupIds.size && !groupIds.has(e.groupId)).map((e) => e.groupId);
+    })(), 'Edit the timetable entry and pick an existing class group, or clear the group for the whole class.');
   } catch (ex) {
     checks.push({ name: 'Attendance record checks', count: 1, examples: [String(ex.message || ex).slice(0, 80)] });
   }
@@ -13737,12 +13792,12 @@ app.get('/api/admin/storage', ah(async (req, res) => {
    logged and answered with a plain 500, never a crashed process. */
 app.use((err, req, res, next) => {
   if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && 'body' in err))) {
-    if (!res.headersSent) return res.status(400).json({ ok: false, error: 'Invalid JSON' });
+    if (!res.headersSent) return res.status(400).json({ ok: false, error: 'The request could not be read. Refresh the page and try again; if it repeats, check your internet connection.' });
     return undefined;
   }
   res.locals.__errorReported = true;
   monitoring.reportError(err, req, 500);
-  if (!res.headersSent) res.status(500).json({ ok: false, error: 'Server error — please try again.' });
+  if (!res.headersSent) res.status(500).json({ ok: false, error: 'Something failed on the server and nothing was saved. Wait a few seconds and try again; if it keeps happening, note the time and tell the Super Admin — the error is logged in System Health.' });
   return undefined;
 });
 

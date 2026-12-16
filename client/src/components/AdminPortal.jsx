@@ -1734,18 +1734,19 @@ function RolesPermissions({ data }) {
       </div>
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Data Integrity Check</h3>
-        <p className="muted">Read-only scan for duplicate rolls/employee IDs/emails, orphan references and duplicate attendance. Nothing is changed.</p>
+        <p className="muted">Read-only scan for duplicates (rolls, emails, subject code/name, teacher IDs, lecture identity, devices), orphan references and duplicate attendance. Nothing is changed — each issue shows its solution.</p>
         {err && <div className="error">{err}</div>}
         <button type="button" className="btn amber" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Run Integrity Check'}</button>
         {integrity && (
           <div style={{ marginTop: 12 }}>
             <p>{integrity.ok ? <b style={{ color: '#16845b' }}>All checks passed.</b> : <b style={{ color: '#c64f55' }}>Issues found — see below.</b>}</p>
             <div className="tbl-wrap"><table>
-              <thead><tr><th>Check</th><th>Result</th></tr></thead>
+              <thead><tr><th>Check</th><th>Result</th><th>Solution</th></tr></thead>
               <tbody>{integrity.checks.map((c) => (
                 <tr key={c.name}><td>{c.name}</td>
                   <td>{c.count === 0 ? <span className="chip present">OK</span> : <span className="chip absent">{c.count} issue(s)</span>}
-                    {c.examples && c.examples.length > 0 && <span className="muted"> — {c.examples.join(', ')}</span>}</td></tr>))}
+                    {c.examples && c.examples.length > 0 && <span className="muted"> — {c.examples.join(', ')}</span>}</td>
+                  <td className="muted">{c.count === 0 ? '—' : (c.solution || 'Correct or deactivate the mistaken record.')}</td></tr>))}
               </tbody></table></div>
           </div>)}
       </div>

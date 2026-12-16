@@ -37,8 +37,34 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
+/* Graceful failure (owner 2026-12-17): a render crash must never
+   leave a blank page — show what happened and how to recover. */
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { /* details stay in the browser console */ }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div style={{ maxWidth: 520, margin: '12vh auto', padding: 24, fontFamily: 'system-ui, sans-serif', textAlign: 'center' }}>
+        <h2 style={{ color: '#0D233B' }}>RollSync hit a display problem</h2>
+        <p style={{ color: '#475569', lineHeight: 1.6 }}>
+          Your data is safe — nothing was changed. Reload the page to continue.
+          If this keeps happening on the same screen, take a screenshot and tell the Super Admin.
+        </p>
+        <button type="button" onClick={() => window.location.reload()}
+          style={{ background: '#0D233B', color: '#fff', border: 0, borderRadius: 8, padding: '12px 28px', fontSize: 16, cursor: 'pointer' }}>
+          Reload RollSync
+        </button>
+      </div>
+    );
+  }
+}
+
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

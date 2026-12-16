@@ -153,8 +153,8 @@ async function fetchWithTimeout(path, options = {}, ms = 25000) {
   try {
     return await fetch(path, { credentials: 'same-origin', ...options, signal: ctrl.signal });
   } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('Network is slow — the request timed out. Please check your connection and try again.');
-    throw err;
+    if (err && err.name === 'AbortError') throw new Error('Network is slow — the request timed out and nothing was saved. Check your connection and try again.');
+    throw new Error('No internet connection — nothing was saved. Reconnect and try again.');
   } finally { clearTimeout(timer); }
 }
 
@@ -166,7 +166,9 @@ async function rawCall(path, options = {}) {
   const res = await withSessionRetry(path, doFetch);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || (res.status >= 500
+      ? 'Something failed on the server and nothing was saved. Wait a few seconds and try again; if it keeps happening, tell the Super Admin.'
+      : `Request could not be completed (${res.status}). Refresh the page and try again.`));
     err.status = res.status; // callers may branch on the status
     err.code = data.code || null; // e.g. WORKLOAD_WARNING (Phase 10C)
     err.data = data; // full error body (e.g. mfaRequired on admin login, DP-B)
