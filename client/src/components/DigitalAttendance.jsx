@@ -240,6 +240,7 @@ export function StudentDigitalCheckIn() {
         </div>
       )}
       <div className="card">
+        <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow precise foreground location for RollSync, step near a window or closer to your teacher, wait a few seconds and tap <b>Check In</b> again — a Pending result is not Absent and retrying is safe (no duplicate attendance). If it still stays Pending, use <b>Request Review</b> or ask your teacher to mark you through the <b>Dynamic QR</b> fallback; corrections are decided with a reason and kept in the audit log.</p>
         <h3>Today&apos;s Lectures — Check In</h3>
         {lectures === null && <p className="muted">Loading today&apos;s lectures…</p>}
         {lectures && lectures.length === 0 && <p className="muted">No lecture is open for GPS check-in right now. When your teacher starts the lecture, it appears here and you tap Check In.</p>}
