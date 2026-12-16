@@ -1546,6 +1546,7 @@ export function QrCards({ data, refresh, teacher = null }) {
     } catch (ex) { setErr(ex.message); }
   }
   const [history, setHistory] = useState(null);
+  const [historyFor, setHistoryFor] = useState(null);
   const [f, setF] = useState({ department: '', shift: '', program: '', session: '', semester: '' });
   const [pdfBusy, setPdfBusy] = useState(false);
   const deptOptions = [...new Set([...academicLists(data).departments, ...data.students.map((x) => x.department)])];
