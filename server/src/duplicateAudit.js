@@ -65,6 +65,11 @@ function extractDataset(input) {
     subjects: data.subjects || [],
     lectures: (records && records.lectures) || data.lectures || [],
     attendance: (records && records.attendance) || data.attendance || [],
+    /* Phase B: digital-attendance arrays (main document today). */
+    attendanceDecisions: data.attendanceDecisions || [],
+    attendanceCheckIns: data.attendanceCheckIns || [],
+    attendanceChallenges: data.attendanceChallenges || [],
+    studentDevices: data.studentDevices || [],
   };
 }
 
@@ -121,6 +126,19 @@ function auditDuplicates(input) {
     duplicateGroups(d.lectures, lectureKeyCurrent, (l) => l.id || '?'));
   add('lecture-identity-proposed', 'Lectures: duplicate proposed period/time identity key', 'blocking',
     duplicateGroups(d.lectures, lectureKeyProposed, (l) => l.id || '?'));
+  /* Phase B gates for the digital-attendance unique indexes in
+     migrationPlan.js (prep only — no production migration). */
+  add('digital-decision-pair', 'Digital decisions: duplicate (lecture, student) pair', 'blocking',
+    duplicateGroups(d.attendanceDecisions, (x) => (x.lectureId && x.studentId ? `${x.lectureId}|${x.studentId}` : ''),
+      (x) => x.id || `${x.lectureId}|${x.studentId}`));
+  add('digital-checkin-idempotency', 'Digital check-ins: duplicate (student, idempotency key)', 'blocking',
+    duplicateGroups(d.attendanceCheckIns, (x) => (x.studentId && norm(x.idempotencyKey) ? `${x.studentId}|${norm(x.idempotencyKey)}` : ''),
+      (x) => x.id || `${x.studentId}|${x.idempotencyKey}`));
+  add('digital-challenge-id', 'Digital challenges: duplicate challenge ID', 'blocking',
+    duplicateGroups(d.attendanceChallenges, (x) => norm(x.id), (x) => x.id || '?'));
+  add('digital-device-key', 'Student devices: same public key on two non-revoked devices', 'blocking',
+    duplicateGroups((d.studentDevices || []).filter((x) => x.status !== 'Revoked'),
+      (x) => norm(x.publicKeyPem), (x) => `${x.id || '?'} student ${x.studentId || '?'}`));
   add('student-phone', 'Students: shared phone number (informational — may be legitimate)', 'info',
     duplicateGroups(d.students, (s) => phoneKey(s.phone), studentLabel));
 

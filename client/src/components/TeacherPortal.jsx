@@ -18,6 +18,7 @@ const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
 const TeacherDigitalAttendance = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.TeacherDigitalAttendance })));
+const TeacherLeaveSelfService = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.TeacherLeaveSelfService })));
 import {
   I, HeroRow, StatCard, AttendanceChart, QuickActions, TodayLectures, RecentActivity,
   todayLocal, lectureProgress, relDay, dayLabel,
@@ -490,6 +491,50 @@ function LifecycleLectures({ teacher = null, data = null }) {
     } catch (ex) { setErr(ex.message); }
   }
 
+  /* Phase B (features 8/9): makeup lecture creation and
+     rescheduling. Teachers create makeups for their own lectures
+     and FILE rescheduling requests (Admin/HOD decide); Admin/HOD
+     reschedule directly. Slot + reason are asked plainly; the
+     server conflict-checks teacher/class/room and answers with a
+     readable message when the slot clashes. */
+  function promptSlot(l, title) {
+    const date = window.prompt(`${title}\n\n${l.subject} — currently ${l.date} ${l.startTime || ''}–${l.endTime || ''}\n\nDate (YYYY-MM-DD):`, l.date) || '';
+    if (!date.trim()) return null;
+    const startTime = window.prompt('Start time (HH:MM, 24-hour):', l.startTime || '16:00') || '';
+    if (!startTime.trim()) return null;
+    const endTime = window.prompt('End time (HH:MM, 24-hour):', l.endTime || '16:50') || '';
+    if (!endTime.trim()) return null;
+    const room = window.prompt('Room (exact classroom name from Academic Setup; blank = no room):', l.room || '') || '';
+    const reason = window.prompt('Reason (required, saved in the audit log):', '') || '';
+    if (!reason.trim()) return null;
+    return { date: date.trim(), startTime: startTime.trim(), endTime: endTime.trim(), room: room.trim(), reason: reason.trim() };
+  }
+  async function makeupLecture(l) {
+    const slot = promptSlot(l, 'Schedule a makeup lecture based on this lecture?');
+    if (!slot) return;
+    setErr(''); setMsg('');
+    try {
+      const r = await api.post('/api/lectures/makeup', { basedOnLectureId: l.id, ...slot });
+      setMsg(`Makeup lecture scheduled: ${r.lecture.subject} on ${r.lecture.date} ${r.lecture.startTime}–${r.lecture.endTime}. Students have been notified.`);
+      load();
+    } catch (ex) { setErr(ex.message); }
+  }
+  async function rescheduleLecture(l) {
+    const slot = promptSlot(l, isAdmin ? 'Reschedule this lecture?' : 'Request rescheduling of this lecture? The Admin/HOD will decide.');
+    if (!slot) return;
+    setErr(''); setMsg('');
+    try {
+      if (isAdmin) {
+        const r = await api.post(`/api/lectures/${l.id}/reschedule`, slot);
+        setMsg(`Lecture rescheduled: ${r.lecture.subject} is now on ${r.lecture.date} ${r.lecture.startTime}–${r.lecture.endTime}. Students have been notified.`);
+      } else {
+        await api.post('/api/lecture-reschedule-requests', { lectureId: l.id, ...slot });
+        setMsg('Rescheduling request submitted — the Admin/HOD office will decide. See My Leave & Reschedule for its status.');
+      }
+      load();
+    } catch (ex) { setErr(ex.message); }
+  }
+
   async function act(l, action) {
     setErr(''); setMsg('');
     try {
@@ -599,7 +644,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
                 <tr key={l.id}>
                   <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
-                  <td>{subjectLabel(l)}{l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
+                  <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
                   <td>{l.department}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : ''].filter(Boolean).join(' · ')}</span></td>
                   <td>{l.groupName ? `Group ${l.groupName}` : 'Whole class'}</td>
                   <td>{l.room || '—'}</td>
@@ -608,6 +653,8 @@ function LifecycleLectures({ teacher = null, data = null }) {
                   <td><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Scheduled' && <button className="btn small green" onClick={() => act(l, 'open')}>Open</button>}
+                    {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
+                    {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
                     {isAdmin && l.status === 'Closed' && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
@@ -2600,6 +2647,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {tab === 'news' && <NewsSection />}
       {tab === 'reports' && <ReportsCenter data={data} />}
       {tab === 'leaves' && <Leaves approverName={teacher.name} data={data} />}
+      {tab === 'my-leave' && <TeacherLeaveSelfService teacher={teacher} data={data} />}
       {tab === 'account' && <MyAccount teacher={teacher} />}
       </Suspense>
     </div>

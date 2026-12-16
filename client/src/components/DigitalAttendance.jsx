@@ -52,20 +52,47 @@ async function signMessage(message) {
 }
 
 /* Foreground location ONLY at check-in — no background tracking.
-   Resolves null when denied/unavailable; the server then decides
-   (Pending when a required geofence has no fix). */
+   Resolves null when denied/unavailable/invalid; the server then
+   decides Pending (GPS can never verify without a valid fix).
+   Client-side validation mirrors the server policy (ranges,
+   finite accuracy, fix no older than 30 s) so a bad fix is caught
+   here with a plain message instead of a mysterious Pending —
+   but the server re-validates everything; this is UX, not trust. */
+function validFix(pos) {
+  if (!pos || !pos.coords) return null;
+  const { latitude, longitude, accuracy } = pos.coords;
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  if (!Number.isFinite(accuracy) || accuracy < 0) return null;
+  const ts = Number(pos.timestamp);
+  if (!Number.isFinite(ts) || Date.now() - ts > 30000 || ts - Date.now() > 60000) return null;
+  return {
+    latitude, longitude,
+    accuracyM: Math.round(accuracy * 10) / 10,
+    capturedAt: new Date(ts).toISOString(),
+  };
+}
 function foregroundLocation() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({
-        latitude: pos.coords.latitude, longitude: pos.coords.longitude,
-        accuracyM: pos.coords.accuracy, capturedAt: new Date(pos.timestamp).toISOString(),
-      }),
+      (pos) => resolve(validFix(pos)),
       () => resolve(null),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
   });
+}
+/* Canonical location string — must match the server verbatim
+   (daCanonicalLocation in server/src/index.js). The check-in
+   signature covers message + ':loc:' + SHA-256(canonical), so
+   the signed challenge is bound to this exact fix. */
+function canonicalLocation(location) {
+  if (!location) return 'loc:v1:none';
+  return `loc:v1:${Number(location.latitude).toFixed(7)}:${Number(location.longitude).toFixed(7)}:${Number(location.accuracyM).toFixed(1)}:${location.capturedAt}:${location.mock === true ? 1 : 0}`;
+}
+async function locationDigest(location) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalLocation(location)));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 function useDigitalStatus() {
   const [state, setState] = useState({ enabled: null, note: '' });
@@ -127,8 +154,9 @@ export function StudentDigitalCheckIn() {
     try {
       const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId });
       if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); load(); return; }
-      const signature = await signMessage(ch.message);
       const location = await foregroundLocation();
+      if (!location) setMsg('Location could not be read — this check-in will stay Pending until GPS can verify it. Allow location permission and try again inside the classroom.');
+      const signature = await signMessage(`${ch.message}:loc:${await locationDigest(location)}`);
       const r = await api.post('/api/digital-attendance/check-in', {
         challengeId: ch.challengeId, signature, location,
         idempotencyKey: `${ch.challengeId}-${Date.now()}`,
@@ -234,6 +262,8 @@ export function TeacherDigitalAttendance() {
   const [decisions, setDecisions] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  const [rooms, setRooms] = useState([]);
+  const [classroomId, setClassroomId] = useState('');
 
   const loadLectures = useCallback(() => {
     const today = todayLocal();
@@ -242,6 +272,10 @@ export function TeacherDigitalAttendance() {
       .catch((ex) => { setErr(ex.message); setLectures([]); });
   }, []);
   useEffect(() => { if (enabled) loadLectures(); }, [enabled, loadLectures]);
+  useEffect(() => {
+    if (!enabled) return;
+    api.get('/api/academic').then((r) => setRooms((r.rooms || []).filter((x) => x.active !== false))).catch(() => setRooms([]));
+  }, [enabled]);
 
   const refresh = useCallback((id) => {
     api.get(`/api/digital-attendance/sessions/${id}/status`)
@@ -257,7 +291,10 @@ export function TeacherDigitalAttendance() {
   async function start(lecture) {
     setBusy(lecture.id); setErr('');
     try {
-      const r = await api.post('/api/digital-attendance/sessions', { lectureId: lecture.id });
+      const r = await api.post('/api/digital-attendance/sessions', {
+        lectureId: lecture.id,
+        ...(classroomId ? { roomId: classroomId } : {}),
+      });
       setSession(r.session); setCounts(r.counts); refresh(r.session.id);
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
@@ -274,7 +311,12 @@ export function TeacherDigitalAttendance() {
   return (
     <div className="card">
       <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-      <p className="muted">Start attendance for an assigned lecture. Students check in from their registered device; the server verifies each check-in automatically — no manual verification per student.</p>
+      <p className="muted">Start attendance for an assigned lecture. Students check in from their registered device; the server verifies each check-in automatically — no manual verification per student. GPS verification needs the exact classroom: pick it here if the lecture room is wrong or missing, otherwise check-ins stay Pending.</p>
+      <div style={{ maxWidth: 360, marginBottom: 10 }}><label>Classroom for GPS (exact room)</label>
+        <select value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
+          <option value="">Use the lecture&apos;s scheduled room</option>
+          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
+        </select></div>
       {err && <div className="error" role="alert">{err}</div>}
       {!session && (
         <div>
@@ -325,7 +367,8 @@ export function AdminDigitalDevices() {
   const [data, setData] = useState(null);
   const [geofences, setGeofences] = useState([]);
   const [reviewRequests, setReviewRequests] = useState([]);
-  const [geoForm, setGeoForm] = useState({ name: '', building: '', floor: '', room: '', latitude: '', longitude: '', radiusM: '10', department: '', policy: 'required' });
+  const [geoForm, setGeoForm] = useState({ name: '', building: '', floor: '', roomId: '', latitude: '', longitude: '', radiusM: '10', policy: 'required' });
+  const [rooms, setRooms] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const load = useCallback(() => {
@@ -338,6 +381,9 @@ export function AdminDigitalDevices() {
     api.get('/api/digital-attendance/review-requests')
       .then((r) => setReviewRequests(r.reviewRequests || []))
       .catch(() => setReviewRequests([]));
+    api.get('/api/academic')
+      .then((r) => setRooms((r.rooms || []).filter((x) => x.active !== false)))
+      .catch(() => setRooms([]));
   }, []);
   useEffect(() => { if (enabled) load(); }, [enabled, load]);
 
@@ -359,7 +405,7 @@ export function AdminDigitalDevices() {
         ...geoForm, latitude: Number(geoForm.latitude), longitude: Number(geoForm.longitude),
         radiusM: geoForm.radiusM === '' ? 10 : Number(geoForm.radiusM),
       });
-      setGeoForm({ name: '', building: '', floor: '', room: '', latitude: '', longitude: '', radiusM: '10', department: '', policy: 'required' });
+      setGeoForm({ name: '', building: '', floor: '', roomId: '', latitude: '', longitude: '', radiusM: '10', policy: 'required' });
       load();
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
@@ -423,17 +469,21 @@ export function AdminDigitalDevices() {
       )}
       <div className="card">
         <h3>Classroom GPS Geofences</h3>
-        <p className="muted">Coordinates are read on the student device only at check-in. Verified only when accuracy is 5 m or better, the fix is fresh (30 s), and distance + accuracy fits the radius; boundary overlap or poorer accuracy goes Pending. Indoor GPS is imprecise — this is evidence, not proof of presence.</p>
+        <p className="muted">Coordinates are read on the student device only at check-in, and raw coordinates are never stored. Verified only when the lecture&apos;s exact classroom has a geofence, accuracy is 5 m or better, the fix is fresh (30 s), and distance + accuracy fits the radius; no geofence, boundary overlap or poorer accuracy goes Pending — never Verified. Indoor GPS is imprecise — this is evidence, not proof of presence.</p>
         <form onSubmit={addGeofence}>
           <div className="row">
             <div><label>Classroom Name</label><input value={geoForm.name} onChange={(e) => setGeoForm((f) => ({ ...f, name: e.target.value }))} required placeholder="e.g. IT Lab 1" /></div>
             <div><label>Building</label><input value={geoForm.building} onChange={(e) => setGeoForm((f) => ({ ...f, building: e.target.value }))} /></div>
             <div><label>Floor</label><input value={geoForm.floor} onChange={(e) => setGeoForm((f) => ({ ...f, floor: e.target.value }))} /></div>
-            <div><label>Room</label><input value={geoForm.room} onChange={(e) => setGeoForm((f) => ({ ...f, room: e.target.value }))} placeholder="e.g. 24" /></div>
+            <div><label>Classroom (exact room — GPS matches by its unique ID)</label>
+              <select value={geoForm.roomId} onChange={(e) => setGeoForm((f) => ({ ...f, roomId: e.target.value }))} required>
+                <option value="">Select classroom…</option>
+                {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
+              </select>
+              {rooms.length === 0 && <span className="muted">No rooms yet — add classrooms in Academic Setup (Rooms) first.</span>}</div>
             <div><label>Latitude</label><input type="number" step="any" value={geoForm.latitude} onChange={(e) => setGeoForm((f) => ({ ...f, latitude: e.target.value }))} required placeholder="31.450400" /></div>
             <div><label>Longitude</label><input type="number" step="any" value={geoForm.longitude} onChange={(e) => setGeoForm((f) => ({ ...f, longitude: e.target.value }))} required placeholder="73.135000" /></div>
             <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={geoForm.radiusM} onChange={(e) => setGeoForm((f) => ({ ...f, radiusM: e.target.value }))} /></div>
-            <div><label>Department</label><input value={geoForm.department} onChange={(e) => setGeoForm((f) => ({ ...f, department: e.target.value }))} placeholder="e.g. Information Technology" /></div>
             <div><label>Policy</label>
               <select value={geoForm.policy} onChange={(e) => setGeoForm((f) => ({ ...f, policy: e.target.value }))}>
                 <option value="required">Required</option>
@@ -445,7 +495,7 @@ export function AdminDigitalDevices() {
         {geofences.length === 0 && <p className="muted">No classroom geofences configured yet.</p>}
         {geofences.map((g) => (
           <div className="roster-item" key={g.id}>
-            <div><b>{g.name}</b> <span className="muted">{[g.building, g.floor, g.room ? `Room ${g.room}` : '', `${g.radiusM} m`, g.department, g.policy, g.status].filter(Boolean).join(' · ')}</span></div>
+            <div><b>{g.name}</b> <span className="muted">{[g.building, g.floor, g.room ? `Room ${g.room}` : '', g.roomId || 'No classroom ID — cannot match (bind it by editing)', `${g.radiusM} m`, g.policy, g.status].filter(Boolean).join(' · ')}</span></div>
             <button type="button" className="btn secondary" disabled={busy === g.id} onClick={() => toggleGeofence(g)}>{g.status === 'Active' ? 'Deactivate' : 'Activate'}</button>
           </div>
         ))}

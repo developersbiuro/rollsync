@@ -89,7 +89,7 @@ export function TimetableBuilder({ data }) {
       semester: fixSemesterFor(programme, prefill.semester || filter.semester || SEMESTER_VALUES[6]),
       shift, groupId: '', offeringId: '', subject: '', teacherId: teachers[0]?.teacherId || '',
       days: viewDays, period: prefill.period || '', startTime: prefill.startTime || '', endTime: prefill.endTime || '',
-      room: '', lectureType: 'Theory', effectiveFrom: todayLocal(), effectiveTo: plusDays(120),
+      room: '', roomId: '', lectureType: 'Theory', effectiveFrom: todayLocal(), effectiveTo: plusDays(120),
     };
   }
   function openNew(row, period) {
@@ -97,7 +97,7 @@ export function TimetableBuilder({ data }) {
     setForm(f); setEditing('new'); setErr(''); setMsg('');
   }
   function openEdit(e) {
-    setForm({ ...e, groupId: e.groupId || '', offeringId: e.offeringId || '', period: e.period ? String(e.period) : '', days: [e.day] });
+    setForm({ ...e, groupId: e.groupId || '', offeringId: e.offeringId || '', roomId: e.roomId || '', period: e.period ? String(e.period) : '', days: [e.day] });
     setEditing(e.id); setErr(''); setMsg('');
   }
 
@@ -165,7 +165,7 @@ export function TimetableBuilder({ data }) {
     setErr(''); setMsg(''); setBusy(true);
     try {
       const r = await api.post('/api/timetable/publish', {});
-      setMsg(`Timetable published (${r.publication.id}): ${r.published} entries live, ${r.generation.created} lectures created. Teachers have been notified.`);
+      setMsg(`Timetable published (${r.publication.id}): ${r.published} entries live, ${r.generation.created} lectures created. Teachers have been notified.${r.skippedApproval ? ` ${r.skippedApproval} draft(s) were skipped — pending approval, rejected, or not approved.` : ''}`);
       await load();
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
@@ -176,6 +176,34 @@ export function TimetableBuilder({ data }) {
     try {
       const r = await api.post('/api/timetable/archive', { ids: drafts.map((d) => d.id), reason: 'Archived drafts from Timetable Builder' });
       setMsg(`${r.archived} draft entr${r.archived === 1 ? 'y' : 'ies'} archived.`);
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+
+  const pendingApproval = (entries || []).filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'pending');
+  const approvedDrafts = (entries || []).filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'approved');
+  const rejectedDrafts = (entries || []).filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'rejected');
+
+  async function submitApproval(ids) {
+    setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r = await api.post('/api/timetable/submit-approval', { ids });
+      setMsg(`${r.submitted} draft entr${r.submitted === 1 ? 'y' : 'ies'} submitted for approval — pending entries cannot publish until approved.`);
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  async function decideApproval(ids, action) {
+    let reason = '';
+    if (action === 'reject') {
+      reason = window.prompt('Reject this timetable entry?\n\nReason (required — the submitter sees it):', '') || '';
+      if (!reason.trim()) return;
+    } else {
+      reason = window.prompt('Approve this timetable entry? It can then be published.\n\nNote (optional):', '') || '';
+    }
+    setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r = await api.post('/api/timetable/approval-decision', { ids, action, reason: reason.trim() });
+      setMsg(`${r.decided} entr${r.decided === 1 ? 'y' : 'ies'} ${action === 'approve' ? 'approved — ready to publish' : 'rejected — fix and resubmit'}.`);
       await load();
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
@@ -197,7 +225,7 @@ export function TimetableBuilder({ data }) {
   return (
     <div className="card">
       <h3>Timetable Builder <HelpButton guide="timetable" /></h3>
-      <p className="muted">A grid like the paper date sheet — periods in columns, classes in rows. Click an empty cell to add an entry — pick the subject from the university catalogue, the teacher and the room right here; no separate offering or assignment step. Save as <b>Draft</b> first, then <b>Publish</b> — publishing creates lectures and notifies teachers. Morning has 6 lectures, Evening 3; Friday timings apply automatically.</p>
+      <p className="muted">A grid like the paper date sheet — periods in columns, classes in rows. Click an empty cell to add an entry — pick the subject from the university catalogue, the teacher and the room right here; no separate offering or assignment step. Save as <b>Draft</b> first, submit for <b>approval</b>, then <b>Publish</b> — publishing creates lectures and notifies teachers. Pending or rejected entries cannot publish. Morning has 6 lectures, Evening 3; Friday timings apply automatically.</p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
 
@@ -232,10 +260,40 @@ export function TimetableBuilder({ data }) {
 
       {drafts.length > 0 && (
         <div className="ok" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span><b>{drafts.length} draft entr{drafts.length === 1 ? 'y' : 'ies'}</b> still to publish — drafts are hidden from students/teachers.</span>
+          <span><b>{drafts.length} draft entr{drafts.length === 1 ? 'y' : 'ies'}</b> still to publish — drafts are hidden from students/teachers.
+            {pendingApproval.length > 0 && <> <b>{pendingApproval.length} pending approval</b> (cannot publish yet).</>}
+            {approvedDrafts.length > 0 && <> {approvedDrafts.length} approved.</>}
+            {rejectedDrafts.length > 0 && <> {rejectedDrafts.length} rejected — fix and resubmit.</>}</span>
           <button className="primary" disabled={busy} onClick={publishAll}>Publish Timetable</button>
+          <button className="btn" disabled={busy || drafts.every((d) => d.approvalStatus === 'pending')}
+            onClick={() => submitApproval(drafts.filter((d) => d.approvalStatus !== 'pending').map((d) => d.id))}>Submit Drafts for Approval</button>
           <button className="btn ghost" disabled={busy} onClick={archiveDrafts}>Archive Drafts</button>
         </div>
+      )}
+      {pendingApproval.length > 0 && (
+        <div className="card" style={{ margin: '12px 0', padding: 12 }}>
+          <h4 style={{ margin: '0 0 6px' }}>Timetable Approval Queue — {pendingApproval.length} pending</h4>
+          <p className="muted" style={{ marginTop: 0 }}>Approve entries that are fit to publish, or reject with a reason. Pending and rejected entries never publish; editing an entry resets its approval.</p>
+          {pendingApproval.map((e) => (
+            <div className="roster-item" key={e.id}>
+              <div><b>{subjectLabel(e)}</b> <span className="muted">{e.programme} Sem {e.semester} · {e.shift} · {e.day} {e.startTime}–{e.endTime} · {e.teacherName}{e.room ? ` · Room ${e.room}` : ''}</span>
+                <br /><span className="muted">Submitted by {e.approvalSubmittedBy || '—'}{e.approvalSubmittedAt ? ` · ${String(e.approvalSubmittedAt).slice(0, 16).replace('T', ' ')}` : ''}</span></div>
+              <span style={{ display: 'inline-flex', gap: 6 }}>
+                <button type="button" className="btn small green" disabled={busy} onClick={() => decideApproval([e.id], 'approve')}>Approve</button>
+                <button type="button" className="btn small red" disabled={busy} onClick={() => decideApproval([e.id], 'reject')}>Reject</button>
+                <button type="button" className="btn small ghost" disabled={busy} onClick={() => openEdit(e)}>View</button>
+              </span>
+            </div>
+          ))}
+          {pendingApproval.length > 1 && (
+            <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn green" disabled={busy} onClick={() => decideApproval(pendingApproval.map((e) => e.id), 'approve')}>Approve All Pending</button>
+            </p>
+          )}
+        </div>
+      )}
+      {rejectedDrafts.length > 0 && (
+        <p className="muted">Rejected: {rejectedDrafts.map((e) => `${subjectLabel(e)} (${e.day} ${e.startTime}) — ${e.approvalDecisionReason || 'no reason recorded'} (by ${e.approvalDecidedBy || '—'})`).join('; ')}</p>
       )}
       {publications.length > 0 && (
         <p className="muted" style={{ fontSize: 12.5 }}>
@@ -276,6 +334,9 @@ export function TimetableBuilder({ data }) {
                           {e.room && <><br /><span className="muted">Room {e.room}</span></>}
                           {e.lectureType === 'Practical' && <><br /><span className="chip none">Practical</span></>}
                           {e.status === 'draft' && <><br /><span className="chip leave">Draft</span></>}
+                          {e.approvalStatus === 'pending' && <><br /><span className="chip warn">Pending approval</span></>}
+                          {e.approvalStatus === 'approved' && e.status === 'draft' && <><br /><span className="chip present">Approved</span></>}
+                          {e.approvalStatus === 'rejected' && <><br /><span className="chip absent">Rejected</span></>}
                           {viewDays.length > 1 && <><br /><span className="muted">{e.day.slice(0, 3)} {e.startTime}–{e.endTime}</span></>}
                         </button>
                       ))}
@@ -378,9 +439,14 @@ export function TimetableBuilder({ data }) {
               <input type="time" value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} /></div>
             <div><label>End Time</label>
               <input type="time" value={form.endTime} onChange={(e) => set({ endTime: e.target.value })} /></div>
-            <div><label>Room</label>
-              <input value={form.room || ''} onChange={(e) => set({ room: e.target.value })} placeholder="e.g. 24" list="rollsync-rooms" />
-              <datalist id="rollsync-rooms">{lists.rooms.map((r) => <option key={r.id} value={r.name}>{r.type}</option>)}</datalist></div>
+            <div><label>Room (exact classroom)</label>
+              <input value={form.room || ''} onChange={(e) => {
+                const name = e.target.value;
+                const matches = lists.rooms.filter((r) => String(r.name).trim().toLowerCase() === name.trim().toLowerCase());
+                set({ room: name, roomId: matches.length === 1 ? matches[0].id : '' });
+              }} placeholder="e.g. 24" list="rollsync-rooms" />
+              <datalist id="rollsync-rooms">{lists.rooms.map((r) => <option key={r.id} value={r.name}>{r.type} · {r.id}</option>)}</datalist>
+              <span className="muted" style={{ fontSize: 12 }}>{form.roomId ? `Classroom ID ${form.roomId} — room conflicts and GPS use this ID.` : 'Pick a room from Academic Setup so conflicts and GPS use its unique ID.'}</span></div>
           </div>
           <div className="row" style={{ alignItems: 'end' }}>
             <div><label>Effective From</label>
@@ -411,6 +477,13 @@ export function TimetableBuilder({ data }) {
             {editingEntry && editingEntry.active === false && (
               <button className="btn green" disabled={busy} onClick={() => act(editingEntry, 'reactivate')}>Reactivate</button>
             )}
+            {editingEntry && editingEntry.status === 'draft' && editingEntry.approvalStatus !== 'pending' && (
+              <button className="btn" disabled={busy} onClick={() => submitApproval([editingEntry.id])}>Submit for Approval</button>
+            )}
+            {editingEntry && editingEntry.approvalStatus === 'pending' && (<>
+              <button className="btn green" disabled={busy} onClick={() => decideApproval([editingEntry.id], 'approve')}>Approve</button>
+              <button className="btn red" disabled={busy} onClick={() => decideApproval([editingEntry.id], 'reject')}>Reject</button>
+            </>)}
           </p>
         </div>
       )}

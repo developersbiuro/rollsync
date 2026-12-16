@@ -86,6 +86,7 @@ const NAV = {
     { id: 'register', tab: 'register', label: 'Student Registration', icon: 'userPlus', group: 'Students' },
     { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Students' },
     { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Students' },
+    { id: 'my-leave', tab: 'my-leave', label: 'My Leave & Reschedule', icon: 'calendar', group: 'Students' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
     { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'More' },
     { id: 'account', tab: 'account', label: 'My Profile', icon: 'key', group: 'More' },

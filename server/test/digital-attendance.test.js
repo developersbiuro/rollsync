@@ -23,6 +23,13 @@ function newKey() {
   return { privateKey, publicPem: publicKey.export({ type: 'spki', format: 'pem' }) };
 }
 const sign = (privateKey, message) => crypto.sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: 'der' }).toString('base64');
+/* Phase B: check-in signatures bind the location (canonical form
+   shared with server + client). */
+const canonicalLocation = (location) => (!location ? 'loc:v1:none'
+  : `loc:v1:${Number(location.latitude).toFixed(7)}:${Number(location.longitude).toFixed(7)}:${Number(location.accuracyM).toFixed(1)}:${location.capturedAt}:${location.mock === true ? 1 : 0}`);
+const signCheckIn = (privateKey, message, location) => sign(privateKey,
+  `${message}:loc:${crypto.createHash('sha256').update(canonicalLocation(location)).digest('hex')}`);
+const INSIDE = () => ({ latitude: 31.45041, longitude: 73.13501, accuracyM: 4, capturedAt: new Date().toISOString() });
 before(async () => { await new Promise((r) => { server = app.listen(0, r); }); base = `http://127.0.0.1:${server.address().port}`; });
 after(() => { delete process.env.VERIFIED_DIGITAL_ATTENDANCE_ENABLED; server && server.close(); });
 
@@ -55,7 +62,13 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(mark.status, 200, JSON.stringify(mark.json));
   const lectureId = mark.json.lecture.id;
   assert.equal((await req('POST', '/api/digital-attendance/sessions', { token: otherTeacher, body: { lectureId } })).status, 403);
-  const sess = await req('POST', '/api/digital-attendance/sessions', { token: teacher, body: { lectureId } });
+  /* Phase B: GPS matches the exact classroom by unique ID. Create
+     the room (with centre pin) and bind the session to it. */
+  const room = await req('POST', '/api/academic/rooms', { token: admin, body: { name: 'IT-24', type: 'Classroom', latitude: 31.4504, longitude: 73.135, radiusM: 10 } });
+  assert.equal(room.status, 200, JSON.stringify(room.json));
+  const roomId = room.json.record.id;
+  const sess = await req('POST', '/api/digital-attendance/sessions', { token: teacher, body: { lectureId, roomId } });
+  assert.equal(sess.json.session.classroomId, roomId);
   assert.equal(sess.status, 200, JSON.stringify(sess.json));
   const sessionId = sess.json.session.id;
   const again = await req('POST', '/api/digital-attendance/sessions', { token: teacher, body: { lectureId } });
@@ -71,19 +84,20 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   const ch1 = await req('POST', '/api/digital-attendance/check-in/challenge', { token: st1, body: { sessionId } });
   assert.equal(ch1.status, 200, JSON.stringify(ch1.json));
   const wrong = newKey();
-  const bad = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch1.json.challengeId, signature: sign(wrong.privateKey, ch1.json.message), idempotencyKey: 'bad-1' } });
+  const bad = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch1.json.challengeId, signature: signCheckIn(wrong.privateKey, ch1.json.message, INSIDE()), idempotencyKey: 'bad-1', location: INSIDE() } });
   assert.equal(bad.status, 401);
   assert.equal(bad.json.code, 'BAD_SIGNATURE');
   const ch2 = await req('POST', '/api/digital-attendance/check-in/challenge', { token: st1, body: { sessionId } });
-  const ok = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: sign(k1.privateKey, ch2.json.message), idempotencyKey: 'ok-1' } });
+  const okLoc = INSIDE();
+  const ok = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: signCheckIn(k1.privateKey, ch2.json.message, okLoc), idempotencyKey: 'ok-1', location: okLoc } });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   assert.equal(ok.json.decision, 'Digitally Verified');
   assert.ok(['Present', 'Late'].includes(ok.json.attendanceStatus));
   assert.match(ok.json.evidence, /Digital Check-in \+ Device Authentication/);
   // Idempotent retry + challenge replay both safe.
-  const retry = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: sign(k1.privateKey, ch2.json.message), idempotencyKey: 'ok-1' } });
+  const retry = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: signCheckIn(k1.privateKey, ch2.json.message, okLoc), idempotencyKey: 'ok-1', location: okLoc } });
   assert.equal(retry.json.idempotentReplay, true);
-  const replay = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: sign(k1.privateKey, ch2.json.message), idempotencyKey: 'ok-2' } });
+  const replay = await req('POST', '/api/digital-attendance/check-in', { token: st1, body: { challengeId: ch2.json.challengeId, signature: signCheckIn(k1.privateKey, ch2.json.message, okLoc), idempotencyKey: 'ok-2', location: okLoc } });
   assert.equal(replay.status, 409);
   assert.equal(replay.json.code, 'CHALLENGE_REPLAYED');
   // Teacher monitor counts.
@@ -104,6 +118,20 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(devices.json.counts.Revoked, 1);
   assert.equal(devices.json.counts.Active, 1);
 
+  // Phase B fail-closed: no location => Pending, never Verified;
+  // a legacy unbound signature (location not signed) is refused.
+  const stNoLoc = await studentLogin('232841', '113539');
+  const kNoLoc = newKey();
+  assert.equal((await req('POST', '/api/digital-attendance/devices/register', { token: stNoLoc, body: { platform: 'android', publicKey: kNoLoc.publicPem } })).status, 200);
+  const chNoLoc = await req('POST', '/api/digital-attendance/check-in/challenge', { token: stNoLoc, body: { sessionId } });
+  const noLoc = await req('POST', '/api/digital-attendance/check-in', { token: stNoLoc, body: { challengeId: chNoLoc.json.challengeId, signature: signCheckIn(kNoLoc.privateKey, chNoLoc.json.message, null), idempotencyKey: 'noloc-1', location: null } });
+  assert.equal(noLoc.json.decision, 'Pending', JSON.stringify(noLoc.json));
+  assert.equal(noLoc.json.geofence.result, 'missing');
+  const chUnbound = await req('POST', '/api/digital-attendance/check-in/challenge', { token: stNoLoc, body: { sessionId } });
+  const unbound = await req('POST', '/api/digital-attendance/check-in', { token: stNoLoc, body: { challengeId: chUnbound.json.challengeId, signature: sign(kNoLoc.privateKey, chUnbound.json.message), idempotencyKey: 'unbound-1', location: INSIDE() } });
+  assert.equal(unbound.status, 401);
+  assert.equal(unbound.json.code, 'BAD_SIGNATURE');
+
   // Participation challenge: enable 1, st2 check-in goes Pending,
   // teacher issues, st2 signs, decision verifies.
   const set = await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { participationChallenges: 1 } } });
@@ -111,10 +139,12 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   const k3 = newKey();
   assert.equal((await req('POST', '/api/digital-attendance/devices/register', { token: st2, body: { platform: 'android', publicKey: k3.publicPem } })).status, 200);
   const ch3 = await req('POST', '/api/digital-attendance/check-in/challenge', { token: st2, body: { sessionId } });
-  const pending = await req('POST', '/api/digital-attendance/check-in', { token: st2, body: { challengeId: ch3.json.challengeId, signature: sign(k3.privateKey, ch3.json.message), idempotencyKey: 'p-1' } });
+  const pLoc = INSIDE();
+  const pending = await req('POST', '/api/digital-attendance/check-in', { token: st2, body: { challengeId: ch3.json.challengeId, signature: signCheckIn(k3.privateKey, ch3.json.message, pLoc), idempotencyKey: 'p-1', location: pLoc } });
+  assert.equal(pending.json.geofence.result, 'inside', JSON.stringify(pending.json));
   assert.equal(pending.json.decision, 'Pending', JSON.stringify(pending.json));
   const st2Status = await req('GET', `/api/digital-attendance/sessions/${sessionId}/status`, { token: teacher });
-  const decision = st2Status.json.decisions.find((d) => d.status === 'Pending');
+  const decision = st2Status.json.decisions.find((d) => d.status === 'Pending' && d.collegeRoll === '232839');
   assert.ok(decision);
   const issued = await req('POST', '/api/digital-attendance/participation/issue', { token: teacher, body: { decisionId: decision.id } });
   assert.equal(issued.status, 200, JSON.stringify(issued.json));
@@ -128,15 +158,22 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { participationChallenges: 0 } } });
   const geoBad = await req('POST', '/api/digital-attendance/geofences', { token: teacher, body: { name: 'X', latitude: 31.45, longitude: 73.13 } });
   assert.equal(geoBad.status, 403);
-  const fence = await req('POST', '/api/digital-attendance/geofences', { token: admin, body: { name: 'IT Classroom', building: 'Main', floor: '1', room: '', latitude: 31.4504, longitude: 73.135, department: 'Information Technology', policy: 'required' } });
+  const deptOnly = await req('POST', '/api/digital-attendance/geofences', { token: admin, body: { name: 'Dept fence', latitude: 31.4504, longitude: 73.135, department: 'Information Technology', policy: 'required' } });
+  assert.equal(deptOnly.status, 400, 'a department-only fence must be refused — matching is by classroom ID');
+  const fence = await req('POST', '/api/digital-attendance/geofences', { token: admin, body: { name: 'IT Classroom', building: 'Main', floor: '1', roomId, latitude: 31.4504, longitude: 73.135, policy: 'required' } });
   assert.equal(fence.status, 200, JSON.stringify(fence.json));
   assert.equal(fence.json.geofence.radiusM, 10);
+  assert.equal(fence.json.geofence.roomId, roomId);
+  const dupFence = await req('POST', '/api/digital-attendance/geofences', { token: admin, body: { name: 'Second fence', roomId, latitude: 31.4504, longitude: 73.135 } });
+  assert.equal(dupFence.status, 409, 'second active fence for one classroom must be refused');
+  const loosen = await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { geofence: { normalAccuracyM: 20 } } } });
+  assert.equal(loosen.status, 400, 'GPS accuracy policy cannot be loosened beyond 5 m');
   const st3 = await studentLogin('232840', '113538');
   const k4 = newKey();
   assert.equal((await req('POST', '/api/digital-attendance/devices/register', { token: st3, body: { platform: 'android', publicKey: k4.publicPem } })).status, 200);
   async function geoCheckIn(location, key) {
     const ch = await req('POST', '/api/digital-attendance/check-in/challenge', { token: st3, body: { sessionId } });
-    return req('POST', '/api/digital-attendance/check-in', { token: st3, body: { challengeId: ch.json.challengeId, signature: sign(k4.privateKey, ch.json.message), idempotencyKey: key, location } });
+    return req('POST', '/api/digital-attendance/check-in', { token: st3, body: { challengeId: ch.json.challengeId, signature: signCheckIn(k4.privateKey, ch.json.message, location), idempotencyKey: key, location } });
   }
   const nowIso = () => new Date().toISOString();
   const stale = await geoCheckIn({ latitude: 31.4604, longitude: 73.135, accuracyM: 4, capturedAt: new Date(Date.now() - 120000).toISOString() }, 'g-stale');

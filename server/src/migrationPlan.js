@@ -47,6 +47,18 @@ const PROPOSED_UNIQUE_INDEXES = [
   { collection: 'teachers', name: 'uniq_teacher_email', key: { emailNormalized: 1 }, options: { unique: true, partialFilterExpression: { emailNormalized: { $type: 'string', $gt: '' } } }, gateCheck: 'teacher-email', note: 'Requires emailNormalized backfill.' },
   { collection: 'admins', name: 'uniq_admin_login_id', key: { loginId: 1 }, options: { unique: true }, gateCheck: 'admin-login-id' },
   { collection: 'admins', name: 'uniq_admin_email', key: { emailNormalized: 1 }, options: { unique: true, partialFilterExpression: { emailNormalized: { $type: 'string', $gt: '' } } }, gateCheck: 'admin-email', note: 'Requires emailNormalized backfill.' },
+  /* Phase B: Verified Digital Attendance records still live in
+     main-document arrays (studentDevices, attendanceChallenges,
+     attendanceCheckIns, attendanceDecisions). App-level guards
+     exist (per-student check-in lock, idempotency replay, one
+     decision per lecture+student, attendance DB unique index),
+     but cross-instance uniqueness needs these collections +
+     indexes. PREP ONLY — owner approval required before any
+     production migration; nothing here executes. */
+  { collection: 'attendancedecisions', name: 'uniq_decision_lecture_student', key: { lectureId: 1, studentId: 1 }, options: { unique: true }, gateCheck: 'digital-decision-pair', note: 'One digital-attendance decision per student per lecture.' },
+  { collection: 'attendancecheckins', name: 'uniq_checkin_student_idempotency', key: { studentId: 1, idempotencyKey: 1 }, options: { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string', $gt: '' } } }, gateCheck: 'digital-checkin-idempotency', note: 'Retry-safe check-in; blank keys never clash.' },
+  { collection: 'attendancechallenges', name: 'uniq_challenge_id', key: { id: 1 }, options: { unique: true }, gateCheck: 'digital-challenge-id', note: 'One-time challenge identity; consumedAt transition should become an atomic findOneAndUpdate.' },
+  { collection: 'studentdevices', name: 'uniq_device_public_key', key: { publicKeyFingerprint: 1 }, options: { unique: true, partialFilterExpression: { status: { $ne: 'Revoked' } } }, gateCheck: 'digital-device-key', note: 'Requires a stored publicKeyFingerprint (SHA-256 of SPKI) backfilled on the copy first; one active primary per student also needs a partial unique index on { studentId: 1 } where primary=true and status in Active/Limited Trust.' },
   { collection: 'lectures', name: 'uniq_lecture_identity_v2', key: { date: 1, department: 1, session: 1, shift: 1, subject: 1, teacherId: 1, groupId: 1, slotKey: 1 }, options: { unique: true }, gateCheck: 'lecture-identity-proposed', note: 'Replaces the current 7-field unique index; slotKey = periodNumber or startTime or "" for legacy.' },
 ];
 

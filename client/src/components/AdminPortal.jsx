@@ -4,6 +4,7 @@ import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists, pro
 import { Dashboard, Register, QrCards, Leaves, Scanner, LecturesView, ChangePassword } from './TeacherPortal.jsx';
 import { todayLocal } from './Dashboard.jsx';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
+const AdminTeacherLeaveQueue = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.AdminTeacherLeaveQueue })));
 import { NewsSection } from './News.jsx';
 import PhoneInput from './PhoneInput.jsx';
 import { formatPkPhone } from '../phone.js';
@@ -2276,7 +2277,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'fingerprint' && <FingerprintAdmin data={data} />}
       {tab === 'news' && <NewsSection isAdmin />}
       {tab === 'reports' && <ReportsCenter data={data} />}
-      {tab === 'leaves' && <Leaves approverName="Super Admin" isAdmin data={data} />}
+      {tab === 'leaves' && (<><AdminTeacherLeaveQueue data={data} /><Leaves approverName="Super Admin" isAdmin data={data} /></>)}
       {tab === 'academic' && (<><AcademicStructure data={data} refresh={refresh} /><FacultiesCard data={data} refresh={refresh} /></>)}
       {tab === 'settings' && <Settings onReset={resetDemo} msg={msg} data={data} refresh={refresh} />}
       {tab === 'faculty' && (<><FacultiesCard data={data} refresh={refresh} /><AcademicStructure data={data} refresh={refresh} /></>)}

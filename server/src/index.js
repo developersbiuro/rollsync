@@ -81,6 +81,11 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  /* Phase B audit: geolocation=(self) — the classroom GPS check-in
+     (flag OFF) and the Admin classroom-pin capture read foreground
+     location on our own origin; geolocation=() blocked even that.
+     No other origin ever gets it. Mirrors vercel.json. */
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   /* API responses carry personal/attendance data — never cache them
@@ -4554,10 +4559,17 @@ app.post('/api/settings', ah(async (req, res) => {
     if (v.geofence !== undefined) {
       if (!v.geofence || typeof v.geofence !== 'object' || Array.isArray(v.geofence)) return res.status(400).json({ ok: false, error: 'digitalAttendance.geofence must be an object.' });
       const g = { ...((cur.geofence && typeof cur.geofence === 'object') ? cur.geofence : {}) };
+      /* Phase B audit — owner GPS policy is a hard ceiling, not a
+         suggestion: Verified requires accuracy <= 5 m and a fix no
+         older than 30 s, everywhere. Settings may only TIGHTEN
+         those numbers; loosening is refused plainly (and daSettings
+         clamps legacy stored values the same way). */
+      const GEO_CAPS = { normalAccuracyM: 5, maxFixAgeSeconds: 30 };
       for (const key of ['normalAccuracyM', 'pendingAccuracyM', 'maxFixAgeSeconds', 'maxSpeedMps']) {
         if (v.geofence[key] === undefined) continue;
         const n = Number(v.geofence[key]);
         if (!Number.isFinite(n) || n <= 0 || n > 1000) return res.status(400).json({ ok: false, error: `geofence.${key} must be a positive number.` });
+        if (GEO_CAPS[key] && n > GEO_CAPS[key]) return res.status(400).json({ ok: false, error: `geofence.${key} cannot exceed ${GEO_CAPS[key]} — the classroom GPS policy (accuracy <= 5 m, fix age <= 30 s) can only be tightened, never loosened.` });
         g[key] = n;
       }
       next.geofence = g;
@@ -4710,6 +4722,51 @@ async function autoLinkTimetableAllocation(entry, subject) {
   store.persist();
 }
 
+/* Phase B audit — classroom identity is the room RECORD ID, not its
+   label. Two rooms can share a label in legacy data ("24" in two
+   blocks); matching by name alone silently merged them for room
+   conflicts and GPS geofences. Resolution rules, everywhere:
+   - an explicit roomId must name a real room record (active, unless
+     the record being edited already pointed at it);
+   - a bare room NAME resolves to an ID only when exactly one active
+     room carries it; several matches = ambiguous, refused plainly
+     (never "first match wins");
+   - a name with no room record stays a legacy free-text room
+     (roomId null) so old entries keep working; it can conflict by
+     name with other legacy entries but can never match a GPS
+     geofence (fail-closed — see daGeofenceForLecture). */
+function resolveRoomRef(input, opts = {}) {
+  const roomId = String((input && (input.roomId || input.classroomId)) || '').trim() || null;
+  const roomName = String((input && input.room) || '').trim();
+  const rooms = academicList('rooms');
+  if (roomId) {
+    const rec = rooms.find((r) => r.id === roomId) || null;
+    if (!rec) return { error: `Classroom "${roomId}" does not exist — pick a room from Academic Setup (Rooms) first.` };
+    if (rec.active === false && opts.allowInactiveId !== roomId) {
+      return { error: `Classroom "${rec.name}" is deactivated and cannot be scheduled.` };
+    }
+    return { roomId: rec.id, room: rec.name };
+  }
+  if (!roomName) return { roomId: null, room: '' };
+  const matches = rooms.filter((r) => r.active !== false
+    && String(r.name || '').trim().toLowerCase() === roomName.toLowerCase());
+  if (matches.length > 1) {
+    return { error: `Room "${roomName}" is ambiguous — ${matches.length} classrooms carry that name (${matches.map((r) => r.id).join(', ')}). Pick the exact classroom so conflicts and GPS matching use its unique ID.` };
+  }
+  if (matches.length === 1) return { roomId: matches[0].id, room: matches[0].name };
+  return { roomId: null, room: roomName };
+}
+/* Same physical classroom? IDs decide when both sides have one
+   (different IDs = different classrooms even if labels collide);
+   the name comparison is only the legacy fallback when at least
+   one side predates room IDs. */
+function sameClassroom(a, b) {
+  if (a.roomId && b.roomId) return a.roomId === b.roomId;
+  const an = String(a.room || '').trim().toLowerCase();
+  const bn = String(b.room || '').trim().toLowerCase();
+  return !!an && an === bn;
+}
+
 async function validateTimetable(b, selfId, opts = {}) {
   const entry = {
     department: String(b.department || '').trim(),
@@ -4723,6 +4780,7 @@ async function validateTimetable(b, selfId, opts = {}) {
     startTime: String(b.startTime || '').trim(),
     endTime: String(b.endTime || '').trim(),
     room: String(b.room || '').trim(),
+    roomId: String(b.roomId || b.classroomId || '').trim() || null,
     groupId: String(b.groupId || '').trim() || null,
     groupName: String(b.groupName || '').trim(),
     offeringId: String(b.offeringId || '').trim() || null,
@@ -4787,6 +4845,10 @@ async function validateTimetable(b, selfId, opts = {}) {
   if (subject.active === false) return { status: 400, error: `Subject "${entry.subject}" is deactivated and cannot be scheduled.` };
   entry.subjectId = subject.id;
   entry.subjectCode = subject.code || entry.subjectCode || '';
+  /* Phase B: bind the classroom by unique ID (ambiguous name refused). */
+  const roomRef = resolveRoomRef(entry, { allowInactiveId: selfEntry ? selfEntry.roomId : null });
+  if (roomRef.error) return { status: 400, error: roomRef.error };
+  entry.roomId = roomRef.roomId; entry.room = roomRef.room;
   /* Phase 10C: optional exact group / offering / teaching assignment.
      When supplied they must all agree with the entry scope — a
      timetable entry can never point at another class's offering. */
@@ -4877,12 +4939,11 @@ async function validateTimetable(b, selfId, opts = {}) {
      overlapping effective ranges (the `overlapping` set above is
      already exactly that intersection). Entries with no room never
      conflict on room. */
-  if (entry.room) {
+  if (entry.room || entry.roomId) {
     /* Split class sharing its room (owner's printed timetable:
        groups 1-3 and 4-6 of the SAME class in Room 30 at the same
        period) is not a room double-booking; any other overlap is. */
-    const rClash = overlapping.find((e) => String(e.room || '').trim().toLowerCase() === entry.room.toLowerCase()
-      && !splitClass(e));
+    const rClash = overlapping.find((e) => sameClassroom(e, entry) && !splitClass(e));
     if (rClash) {
       const rTeacher = db().teachers.find((t) => t.teacherId === rClash.teacherId);
       return { status: 409, error: `Room conflict — Room ${entry.room} is already booked on ${entry.day} ${rClash.startTime}–${rClash.endTime} for "${rClash.subject}" (${rClash.department} / ${rClash.session} / ${rClash.shift}, teacher ${rTeacher ? rTeacher.name : rClash.teacherId}) within that period.` };
@@ -4946,7 +5007,7 @@ async function generateLecturesForEntry(entry, shared = null) {
           offeringId: entry.offeringId || null, teachingAssignmentId: entry.teachingAssignmentId || null,
           period: entry.period ?? null, lectureType: entry.lectureType || 'Theory',
           teacherId: entry.teacherId, teacherName: entry.teacherName,
-          startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null,
+          startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null, roomId: entry.roomId || null,
           ...(entry.demoData ? { demoData: true, demoSource: entry.demoSource || 'college-timetable-2026' } : {}),
         };
         for (const [k, v] of Object.entries(fields)) if (String(mine[k] ?? '') !== String(v ?? '')) patch[k] = v;
@@ -4972,7 +5033,7 @@ async function generateLecturesForEntry(entry, shared = null) {
         offeringId: entry.offeringId || null, teachingAssignmentId: entry.teachingAssignmentId || null,
         period: entry.period ?? null, lectureType: entry.lectureType || 'Theory',
         ...(entry.demoData ? { demoData: true, demoSource: entry.demoSource || 'college-timetable-2026' } : {}),
-        timetableId: entry.id, startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null,
+        timetableId: entry.id, startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null, roomId: entry.roomId || null,
         status: 'Scheduled',
         openedBy: null, openedAt: null, closedBy: null, closedAt: null,
         closeSummary: null, cancelReason: null, reopenHistory: [],
@@ -5104,8 +5165,13 @@ app.get('/api/timetable', ah(async (req, res) => {
   for (const f of ['teacherId', 'department', 'programme', 'session', 'semester', 'shift']) {
     if (q[f]) list = list.filter((e) => String(e[f] || '') === String(q[f]));
   }
+  const approvalQueue = timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'pending');
   res.json({ ok: true, timetable: list, publications: timetablePublications().slice(-20).reverse(),
-    draftCount: timetableList().filter((e) => e.active !== false && !entryPublished(e)).length });
+    draftCount: timetableList().filter((e) => e.active !== false && !entryPublished(e)).length,
+    approvalRequired: timetableApprovalRequired(),
+    approvalQueue: { pending: approvalQueue, pendingCount: approvalQueue.length,
+      approvedCount: timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'approved').length,
+      rejectedCount: timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'rejected').length } });
 }));
 
 /* Phase 10D: published timetable for the signed-in teacher/student.
@@ -5158,13 +5224,127 @@ app.post('/api/timetable/archive', ah(async (req, res) => {
   res.json({ ok: true, archived: targets.length });
 }));
 
+/* ===== Phase B (feature 7): timetable approval queue =====
+   Draft -> submit for approval (pending) -> approve / reject with
+   reason + approver recorded -> publish. A pending or rejected
+   entry can NEVER publish. Backward compatibility: entries that
+   predate the queue (approvalStatus null, incl. already-published
+   ones) and never-submitted drafts keep publishing exactly as
+   before, so the existing Admin/HOD workflow does not break; set
+   TIMETABLE_APPROVAL_REQUIRED=true to make approval mandatory for
+   every draft publish (owner decision, off by default). Editing a
+   submitted/approved/rejected entry resets it to not-submitted —
+   approval never silently covers changed content. */
+const timetableApprovalRequired = () => String(process.env.TIMETABLE_APPROVAL_REQUIRED ?? '').trim().toLowerCase() === 'true';
+function approvalHistoryPush(entry, action, req, reason) {
+  if (!Array.isArray(entry.approvalHistory)) entry.approvalHistory = [];
+  entry.approvalHistory.push({ action, by: req.actor.name || req.actor.id, byId: req.actor.id, at: new Date().toISOString(), reason: reason || null });
+}
+app.post('/api/timetable/submit-approval', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
+  if (!ids || !ids.length) return res.status(400).json({ ok: false, error: 'Choose draft timetable entries to submit for approval.' });
+  const targets = timetableList().filter((e) => ids.includes(e.id));
+  if (targets.length !== ids.length) return res.status(404).json({ ok: false, error: 'Some timetable entries were not found.' });
+  const bad = targets.find((e) => e.active === false || e.status !== 'draft');
+  if (bad) return res.status(409).json({ ok: false, error: `Entry ${bad.id} (${bad.subject}) is not an active draft — only drafts go through approval.` });
+  const already = targets.find((e) => e.approvalStatus === 'pending');
+  if (already) return res.status(409).json({ ok: false, error: `Entry ${already.id} (${already.subject}) is already pending approval.` });
+  const now = new Date().toISOString();
+  for (const e of targets) {
+    e.approvalStatus = 'pending';
+    e.approvalSubmittedBy = req.actor.name || req.actor.id;
+    e.approvalSubmittedById = req.actor.id;
+    e.approvalSubmittedAt = now;
+    e.approvalDecidedBy = null; e.approvalDecidedById = null; e.approvalDecidedAt = null; e.approvalDecisionReason = null;
+    approvalHistoryPush(e, 'submitted', req, String((req.body && req.body.reason) || '').trim() || null);
+  }
+  await addAudit({ type: 'timetable-approval-submit', ...auditActor(req),
+    reason: `Timetable submitted for approval: ${targets.length} entr${targets.length === 1 ? 'y' : 'ies'} (${targets.slice(0, 8).map((e) => `${e.subject} ${e.day} ${e.startTime}`).join('; ')})` });
+  notifyAdmins({ type: 'timetable-approval-pending', title: 'Timetable approval pending',
+    message: `${targets.length} timetable entr${targets.length === 1 ? 'y is' : 'ies are'} waiting for approval in Timetable Management.`,
+    relatedId: targets[0].id });
+  store.persist();
+  res.json({ ok: true, submitted: targets.length, entries: targets });
+}));
+
+app.post('/api/timetable/approval-decision', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
+  const action = String((req.body && req.body.action) || '').trim().toLowerCase();
+  const reason = String((req.body && req.body.reason) || '').trim();
+  if (!ids || !ids.length) return res.status(400).json({ ok: false, error: 'Choose pending timetable entries to decide.' });
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
+  if (action === 'reject' && !reason) return res.status(400).json({ ok: false, error: 'A reason is required when rejecting a timetable entry — the submitter must know what to fix.' });
+  const targets = timetableList().filter((e) => ids.includes(e.id));
+  if (targets.length !== ids.length) return res.status(404).json({ ok: false, error: 'Some timetable entries were not found.' });
+  const bad = targets.find((e) => e.approvalStatus !== 'pending' || e.status !== 'draft' || e.active === false);
+  if (bad) return res.status(409).json({ ok: false, error: `Entry ${bad.id} (${bad.subject}) is not pending approval (current: ${bad.approvalStatus || 'not submitted'}).` });
+  if (action === 'approve') {
+    /* Approval means "fit to publish": re-validate every entry and
+       refuse on critical conflicts, exactly like publish does. */
+    for (const e of targets) {
+      const v = await validateTimetable({ ...e, status: 'published' }, e.id);
+      if (v.error) return res.status(v.status).json({ ok: false, error: `Cannot approve ${e.id} (${e.subject}, ${e.day} ${e.startTime}): ${v.error}` });
+    }
+    const conflicts = ttConflictScan(timetableList())
+      .filter((c) => c.severity === 'critical'
+        && ((c.entryId && targets.some((d) => d.id === c.entryId)) || (c.entryIds || []).some((id) => targets.some((d) => d.id === id))));
+    if (conflicts.length) {
+      return res.status(409).json({ ok: false, error: `Cannot approve — ${conflicts.length} critical conflict(s): ${conflicts.slice(0, 3).map((c) => c.message).join(' ')}`, conflicts });
+    }
+  }
+  const now = new Date().toISOString();
+  const submitters = new Set();
+  for (const e of targets) {
+    e.approvalStatus = action === 'approve' ? 'approved' : 'rejected';
+    e.approvalDecidedBy = req.actor.name || req.actor.id;
+    e.approvalDecidedById = req.actor.id;
+    e.approvalDecidedAt = now;
+    e.approvalDecisionReason = reason || null;
+    approvalHistoryPush(e, action === 'approve' ? 'approved' : 'rejected', req, reason || null);
+    if (e.approvalSubmittedById) submitters.add(e.approvalSubmittedById);
+  }
+  await addAudit({ type: `timetable-approval-${action}`, ...auditActor(req),
+    reason: `Timetable ${action === 'approve' ? 'approved' : 'rejected'}: ${targets.length} entr${targets.length === 1 ? 'y' : 'ies'} (${targets.slice(0, 8).map((e) => `${e.subject} ${e.day} ${e.startTime}`).join('; ')})${reason ? ` — ${reason}` : ''}` });
+  for (const submitterId of submitters) {
+    if (submitterId === req.actor.id) continue;
+    notify({ userId: submitterId, userRole: 'admin', type: 'timetable-approval-decided',
+      title: `Timetable ${action === 'approve' ? 'approved' : 'rejected'}`,
+      message: `${targets.length} timetable entr${targets.length === 1 ? 'y was' : 'ies were'} ${action === 'approve' ? 'approved and can now be published' : 'rejected'}${reason ? `: ${reason}` : ''}.`,
+      relatedId: targets[0].id });
+  }
+  store.persist();
+  res.json({ ok: true, decided: targets.length, approvalStatus: action === 'approve' ? 'approved' : 'rejected', entries: targets });
+}));
+
 app.post('/api/timetable/publish', ah(async (req, res) => {
   invalidateDataView();
   if (!requireAdmin(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
-  const drafts = timetableList().filter((e) => e.active !== false && (e.status || 'published') === 'draft'
+  let drafts = timetableList().filter((e) => e.active !== false && (e.status || 'published') === 'draft'
     && (!ids || ids.includes(e.id)));
-  if (!drafts.length) return res.status(400).json({ ok: false, error: 'No draft timetable entries to publish.' });
+  /* Phase B approval gate: pending/rejected never publishes. An
+     explicit selection containing one is refused whole (nothing
+     half-publishes); publish-all skips them and reports the skip.
+     With TIMETABLE_APPROVAL_REQUIRED=true, only approved drafts
+     publish at all. Legacy/never-submitted drafts are unaffected
+     while the flag is off (backward compatibility). */
+  const approvalBlocked = (e) => e.approvalStatus === 'pending' || e.approvalStatus === 'rejected'
+    || (timetableApprovalRequired() && e.approvalStatus !== 'approved');
+  const blocked = drafts.filter(approvalBlocked);
+  let skippedApproval = 0;
+  if (blocked.length && ids) {
+    return res.status(409).json({ ok: false, code: 'APPROVAL_REQUIRED',
+      error: `Cannot publish — ${blocked.length} entr${blocked.length === 1 ? 'y is' : 'ies are'} ${blocked[0].approvalStatus === 'rejected' ? 'rejected' : blocked[0].approvalStatus === 'pending' ? 'still pending approval' : 'not approved'} (${blocked.slice(0, 5).map((e) => `${e.id} ${e.subject}`).join('; ')}). Approve ${blocked.length === 1 ? 'it' : 'them'} in the approval queue first.`,
+      blockedIds: blocked.map((e) => e.id) });
+  }
+  if (blocked.length) { skippedApproval = blocked.length; drafts = drafts.filter((e) => !approvalBlocked(e)); }
+  if (!drafts.length) return res.status(400).json({ ok: false, error: skippedApproval
+    ? 'No publishable draft timetable entries — the drafts are pending approval, rejected, or not approved.'
+    : 'No draft timetable entries to publish.' });
   for (const e of drafts) {
     const v = await validateTimetable({ ...e, status: 'published' }, e.id);
     if (v.error) return res.status(v.status).json({ ok: false, error: `Cannot publish ${e.id} (${e.subject}, ${e.day} ${e.startTime}): ${v.error}` });
@@ -5194,7 +5374,11 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
     entryIds: drafts.map((e) => e.id), count: drafts.length,
     scopeKeys, version,
     reason: String((req.body && req.body.reason) || '').trim() || null,
-    approvedBy: String((req.body && req.body.approvedBy) || '').trim() || null,
+    approvedBy: String((req.body && req.body.approvedBy) || '').trim()
+      || ([...new Set(drafts.map((e) => e.approvalDecidedBy).filter(Boolean))].join(', ') || null),
+    approvals: drafts.map((e) => ({ entryId: e.id, approvalStatus: e.approvalStatus || null,
+      submittedBy: e.approvalSubmittedBy || null, decidedBy: e.approvalDecidedBy || null,
+      decidedAt: e.approvalDecidedAt || null, decisionReason: e.approvalDecisionReason || null })),
   };
   timetablePublications().push(publication);
   await addAudit({
@@ -5237,7 +5421,7 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
     }
   }
   store.persist();
-  res.json({ ok: true, publication, published: drafts.length, generation: gen, notifiedStudents: notifiedStudents.size });
+  res.json({ ok: true, publication, published: drafts.length, generation: gen, notifiedStudents: notifiedStudents.size, skippedApproval });
 }));
 
 app.post('/api/timetable', ah(async (req, res) => {
@@ -5248,6 +5432,9 @@ app.post('/api/timetable', ah(async (req, res) => {
   db().counters.timetable = (db().counters.timetable || 0) + 1;
   const entry = { id: `TT-${db().counters.timetable}`, ...v.entry,
     status: v.entry.status || 'published', revision: 1, revisions: [],
+    approvalStatus: (v.entry.status || 'published') === 'draft' ? 'not-submitted' : null,
+    approvalHistory: [], approvalSubmittedBy: null, approvalSubmittedById: null, approvalSubmittedAt: null,
+    approvalDecidedBy: null, approvalDecidedById: null, approvalDecidedAt: null, approvalDecisionReason: null,
     publishedAt: (v.entry.status || 'published') === 'published' ? new Date().toISOString() : null,
     publishedBy: (v.entry.status || 'published') === 'published' ? (req.actor.name || req.actor.id) : null,
     active: true, createdAt: new Date().toISOString() };
@@ -5268,7 +5455,7 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
   const v = await validateTimetable(req.body || {}, entry.id);
   if (v.error) return res.status(v.status).json({ ok: false, error: v.error });
   const changed = [];
-  for (const f of ['department', 'programme', 'session', 'semester', 'shift', 'subject', 'subjectId', 'subjectCode', 'groupId', 'groupName', 'offeringId', 'teachingAssignmentId', 'teacherId', 'teacherName', 'day', 'startTime', 'endTime', 'room', 'effectiveFrom', 'effectiveTo', 'period', 'lectureType']) {
+  for (const f of ['department', 'programme', 'session', 'semester', 'shift', 'subject', 'subjectId', 'subjectCode', 'groupId', 'groupName', 'offeringId', 'teachingAssignmentId', 'teacherId', 'teacherName', 'day', 'startTime', 'endTime', 'room', 'roomId', 'effectiveFrom', 'effectiveTo', 'period', 'lectureType']) {
     if (String(entry[f] ?? '') !== String(v.entry[f] ?? '')) changed.push(f);
   }
   /* Phase 10D revision history: editing a PUBLISHED entry snapshots
@@ -5281,8 +5468,22 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
     entry.revision = (Number(entry.revision) || 1) + 1;
   }
   const keepStatus = entry.status;
+  const keepApproval = { approvalStatus: entry.approvalStatus ?? null, approvalHistory: entry.approvalHistory || [],
+    approvalSubmittedBy: entry.approvalSubmittedBy || null, approvalSubmittedById: entry.approvalSubmittedById || null,
+    approvalSubmittedAt: entry.approvalSubmittedAt || null, approvalDecidedBy: entry.approvalDecidedBy || null,
+    approvalDecidedById: entry.approvalDecidedById || null, approvalDecidedAt: entry.approvalDecidedAt || null,
+    approvalDecisionReason: entry.approvalDecisionReason || null };
   Object.assign(entry, v.entry);
   entry.status = keepStatus;
+  Object.assign(entry, keepApproval);
+  /* Phase B: changed content voids a pending/approved/rejected
+     decision — it must be submitted and decided again. */
+  if (changed.length && ['pending', 'approved', 'rejected'].includes(entry.approvalStatus)) {
+    approvalHistoryPush(entry, 'reset-by-edit', req, `Edited (${changed.join(', ')}) after ${entry.approvalStatus} — approval reset`);
+    entry.approvalStatus = 'not-submitted';
+    entry.approvalDecidedBy = null; entry.approvalDecidedById = null;
+    entry.approvalDecidedAt = null; entry.approvalDecisionReason = null;
+  }
   if (changed.length) {
     await addAudit({
       type: wasPublished ? 'timetable-revision' : 'timetable-update', ...auditActor(req),
@@ -5375,7 +5576,7 @@ function ttConflictScan(entries) {
       if (a.teacherId && a.teacherId === b.teacherId && !split) {
         conflicts.push({ severity: 'critical', type: 'teacher-clash', entryIds: [a.id, b.id], message: `Teacher ${a.teacherName || a.teacherId} is already assigned to ${a.subject} (${a.programme} Sem ${a.semester}) during this period (${when}); ${b.subject} (${b.programme} Sem ${b.semester}) clashes.` });
       }
-      if (a.room && ttSame(a.room, b.room) && !split) {
+      if ((a.room || a.roomId) && sameClassroom(a, b) && !split) {
         conflicts.push({ severity: 'critical', type: 'room-clash', entryIds: [a.id, b.id], message: `Room ${a.room} is already occupied on ${when} by ${a.subject} (${a.programme} Sem ${a.semester}); ${b.subject} (${b.programme} Sem ${b.semester}) clashes.` });
       }
       if (a.department === b.department && a.programme === b.programme && a.session === b.session
@@ -6163,6 +6364,507 @@ app.post('/api/lectures/:id/reassign', ah(async (req, res) => {
   });
   store.persist();
   res.json({ ok: true, lecture: updated });
+}));
+
+/* ===== Phase B (features 8 + 9): makeup lectures, rescheduling,
+   teacher leave self-service and lecture rescheduling requests =====
+   - Makeup: staff create a one-off Scheduled lecture (teacher only
+     for his own assigned class; Admin/HOD for a chosen teacher).
+   - Reschedule (direct): Admin/HOD move a Scheduled lecture.
+     Teachers do not move lectures directly — they file a
+     rescheduling REQUEST and Admin/HOD decide (feature 9), so the
+     timetable never changes under students without a decision.
+   - Teacher leave: teacher applies for himself; Admin/HOD decide
+     with a coverage/substitute note; approval marks teacher
+     attendance Leave for dates not already marked otherwise.
+   Every path conflict-checks (teacher / class / classroom-by-ID),
+   audit-logs, and notifies the affected teacher + class students.
+   History is preserved: a rescheduled lecture keeps its original
+   slot in rescheduleHistory; nothing is deleted. */
+
+async function lectureSlotConflicts(candidate, excludeId = null) {
+  const conflicts = [];
+  if (!candidate.date || !candidate.startTime || !candidate.endTime) return conflicts;
+  const lectures = await records.listLectures();
+  for (const l of lectures) {
+    if (l.id === excludeId || l.date !== candidate.date) continue;
+    if (lectureStatus(l) === 'Cancelled') continue;
+    if (!l.startTime || !l.endTime) continue;
+    if (!(l.startTime < candidate.endTime && candidate.startTime < l.endTime)) continue;
+    const split = groupsDisjoint(l, candidate);
+    const when = `${candidate.date} ${l.startTime}–${l.endTime}`;
+    if (l.teacherId === candidate.teacherId && !split) {
+      conflicts.push({ type: 'teacher-clash', lectureId: l.id,
+        message: `Teacher conflict — ${candidate.teacherName || candidate.teacherId} already has "${l.subject}" on ${when}.` });
+    }
+    if (l.department === candidate.department && (l.programme || '') === (candidate.programme || '')
+      && l.session === candidate.session && (l.semester || '') === (candidate.semester || '')
+      && l.shift === candidate.shift && !split) {
+      conflicts.push({ type: 'class-clash', lectureId: l.id,
+        message: `Class conflict — this class already has "${l.subject}" on ${when}.` });
+    }
+    if ((candidate.room || candidate.roomId) && sameClassroom(l, candidate) && !split) {
+      conflicts.push({ type: 'room-clash', lectureId: l.id,
+        message: `Room conflict — Room ${candidate.room || candidate.roomId} is already booked on ${when} for "${l.subject}" (${l.teacherName || l.teacherId}).` });
+    }
+  }
+  return conflicts;
+}
+function notifyLectureClass(lecture, payload) {
+  for (const st of (db().students || [])) {
+    if (st.active === false || !stats.sameScope(lecture, st)) continue;
+    notify({ userId: st.id, userRole: 'student', ...payload, relatedId: lecture.id });
+  }
+}
+function slotFieldsError(b) {
+  const date = String(b.date || '').trim();
+  const startTime = String(b.startTime || '').trim();
+  const endTime = String(b.endTime || '').trim();
+  if (!isDateStr(date)) return { error: 'Date must be a valid date (YYYY-MM-DD).' };
+  if (!isTimeStr(startTime) || !isTimeStr(endTime)) return { error: 'Start and end times must be in 24-hour HH:MM format.' };
+  if (endTime <= startTime) return { error: 'End time must be after start time.' };
+  return { date, startTime, endTime };
+}
+
+/* Create a makeup lecture. Body: either basedOnLectureId (scope,
+   subject, teacher, group copied from that lecture) or explicit
+   scope fields; plus date/startTime/endTime/room|roomId/reason. */
+app.post('/api/lectures/makeup', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  const b = req.body || {};
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for a makeup lecture (for example: lecture missed due to a holiday).' });
+  const slot = slotFieldsError(b);
+  if (slot.error) return res.status(400).json({ ok: false, error: slot.error });
+  let base = null;
+  if (b.basedOnLectureId) {
+    base = await records.getLectureById(String(b.basedOnLectureId));
+    if (!base) return res.status(404).json({ ok: false, error: 'The lecture this makeup is based on was not found.' });
+  }
+  const teacherId = req.actor.role === 'teacher' ? req.actor.id
+    : String(b.teacherId || (base && base.teacherId) || '').trim();
+  const teacher = db().teachers.find((t) => t.teacherId === teacherId);
+  if (!teacher) return res.status(400).json({ ok: false, error: `Teacher "${teacherId}" does not exist — choose the makeup teacher.` });
+  if (teacher.active === false) return res.status(400).json({ ok: false, error: `Teacher ${teacher.name} (${teacherId}) is deactivated and cannot take a makeup lecture.` });
+  const scope = {
+    department: String(b.department || (base && base.department) || '').trim(),
+    programme: String(b.programme || b.program || (base && base.programme) || '').trim(),
+    session: String(b.session || (base && base.session) || '').trim(),
+    semester: String(b.semester || (base && base.semester) || '').trim(),
+    shift: canonicalShiftName(b.shift || (base && base.shift) || ''),
+    subject: String(b.subject || (base && base.subject) || '').trim(),
+    groupId: String(b.groupId || (base && base.groupId) || '').trim() || null,
+    groupName: String(b.groupName || (base && base.groupName) || '').trim(),
+  };
+  for (const f of ['department', 'session', 'shift', 'subject']) {
+    if (!scope[f]) return res.status(400).json({ ok: false, error: `Missing field: ${f} — base the makeup on an existing lecture or send the full class scope.` });
+  }
+  if (req.actor.role === 'teacher') {
+    if (base && base.teacherId !== req.actor.id) {
+      return res.status(403).json({ ok: false, error: 'That lecture belongs to another teacher — a makeup for it is created by that teacher or the Admin/HOD.' });
+    }
+    if (!scopeAssigned(req.actor.record, { ...scope, date: slot.date }, await loadTeachingAssignments())) {
+      return res.status(403).json({ ok: false, error: 'This class is not in your assigned classes — ask the Super Admin to update your assignments.' });
+    }
+    if (!actorCan(req, 'canCreateLectures')) {
+      return res.status(403).json({ ok: false, error: 'Creating lectures directly is switched off for your account — ask the Admin/HOD to schedule the makeup.' });
+    }
+  }
+  const roomRef = resolveRoomRef({ roomId: b.roomId || b.classroomId, room: b.room !== undefined ? b.room : (base && base.room) });
+  if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+  const subject = (base && base.subjectId ? db().subjects.find((x) => x.id === base.subjectId) : null)
+    || db().subjects.find((x) => x.name === scope.subject) || null;
+  const candidate = {
+    ...scope, teacherId, teacherName: teacher.name,
+    date: slot.date, startTime: slot.startTime, endTime: slot.endTime,
+    room: roomRef.room || null, roomId: roomRef.roomId,
+  };
+  const conflicts = await lectureSlotConflicts(candidate);
+  if (conflicts.length) {
+    return res.status(409).json({ ok: false, error: `Cannot schedule the makeup — ${conflicts.map((c) => c.message).join(' ')}`, conflicts });
+  }
+  const doc = {
+    id: `LEC-${++db().counters.lecture}`,
+    ...candidate,
+    subjectId: subject ? subject.id : (base && base.subjectId) || null,
+    subjectCode: (subject && subject.code) || (base && base.subjectCode) || '',
+    offeringId: (base && base.offeringId) || null,
+    teachingAssignmentId: (base && base.teachingAssignmentId) || null,
+    period: null, lectureType: (base && base.lectureType) || 'Theory',
+    timetableId: null, kind: 'makeup',
+    makeupOf: base ? base.id : null, makeupReason: reason,
+    status: 'Scheduled', openedBy: null, openedAt: null, closedBy: null, closedAt: null,
+    closeSummary: null, cancelReason: null, reopenHistory: [], rescheduleHistory: [],
+    createdBy: req.actor.id, createdByName: req.actor.name || req.actor.id, createdAt: new Date().toISOString(),
+  };
+  let lecture;
+  try {
+    const created = await records.createLecture(doc);
+    if (!created.created) {
+      return res.status(409).json({ ok: false, error: 'A lecture for this class, subject, teacher and date already exists — a second same-day lecture for the same subject cannot be created until lecture identity carries the time slot (migration plan, owner approval pending). Choose another date, or reschedule the existing lecture.' });
+    }
+    lecture = created.lecture;
+  } catch (err) {
+    if (err && err.code === 11000) return res.status(409).json({ ok: false, error: 'A lecture for this class, subject, teacher and date already exists.' });
+    throw err;
+  }
+  await backfillLeaveForLecture(lecture);
+  await addAudit({ type: 'lecture-makeup-create', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: `Makeup lecture created: ${lecture.subject} on ${lecture.date} ${lecture.startTime}–${lecture.endTime}${lecture.room ? `, Room ${lecture.room}` : ''} for ${teacher.name} (${teacherId})${base ? ` (based on ${base.id}, ${base.date})` : ''} — ${reason}` });
+  if (teacherId !== req.actor.id) {
+    notify({ userId: teacherId, userRole: 'teacher', type: 'lecture-makeup', title: 'Makeup lecture scheduled',
+      message: `A makeup ${lecture.subject} lecture is scheduled on ${lecture.date} ${lecture.startTime}–${lecture.endTime}${lecture.room ? ` in Room ${lecture.room}` : ''}. See My Lectures.`, relatedId: lecture.id });
+  }
+  notifyLectureClass(lecture, { type: 'lecture-makeup', title: 'Makeup lecture scheduled',
+    message: `A makeup ${lecture.subject} lecture is scheduled on ${lecture.date} ${lecture.startTime}–${lecture.endTime}${lecture.room ? ` in Room ${lecture.room}` : ''}.` });
+  store.persist();
+  res.json({ ok: true, lecture });
+}));
+
+/* Shared reschedule engine (direct Admin action + approved teacher
+   request). Returns { lecture } or { status, error, conflicts }. */
+async function performLectureReschedule(req, lecture, slot, roomRef, reason) {
+  const status = lectureStatus(lecture);
+  if (status !== 'Scheduled') {
+    return { status: 409, error: `A ${status.toLowerCase()} lecture cannot be rescheduled — only a Scheduled lecture can move.` };
+  }
+  const recs = await records.attendanceForLecture(lecture.id);
+  if (recs.length) return { status: 409, error: 'This lecture already has attendance records — it cannot be moved.' };
+  const candidate = { ...lecture, date: slot.date, startTime: slot.startTime, endTime: slot.endTime,
+    room: roomRef.room || null, roomId: roomRef.roomId };
+  const conflicts = await lectureSlotConflicts(candidate, lecture.id);
+  if (conflicts.length) {
+    return { status: 409, error: `Cannot reschedule — ${conflicts.map((c) => c.message).join(' ')}`, conflicts };
+  }
+  const history = [...(Array.isArray(lecture.rescheduleHistory) ? lecture.rescheduleHistory : []),
+    { from: { date: lecture.date, startTime: lecture.startTime || null, endTime: lecture.endTime || null, room: lecture.room || null, roomId: lecture.roomId || null },
+      to: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime, room: roomRef.room || null, roomId: roomRef.roomId },
+      by: req.actor.id, byName: req.actor.name || req.actor.id, at: new Date().toISOString(), reason }];
+  let updated;
+  try {
+    updated = await records.updateLecture(lecture.id, {
+      date: slot.date, startTime: slot.startTime, endTime: slot.endTime,
+      room: roomRef.room || null, roomId: roomRef.roomId, rescheduleHistory: history,
+    });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return { status: 409, error: 'Another lecture for this class, subject, teacher and date already exists — this lecture cannot move to that date.' };
+    }
+    throw err;
+  }
+  await backfillLeaveForLecture(updated);
+  await addAudit({ type: 'lecture-reschedule', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(updated),
+    reason: `Lecture rescheduled: ${lecture.subject} ${lecture.date} ${lecture.startTime || ''}–${lecture.endTime || ''} → ${slot.date} ${slot.startTime}–${slot.endTime}${roomRef.room ? `, Room ${roomRef.room}` : ''} — ${reason}` });
+  if (lecture.teacherId !== req.actor.id) {
+    notify({ userId: lecture.teacherId, userRole: 'teacher', type: 'lecture-rescheduled', title: 'Lecture rescheduled',
+      message: `Your ${lecture.subject} lecture moved from ${lecture.date} to ${slot.date} ${slot.startTime}–${slot.endTime}${roomRef.room ? ` in Room ${roomRef.room}` : ''}. See My Lectures.`, relatedId: lecture.id });
+  }
+  notifyLectureClass(updated, { type: 'lecture-rescheduled', title: 'Lecture rescheduled',
+    message: `The ${lecture.subject} lecture moved from ${lecture.date} to ${slot.date} ${slot.startTime}–${slot.endTime}${roomRef.room ? ` in Room ${roomRef.room}` : ''}.` });
+  store.persist();
+  return { lecture: updated };
+}
+
+/* Direct reschedule — Admin/HOD only. Teachers use the request
+   flow below so a move is always decided, never silent. */
+app.post('/api/lectures/:id/reschedule', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const lecture = await records.getLectureById(req.params.id);
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found' });
+  const b = req.body || {};
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required to reschedule a lecture.' });
+  const slot = slotFieldsError({ date: b.date || lecture.date, startTime: b.startTime || lecture.startTime, endTime: b.endTime || lecture.endTime });
+  if (slot.error) return res.status(400).json({ ok: false, error: slot.error });
+  const roomRef = resolveRoomRef({ roomId: b.roomId || b.classroomId, room: b.room !== undefined ? b.room : lecture.room },
+    { allowInactiveId: lecture.roomId || null });
+  if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+  const out = await performLectureReschedule(req, lecture, slot, roomRef, reason);
+  if (out.error) return res.status(out.status).json({ ok: false, error: out.error, conflicts: out.conflicts || undefined });
+  res.json({ ok: true, lecture: out.lecture });
+}));
+
+/* ---- Teacher leave self-service (feature 9) ---- */
+function teacherLeavesList() {
+  if (!Array.isArray(db().teacherLeaves)) db().teacherLeaves = [];
+  return db().teacherLeaves;
+}
+function rescheduleRequestsList() {
+  if (!Array.isArray(db().lectureRescheduleRequests)) db().lectureRescheduleRequests = [];
+  return db().lectureRescheduleRequests;
+}
+const TEACHER_LEAVE_TYPES = ['Sick Leave', 'Casual Leave', 'Emergency Leave', 'Other'];
+
+app.get('/api/teacher-leaves', ah(async (req, res) => {
+  if (req.actor.role === 'teacher') {
+    return res.json({ ok: true, leaves: teacherLeavesList().filter((l) => l.teacherId === req.actor.id).slice().reverse() });
+  }
+  if (!requireAdmin(req, res)) return;
+  const q = req.query || {};
+  let list = teacherLeavesList().slice().reverse();
+  if (q.status) list = list.filter((l) => l.status === String(q.status));
+  if (q.teacherId) list = list.filter((l) => l.teacherId === String(q.teacherId));
+  res.json({ ok: true, leaves: list });
+}));
+
+app.post('/api/teacher-leaves', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor || req.actor.role !== 'teacher') {
+    return res.status(403).json({ ok: false, error: 'Only a teacher can apply for his own leave.' });
+  }
+  const b = req.body || {};
+  const teacher = req.actor.record;
+  const fromDate = String(b.fromDate || '').trim();
+  const toDate = String(b.toDate || '').trim();
+  const reason = String(b.reason || '').trim();
+  if (!isDateStr(fromDate) || !isDateStr(toDate)) return res.status(400).json({ ok: false, error: 'From and To dates must be valid dates (YYYY-MM-DD).' });
+  if (toDate < fromDate) return res.status(400).json({ ok: false, error: 'To Date cannot be before From Date.' });
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for leave.' });
+  const conflict = teacherLeavesList().find((l) => l.teacherId === teacher.teacherId
+    && (l.status === 'Pending' || l.status === 'Approved')
+    && l.fromDate <= toDate && fromDate <= l.toDate);
+  if (conflict) {
+    return res.status(409).json({ ok: false, error: `These dates overlap your ${conflict.status.toLowerCase()} leave application from ${conflict.fromDate} to ${conflict.toDate}.`, conflict: { id: conflict.id, status: conflict.status, fromDate: conflict.fromDate, toDate: conflict.toDate } });
+  }
+  let substitute = null;
+  const substituteTeacherId = String(b.substituteTeacherId || '').trim() || null;
+  if (substituteTeacherId) {
+    substitute = db().teachers.find((t) => t.teacherId === substituteTeacherId) || null;
+    if (!substitute) return res.status(400).json({ ok: false, error: `Substitute teacher "${substituteTeacherId}" does not exist.` });
+    if (substitute.teacherId === teacher.teacherId) return res.status(400).json({ ok: false, error: 'You cannot name yourself as your own substitute.' });
+    if (substitute.active === false) return res.status(400).json({ ok: false, error: `Substitute teacher ${substitute.name} is deactivated.` });
+  }
+  /* Affected lectures are computed server-side from the teacher's
+     own Scheduled/Open lectures in the range — never trusted from
+     the client — so the approver sees the real coverage need. */
+  const affected = (await records.listLectures())
+    .filter((l) => l.teacherId === teacher.teacherId && l.date >= fromDate && l.date <= toDate
+      && ['Scheduled', 'Open'].includes(lectureStatus(l)))
+    .map((l) => ({ lectureId: l.id, subject: l.subject, date: l.date, startTime: l.startTime || null, endTime: l.endTime || null, room: l.room || null }));
+  if (!db().counters) db().counters = {};
+  db().counters.teacherLeave = (db().counters.teacherLeave || 0) + 1;
+  const leave = {
+    id: `TLV-${db().counters.teacherLeave}`,
+    teacherId: teacher.teacherId, teacherName: teacher.name, department: teacher.department || '',
+    leaveType: TEACHER_LEAVE_TYPES.includes(b.leaveType) ? b.leaveType : 'Other',
+    fromDate, toDate,
+    totalDays: Math.round((new Date(`${toDate}T12:00:00Z`) - new Date(`${fromDate}T12:00:00Z`)) / 86400000) + 1,
+    reason, coverageNote: String(b.coverageNote || '').trim().slice(0, 500),
+    substituteTeacherId, substituteTeacherName: substitute ? substitute.name : '',
+    affectedLectures: affected,
+    status: 'Pending', appliedOn: todayStr(), appliedAt: new Date().toISOString(),
+    decidedBy: '', decidedById: '', decidedAt: '', decisionReason: '', decisionHistory: [],
+  };
+  teacherLeavesList().push(leave);
+  await addAudit({ type: 'teacher-leave-submitted', ...auditActor(req),
+    reason: `Teacher leave applied: ${teacher.name} (${teacher.teacherId}) ${leave.leaveType} ${fromDate} to ${toDate} (${affected.length} lecture(s) affected)` });
+  notifyAdmins({ type: 'teacher-leave-submitted', title: 'Teacher leave application',
+    message: `${teacher.name} (${teacher.teacherId}) applied for ${leave.leaveType} from ${fromDate} to ${toDate}. ${affected.length} lecture(s) are affected.`,
+    relatedId: leave.id });
+  store.persist();
+  res.json({ ok: true, leave });
+}));
+
+app.post('/api/teacher-leaves/:id/withdraw', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor || req.actor.role !== 'teacher') return res.status(403).json({ ok: false, error: 'Only the teacher can withdraw his own leave application.' });
+  const leave = teacherLeavesList().find((l) => l.id === req.params.id && l.teacherId === req.actor.id);
+  if (!leave) return res.status(404).json({ ok: false, error: 'Leave application not found.' });
+  if (leave.status !== 'Pending') return res.status(409).json({ ok: false, error: `This leave has already been ${leave.status.toLowerCase()} — only a pending application can be withdrawn.` });
+  leave.status = 'Withdrawn'; leave.withdrawnAt = new Date().toISOString();
+  await addAudit({ type: 'teacher-leave-withdraw', ...auditActor(req),
+    reason: `Teacher leave withdrawn: ${leave.teacherName} (${leave.teacherId}) ${leave.fromDate} to ${leave.toDate}` });
+  notifyAdmins({ type: 'teacher-leave-withdrawn', title: 'Teacher leave withdrawn',
+    message: `${leave.teacherName} (${leave.teacherId}) withdrew his leave application (${leave.fromDate} to ${leave.toDate}).`, relatedId: leave.id });
+  store.persist();
+  res.json({ ok: true, leave });
+}));
+
+app.post('/api/teacher-leaves/:id/decision', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const leave = teacherLeavesList().find((l) => l.id === req.params.id);
+  if (!leave) return res.status(404).json({ ok: false, error: 'Leave application not found.' });
+  if (leave.status !== 'Pending') return res.status(409).json({ ok: false, error: `This leave has already been ${leave.status.toLowerCase()} — it cannot be decided again.` });
+  const b = req.body || {};
+  const decision = String(b.status || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
+  const reason = String(b.reason || '').trim();
+  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a teacher leave application — tell the teacher why.' });
+  /* The approver may set/adjust coverage at decision time. */
+  if (b.coverageNote !== undefined) leave.coverageNote = String(b.coverageNote || '').trim().slice(0, 500);
+  if (b.substituteTeacherId !== undefined) {
+    const subId = String(b.substituteTeacherId || '').trim() || null;
+    if (subId) {
+      const sub = db().teachers.find((t) => t.teacherId === subId) || null;
+      if (!sub) return res.status(400).json({ ok: false, error: `Substitute teacher "${subId}" does not exist.` });
+      if (sub.teacherId === leave.teacherId) return res.status(400).json({ ok: false, error: 'The teacher cannot be his own substitute.' });
+      if (sub.active === false) return res.status(400).json({ ok: false, error: `Substitute teacher ${sub.name} is deactivated.` });
+      leave.substituteTeacherId = sub.teacherId; leave.substituteTeacherName = sub.name;
+    } else { leave.substituteTeacherId = null; leave.substituteTeacherName = ''; }
+  }
+  leave.status = decision;
+  leave.decidedBy = req.actor.name || req.actor.id;
+  leave.decidedById = req.actor.id;
+  leave.decidedAt = new Date().toISOString();
+  leave.decisionReason = reason;
+  if (!Array.isArray(leave.decisionHistory)) leave.decisionHistory = [];
+  leave.decisionHistory.push({ decision, by: leave.decidedBy, byId: req.actor.id, at: leave.decidedAt, reason });
+  /* Approval marks teacher attendance Leave for each date in range
+     that is not already marked Present/Late/Absent — an existing
+     mark is history and is never silently overwritten; those dates
+     are reported back so the office can reconcile them openly. */
+  const markedLeaveDates = []; const skippedDates = [];
+  if (decision === 'Approved') {
+    const teacher = db().teachers.find((t) => t.teacherId === leave.teacherId) || {};
+    for (let date = leave.fromDate; date <= leave.toDate; date = addDays(date, 1)) {
+      const existing = await records.getTeacherAttendance(leave.teacherId, date);
+      if (existing && existing.status !== 'Leave') { skippedDates.push({ date, status: existing.status }); continue; }
+      if (existing) { markedLeaveDates.push(date); continue; }
+      if (!db().counters) db().counters = {};
+      db().counters.teacherAttendance = (db().counters.teacherAttendance || 0) + 1;
+      const now = new Date().toISOString();
+      await records.createTeacherAttendance({
+        id: `TATT-${db().counters.teacherAttendance}`, teacherId: leave.teacherId,
+        teacherName: leave.teacherName, department: teacher.department || leave.department || '',
+        date, status: 'Leave', remarks: `Approved teacher leave ${leave.id}`,
+        markedBy: req.actor.id, markedByName: req.actor.name || req.actor.id, markedAt: now, updatedAt: now, history: [],
+      });
+      markedLeaveDates.push(date);
+    }
+  }
+  await addAudit({ type: 'teacher-leave-decision', ...auditActor(req),
+    reason: `Teacher leave ${decision.toLowerCase()}: ${leave.teacherName} (${leave.teacherId}) ${leave.fromDate} to ${leave.toDate}${leave.substituteTeacherName ? ` — substitute ${leave.substituteTeacherName} (${leave.substituteTeacherId})` : ''}${leave.coverageNote ? ` — coverage: ${leave.coverageNote}` : ''}${reason ? ` — ${reason}` : ''}${skippedDates.length ? ` — already-marked dates left unchanged: ${skippedDates.map((x) => `${x.date} (${x.status})`).join(', ')}` : ''}` });
+  notify({ userId: leave.teacherId, userRole: 'teacher', type: 'teacher-leave-decided',
+    title: `Leave ${decision.toLowerCase()}`,
+    message: `Your ${leave.leaveType} application (${leave.fromDate} to ${leave.toDate}) was ${decision.toLowerCase()} by ${leave.decidedBy}.${reason ? ` ${reason}` : ''}${leave.coverageNote ? ` Coverage: ${leave.coverageNote}` : ''}`,
+    relatedId: leave.id });
+  if (decision === 'Approved' && leave.substituteTeacherId) {
+    notify({ userId: leave.substituteTeacherId, userRole: 'teacher', type: 'teacher-leave-coverage',
+      title: 'Lecture coverage requested',
+      message: `You are named as substitute for ${leave.teacherName} (${leave.fromDate} to ${leave.toDate}). ${leave.coverageNote || 'Please coordinate with the Admin/HOD office.'}`,
+      relatedId: leave.id });
+  }
+  store.persist();
+  res.json({ ok: true, leave, markedLeaveDates, skippedDates });
+}));
+
+/* ---- Lecture rescheduling requests (feature 9) ---- */
+app.get('/api/lecture-reschedule-requests', ah(async (req, res) => {
+  if (req.actor.role === 'teacher') {
+    return res.json({ ok: true, requests: rescheduleRequestsList().filter((r) => r.teacherId === req.actor.id).slice().reverse() });
+  }
+  if (!requireAdmin(req, res)) return;
+  const q = req.query || {};
+  let list = rescheduleRequestsList().slice().reverse();
+  if (q.status) list = list.filter((r) => r.status === String(q.status));
+  res.json({ ok: true, requests: list });
+}));
+
+app.post('/api/lecture-reschedule-requests', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor || req.actor.role !== 'teacher') {
+    return res.status(403).json({ ok: false, error: 'Only a teacher files a lecture rescheduling request — Admin/HOD reschedule directly from Lectures.' });
+  }
+  const b = req.body || {};
+  const lecture = await records.getLectureById(String(b.lectureId || ''));
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found.' });
+  if (lecture.teacherId !== req.actor.id) return res.status(403).json({ ok: false, error: 'This lecture is not assigned to you.' });
+  if (lectureStatus(lecture) !== 'Scheduled') {
+    return res.status(409).json({ ok: false, error: `A ${lectureStatus(lecture).toLowerCase()} lecture cannot be rescheduled — only a Scheduled lecture can move.` });
+  }
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for a rescheduling request.' });
+  const slot = slotFieldsError({ date: b.date || lecture.date, startTime: b.startTime || lecture.startTime, endTime: b.endTime || lecture.endTime });
+  if (slot.error) return res.status(400).json({ ok: false, error: slot.error });
+  const roomRef = resolveRoomRef({ roomId: b.roomId || b.classroomId, room: b.room !== undefined ? b.room : lecture.room },
+    { allowInactiveId: lecture.roomId || null });
+  if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+  if (slot.date === lecture.date && slot.startTime === lecture.startTime && slot.endTime === lecture.endTime
+    && (roomRef.roomId || null) === (lecture.roomId || null) && (roomRef.room || null) === (lecture.room || null)) {
+    return res.status(400).json({ ok: false, error: 'The proposed slot is the same as the current slot — choose a different date, time or room.' });
+  }
+  const dup = rescheduleRequestsList().find((r) => r.lectureId === lecture.id && r.status === 'Pending');
+  if (dup) return res.status(409).json({ ok: false, error: 'A rescheduling request for this lecture is already pending — withdraw it before filing another.', request: dup });
+  const candidate = { ...lecture, date: slot.date, startTime: slot.startTime, endTime: slot.endTime, room: roomRef.room || null, roomId: roomRef.roomId };
+  const conflicts = await lectureSlotConflicts(candidate, lecture.id);
+  if (conflicts.length) {
+    return res.status(409).json({ ok: false, error: `The proposed slot clashes — ${conflicts.map((c) => c.message).join(' ')} Choose another slot.`, conflicts });
+  }
+  if (!db().counters) db().counters = {};
+  db().counters.rescheduleRequest = (db().counters.rescheduleRequest || 0) + 1;
+  const request = {
+    id: `RSR-${db().counters.rescheduleRequest}`,
+    lectureId: lecture.id, subject: lecture.subject,
+    teacherId: req.actor.id, teacherName: req.actor.name || req.actor.id,
+    from: { date: lecture.date, startTime: lecture.startTime || null, endTime: lecture.endTime || null, room: lecture.room || null, roomId: lecture.roomId || null },
+    to: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime, room: roomRef.room || null, roomId: roomRef.roomId },
+    reason, status: 'Pending', requestedAt: new Date().toISOString(),
+    decidedBy: '', decidedById: '', decidedAt: '', decisionReason: '',
+  };
+  rescheduleRequestsList().push(request);
+  await addAudit({ type: 'lecture-reschedule-request', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: `Rescheduling requested: ${lecture.subject} ${lecture.date} ${lecture.startTime || ''}–${lecture.endTime || ''} → ${slot.date} ${slot.startTime}–${slot.endTime}${roomRef.room ? `, Room ${roomRef.room}` : ''} — ${reason}` });
+  notifyAdmins({ type: 'lecture-reschedule-request', title: 'Lecture rescheduling request',
+    message: `${request.teacherName} asked to move ${lecture.subject} from ${lecture.date} to ${slot.date} ${slot.startTime}–${slot.endTime}. Decide it in Leave Requests / Lectures.`,
+    relatedId: request.id });
+  store.persist();
+  res.json({ ok: true, request });
+}));
+
+app.post('/api/lecture-reschedule-requests/:id/withdraw', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor || req.actor.role !== 'teacher') return res.status(403).json({ ok: false, error: 'Only the teacher can withdraw his own rescheduling request.' });
+  const request = rescheduleRequestsList().find((r) => r.id === req.params.id && r.teacherId === req.actor.id);
+  if (!request) return res.status(404).json({ ok: false, error: 'Rescheduling request not found.' });
+  if (request.status !== 'Pending') return res.status(409).json({ ok: false, error: `This request has already been ${request.status.toLowerCase()} — only a pending request can be withdrawn.` });
+  request.status = 'Withdrawn'; request.withdrawnAt = new Date().toISOString();
+  await addAudit({ type: 'lecture-reschedule-withdraw', ...auditActor(req), lectureId: request.lectureId,
+    reason: `Rescheduling request withdrawn: ${request.subject} (${request.from.date} → ${request.to.date})` });
+  store.persist();
+  res.json({ ok: true, request });
+}));
+
+app.post('/api/lecture-reschedule-requests/:id/decision', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const request = rescheduleRequestsList().find((r) => r.id === req.params.id);
+  if (!request) return res.status(404).json({ ok: false, error: 'Rescheduling request not found.' });
+  if (request.status !== 'Pending') return res.status(409).json({ ok: false, error: `This request has already been ${request.status.toLowerCase()} — it cannot be decided again.` });
+  const b = req.body || {};
+  const decision = String(b.status || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
+  const reason = String(b.reason || '').trim();
+  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a rescheduling request — tell the teacher why.' });
+  let lecture = null;
+  if (decision === 'Approved') {
+    lecture = await records.getLectureById(request.lectureId);
+    if (!lecture) return res.status(404).json({ ok: false, error: 'The lecture no longer exists — the request cannot be approved.' });
+    /* Conflicts are re-checked at decision time: the slot may have
+       been taken since the request was filed. A clash leaves the
+       request Pending (409) rather than forcing the move. */
+    const out = await performLectureReschedule(req, lecture,
+      { date: request.to.date, startTime: request.to.startTime, endTime: request.to.endTime },
+      { room: request.to.room || '', roomId: request.to.roomId || null },
+      reason || request.reason);
+    if (out.error) return res.status(out.status).json({ ok: false, error: out.error, conflicts: out.conflicts || undefined });
+    lecture = out.lecture;
+  }
+  request.status = decision;
+  request.decidedBy = req.actor.name || req.actor.id;
+  request.decidedById = req.actor.id;
+  request.decidedAt = new Date().toISOString();
+  request.decisionReason = reason;
+  await addAudit({ type: 'lecture-reschedule-decision', ...auditActor(req), lectureId: request.lectureId,
+    reason: `Rescheduling request ${decision.toLowerCase()}: ${request.subject} ${request.from.date} → ${request.to.date} ${request.to.startTime}–${request.to.endTime}${reason ? ` — ${reason}` : ''}` });
+  notify({ userId: request.teacherId, userRole: 'teacher', type: 'lecture-reschedule-decided',
+    title: `Rescheduling ${decision.toLowerCase()}`,
+    message: `Your request to move ${request.subject} to ${request.to.date} ${request.to.startTime}–${request.to.endTime} was ${decision.toLowerCase()} by ${request.decidedBy}.${reason ? ` ${reason}` : ''}`,
+    relatedId: request.id });
+  store.persist();
+  res.json({ ok: true, request, lecture });
 }));
 
 /* ----------------------------- Lectures ----------------------------- */
@@ -7281,6 +7983,13 @@ function daData() {
     if (!Array.isArray(d[k])) d[k] = [];
   }
   if (!d.counters) d.counters = {};
+  /* Phase B privacy: raw student coordinates are never retained.
+     Older builds kept dev.lastCheckInLocation for the movement
+     check; purge it on sight (the movement check now uses only
+     classroom-centre distance + time, no student fix). */
+  for (const dev of d.studentDevices) {
+    if (dev && dev.lastCheckInLocation !== undefined) delete dev.lastCheckInLocation;
+  }
   return d;
 }
 function daSettings() {
@@ -7291,9 +8000,12 @@ function daSettings() {
     attestationPolicy: s.attestationPolicy === 'required' ? 'required' : 'limited-allowed',
     countsAsPresent: s.countsAsPresent !== false,
     geofence: {
-      normalAccuracyM: Math.min(100, Math.max(1, Number(s.geofence && s.geofence.normalAccuracyM) || 5)),
+      /* Owner GPS policy ceilings (Phase B): accuracy <= 5 m and
+         fix age <= 30 s for a Verified decision — stored settings
+         above the ceiling (legacy rows) are clamped, never honoured. */
+      normalAccuracyM: Math.min(5, Math.max(1, Number(s.geofence && s.geofence.normalAccuracyM) || 5)),
       pendingAccuracyM: Math.min(200, Math.max(2, Number(s.geofence && s.geofence.pendingAccuracyM) || 25)),
-      maxFixAgeSeconds: Math.min(600, Math.max(5, Number(s.geofence && s.geofence.maxFixAgeSeconds) || 30)),
+      maxFixAgeSeconds: Math.min(30, Math.max(5, Number(s.geofence && s.geofence.maxFixAgeSeconds) || 30)),
       maxSpeedMps: Math.min(300, Math.max(5, Number(s.geofence && s.geofence.maxSpeedMps) || 60)),
     },
     checkInWindow: {
@@ -7348,6 +8060,38 @@ function daVerifySignature(publicKeyPem, message, signatureB64) {
   } catch { return false; }
 }
 const daChallengeMessage = (c) => `rollsync-digital-checkin:v1:${c.id}:${c.studentId}:${c.deviceId}:${c.lectureId}:${c.sessionId}:${c.nonce}:${c.expiresAt}`;
+/* Phase B: the check-in signature binds the submitted location.
+   The device signs challengeMessage + ':loc:' + SHA-256(canonical
+   location), so a signed challenge cannot be paired with a
+   different (spoofed/swapped) fix by anyone relaying it, and a
+   no-location check-in is explicitly signed as such. Canonical
+   form is shared verbatim with the client (DigitalAttendance.jsx):
+   loc:v1:<lat 7dp>:<lng 7dp>:<accuracy 1dp>:<capturedAt>:<mock 0/1>
+   or loc:v1:none. The digest is verified, never stored with coords. */
+function daCanonicalLocation(location) {
+  if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) return 'loc:v1:none';
+  const acc = Number.isFinite(Number(location.accuracyM)) ? Number(location.accuracyM).toFixed(1) : 'nan';
+  return `loc:v1:${Number(location.latitude).toFixed(7)}:${Number(location.longitude).toFixed(7)}:${acc}:${String(location.capturedAt || '')}:${location.mock === true ? 1 : 0}`;
+}
+const daLocationDigest = (location) => crypto.createHash('sha256').update(daCanonicalLocation(location)).digest('hex');
+const daCheckInMessage = (challenge, location) => `${daChallengeMessage(challenge)}:loc:${daLocationDigest(location)}`;
+/* Phase B duplicate/concurrent check-in guard (app level): one
+   in-flight check-in per student per instance, serialised, so two
+   simultaneous submissions (double-tap, retry storm, two tabs)
+   cannot both pass the idempotency/decision checks. Cross-instance
+   DB uniqueness needs the collections migration in
+   migrationPlan.js — owner approval pending, not run here. The
+   official attendance record already has a DB unique index on
+   (lectureId, studentId) in records.js. */
+const daCheckInLocks = new Map();
+function daWithCheckInLock(studentId, fn) {
+  const prev = daCheckInLocks.get(studentId) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.then(() => {}, () => {});
+  daCheckInLocks.set(studentId, tail);
+  tail.then(() => { if (daCheckInLocks.get(studentId) === tail) daCheckInLocks.delete(studentId); });
+  return run;
+}
 
 /* ---- Status (any signed-in role; honest flag state) ---- */
 app.get('/api/digital-attendance/status', ah(async (req, res) => {
@@ -7355,7 +8099,9 @@ app.get('/api/digital-attendance/status', ah(async (req, res) => {
   const out = {
     ok: true, digitalAttendanceEnabled: daEnabled(),
     dynamicQrActive: dqEnabled(), qrCardsActive: true,
-    attestation: { playIntegrityConfigured: attestation.playIntegrityConfigured(), appAttestConfigured: attestation.appAttestConfigured() },
+    attestation: { playIntegrityConfigured: attestation.playIntegrityConfigured(), appAttestConfigured: attestation.appAttestConfigured(),
+      status: (attestation.playIntegrityConfigured() || attestation.appAttestConfigured()) ? 'configured-unverified' : 'not-configured',
+      note: 'Play Integrity / App Attest are not configured yet — devices are Limited Trust and attestation is never claimed as proof of presence.' },
     settings: daSettings(),
     note: 'Verified Digital Attendance verifies the student account and registered device. It does not by itself prove physical classroom presence.',
   };
@@ -7479,18 +8225,20 @@ app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => 
 /* ---- GPS classroom geofence (owner addendum) ----
    Admin-configured classroom coordinates; the student app reads
    FOREGROUND location only at check-in (no background tracking).
-   Server computes geodesic (haversine) distance. Accuracy policy:
-   <= normalAccuracyM (default 10 m) normal; up to pendingAccuracyM
-   (default 25 m) Pending; worse = inconclusive Pending. Stale fixes
-   are rejected asking for a fresh one. Mock-location / impossible
-   movement flags go to Under Review. Minimal retention: decisions
-   store distance + accuracy + result only, never raw coordinates;
-   the device keeps only its last check-in point (overwritten) for
-   the movement check. Honest limitation: GPS indoors is imprecise
+   Server computes geodesic (haversine) distance. Owner policy:
+   Verified iff accuracy <= 5 m, fix age <= 30 s, and
+   distance + accuracy <= radius, against the fence bound to the
+   lecture's unique classroom ID. No fence / ambiguous fence /
+   missing, stale or poor fix = Pending, never Verified.
+   Mock-location / impossible movement flags go to Under Review.
+   Minimal retention: decisions store distance + accuracy + result
+   only; raw student coordinates are never stored anywhere (the
+   movement check keeps only the previous classroom centre id +
+   time). Honest limitation: GPS indoors is imprecise
    and spoofable on some devices — evidence, not proof of presence.
    Same feature flag: OFF until real-device classroom testing. */
 const daGeofenceView = (g) => g && ({
-  id: g.id, name: g.name, building: g.building || '', floor: g.floor || '', room: g.room || '',
+  id: g.id, name: g.name, building: g.building || '', floor: g.floor || '', room: g.room || '', roomId: g.roomId || null,
   latitude: g.latitude, longitude: g.longitude, radiusM: g.radiusM,
   department: g.department || '', policy: g.policy, status: g.status,
   createdAt: g.createdAt, updatedAt: g.updatedAt || null,
@@ -7501,58 +8249,86 @@ function daHaversineM(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
-function daGeofenceForLecture(lecture) {
-  const active = daData().classroomGeofences.filter((g) => g.status === 'Active');
-  if (lecture.room) {
-    const byRoom = active.find((g) => String(g.room || '').trim().toLowerCase() === String(lecture.room).trim().toLowerCase());
-    if (byRoom) return byRoom;
+/* Phase B audit — classroom matching is by UNIQUE CLASSROOM ID
+   only (lecture.roomId, or the classroom the teacher bound when
+   starting the session). The old room-NAME match and the
+   department fallback are removed: a department-wide fence could
+   "verify" a student in the wrong room, and a shared room label
+   picked whichever fence came first. No ID, no fence, or several
+   active fences for one classroom = not configured / ambiguous,
+   and the decision fails closed to Pending — never Verified. */
+function daClassroomIdFor(lecture, session) {
+  return (session && (session.classroomId || session.roomId)) || (lecture && lecture.roomId) || null;
+}
+function daGeofenceForLecture(lecture, session) {
+  const classroomId = daClassroomIdFor(lecture, session);
+  if (!classroomId) return { fence: null, classroomId: null };
+  const active = daData().classroomGeofences.filter((g) => g.status === 'Active' && g.roomId === classroomId);
+  if (active.length > 1) return { fence: null, classroomId, ambiguous: active.map((g) => g.id) };
+  if (active.length === 1) return { fence: active[0], classroomId };
+  /* Academic Setup classroom centre pin, matched by the same ID. */
+  const room = academicList('rooms').find((r) => r.id === classroomId && r.active !== false
+    && Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+  if (room) {
+    return { classroomId, fence: { id: room.id, name: room.name, room: room.name, roomId: room.id,
+      latitude: room.latitude, longitude: room.longitude, radiusM: room.radiusM || 10, policy: 'required', status: 'Active' } };
   }
-  const byDept = active.find((g) => g.department && g.department === lecture.department);
-  if (byDept) return byDept;
-  /* Academic Setup → Classrooms centre pin fallback. */
-  if (lecture.room && db().academic && Array.isArray(db().academic.rooms)) {
-    const room = db().academic.rooms.find((r) => r.active !== false
-      && String(r.name).trim().toLowerCase() === String(lecture.room).trim().toLowerCase()
-      && Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
-    if (room) return { id: room.id, name: room.name, room: room.name, latitude: room.latitude, longitude: room.longitude, radiusM: room.radiusM || 10, policy: 'required', status: 'Active' };
-  }
+  return { fence: null, classroomId };
+}
+function daFenceCentreById(id) {
+  if (!id) return null;
+  const g = daData().classroomGeofences.find((x) => x.id === id);
+  if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude)) return { latitude: g.latitude, longitude: g.longitude };
+  const room = academicList('rooms').find((r) => r.id === id);
+  if (room && Number.isFinite(room.latitude) && Number.isFinite(room.longitude)) return { latitude: room.latitude, longitude: room.longitude };
   return null;
 }
-/* Evaluate one foreground fix. Returns
-   { result: 'inside'|'outside'|'pending'|'inconclusive'|'review'|'missing'|'stale'|'not-configured',
-     distanceM, accuracyM, geofenceId, reason } */
-function daEvaluateGeofence(lecture, dev, location) {
+/* Evaluate one foreground fix against the owner GPS policy:
+   Verified ('inside') iff a unique classroom fence exists AND the
+   fix is fresh (<= 30 s) AND accuracy <= 5 m AND
+   distance + accuracy <= radius. Everything else — no fence,
+   ambiguous fence, missing/invalid/stale fix, poor accuracy,
+   boundary overlap — is Pending (or Outside/Review where the fix
+   positively proves it). There is no path from "not configured"
+   to Verified. */
+function daEvaluateGeofence(lecture, dev, location, session) {
   const settings = daSettings().geofence;
-  const fence = daGeofenceForLecture(lecture);
-  if (!fence) return { result: 'not-configured', reason: 'No classroom geofence configured for this lecture.' };
-  const base = { geofenceId: fence.id, radiusM: fence.radiusM };
+  const { fence, classroomId, ambiguous } = daGeofenceForLecture(lecture, session);
+  if (ambiguous) return { result: 'ambiguous', classroomId, reason: `Several active geofences are configured for this classroom (${ambiguous.join(', ')}) — Pending until the Admin/HOD keeps exactly one.` };
+  if (!fence) return { result: 'not-configured', classroomId, reason: classroomId
+    ? 'No classroom geofence is configured for this classroom — Pending (GPS cannot verify this check-in).'
+    : 'This lecture has no classroom ID, so no geofence can match it — Pending (GPS cannot verify this check-in).' };
+  const base = { geofenceId: fence.id, classroomId, radiusM: fence.radiusM };
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude)))
-    return { ...base, result: fence.policy === 'required' ? 'missing' : 'not-configured', reason: 'Location was not provided at check-in.' };
+    return { ...base, result: 'missing', reason: 'Location was not provided at check-in — Pending.' };
   const lat = Number(location.latitude); const lng = Number(location.longitude);
   const accuracyM = Number(location.accuracyM);
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || !Number.isFinite(accuracyM) || accuracyM < 0)
-    return { ...base, result: 'inconclusive', reason: 'Location fix was invalid.' };
+    return { ...base, result: 'inconclusive', reason: 'Location fix was invalid — Pending.' };
   const capturedAt = Date.parse(location.capturedAt || '');
   if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > settings.maxFixAgeSeconds * 1000 || capturedAt - Date.now() > 60000)
-    return { ...base, result: 'stale', accuracyM: Math.round(accuracyM), reason: 'Location fix is stale — a fresh foreground location is required.' };
+    return { ...base, result: 'stale', accuracyM: Math.round(accuracyM), reason: `Location fix is stale (older than ${settings.maxFixAgeSeconds} s) — a fresh foreground location is required. Pending.` };
   const distanceM = Math.round(daHaversineM(lat, lng, fence.latitude, fence.longitude));
   const out = { ...base, distanceM, accuracyM: Math.round(accuracyM) };
   if (location.mock === true)
     return { ...out, result: 'review', reason: 'Mock location flagged by the device — sent for review.' };
-  const last = dev.lastCheckInLocation;
-  if (last && Number.isFinite(last.latitude)) {
-    const movedM = daHaversineM(lat, lng, last.latitude, last.longitude);
-    const seconds = Math.max(1, (Date.now() - Date.parse(last.at)) / 1000);
-    if (movedM / seconds > settings.maxSpeedMps && movedM > 500)
-      return { ...out, result: 'review', reason: 'Impossible movement since the last check-in — sent for review.' };
+  /* Impossible-movement check WITHOUT storing the student fix:
+     only the previous classroom centre + time are kept on the
+     device record (admin-configured coordinates, not the
+     student's). Centre-to-centre distance is a lower bound on
+     travel, so this only flags clearly impossible jumps. */
+  const last = dev && dev.lastCheckIn;
+  if (last && last.geofenceId && last.geofenceId !== fence.id) {
+    const prevCentre = daFenceCentreById(last.geofenceId);
+    if (prevCentre) {
+      const movedM = daHaversineM(fence.latitude, fence.longitude, prevCentre.latitude, prevCentre.longitude);
+      const seconds = Math.max(1, (Date.now() - Date.parse(last.at)) / 1000);
+      if (movedM / seconds > settings.maxSpeedMps && movedM > 500)
+        return { ...out, result: 'review', reason: 'Impossible movement since the last check-in — sent for review.' };
+    }
   }
-  /* Final owner rules: Verified iff accuracy <= preferred (5 m)
-     AND fresh AND distance + accuracy <= radius. Accuracy worse
-     than preferred, boundary overlap, stale or unavailable fix =
-     Pending. Outside Geofence iff fresh + sufficient accuracy AND
-     distance - accuracy > radius. */
   if (accuracyM > settings.normalAccuracyM)
-    return { ...out, result: 'pending', reason: `GPS accuracy ${Math.round(accuracyM)} m is worse than the preferred ${settings.normalAccuracyM} m — Pending.` };
+    return { ...out, result: 'pending', reason: `GPS accuracy ${Math.round(accuracyM)} m is worse than the required ${settings.normalAccuracyM} m — Pending.` };
   if (distanceM + accuracyM <= fence.radiusM)
     return { ...out, result: 'inside', reason: `Location-based attendance verified (${distanceM} m from classroom centre + ${Math.round(accuracyM)} m accuracy within ${fence.radiusM} m radius).` };
   if (distanceM - accuracyM > fence.radiusM)
@@ -7578,18 +8354,30 @@ app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return res.status(400).json({ ok: false, error: 'Longitude must be between -180 and 180.' });
   if (!Number.isFinite(radiusM) || radiusM < 3 || radiusM > 500) return res.status(400).json({ ok: false, error: 'Radius must be between 3 and 500 metres (default 10).' });
   const policy = ['required', 'optional'].includes(String(b.policy || '')) ? String(b.policy) : 'required';
+  /* Phase B: a fence binds to ONE classroom by unique ID. A fence
+     without a classroom ID could never match honestly (the old
+     name/department matching is removed), so it is refused here
+     instead of silently never verifying. Legacy fences keep
+     working only after an Admin binds them via PUT roomId. */
+  const roomRef = resolveRoomRef({ roomId: b.roomId || b.classroomId, room: b.room });
+  if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+  if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) for this geofence — GPS matching uses the unique classroom ID, never the room name or department alone. Add the room in Academic Setup first if it is missing.' });
   const d = daData();
+  const status = b.status === 'Inactive' ? 'Inactive' : 'Active';
+  if (status === 'Active' && d.classroomGeofences.some((g) => g.status === 'Active' && g.roomId === roomRef.roomId)) {
+    return res.status(409).json({ ok: false, error: `Classroom ${roomRef.room} already has an active geofence — deactivate or edit that one instead of creating a second (two active fences for one classroom would make every check-in ambiguous).` });
+  }
   d.counters.classroomGeofence = (d.counters.classroomGeofence || 0) + 1;
   const fence = {
     id: `GEO-${d.counters.classroomGeofence}`, name: name.slice(0, 120),
     building: String(b.building || '').slice(0, 80), floor: String(b.floor || '').slice(0, 40),
-    room: String(b.room || '').slice(0, 40), latitude, longitude, radiusM,
+    room: roomRef.room, roomId: roomRef.roomId, latitude, longitude, radiusM,
     department: String(b.department || '').slice(0, 120), policy,
-    status: b.status === 'Inactive' ? 'Inactive' : 'Active',
+    status,
     createdAt: new Date().toISOString(), updatedAt: null, createdBy: req.actor.id,
   };
   d.classroomGeofences.push(fence);
-  await addAudit({ type: 'digital-attendance-geofence-create', ...auditActor(req), reason: `Classroom geofence created: ${fence.name} (room ${fence.room || '—'}, radius ${radiusM} m, policy ${policy})` });
+  await addAudit({ type: 'digital-attendance-geofence-create', ...auditActor(req), reason: `Classroom geofence created: ${fence.name} (classroom ${fence.room} ${fence.roomId}, radius ${radiusM} m, policy ${policy})` });
   store.persist();
   res.json({ ok: true, geofence: daGeofenceView(fence) });
 }));
@@ -7601,6 +8389,10 @@ app.post('/api/digital-attendance/geofences/:id/:action', ah(async (req, res) =>
   if (!['activate', 'deactivate'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be activate or deactivate.' });
   const fence = daData().classroomGeofences.find((g) => g.id === String(req.params.id || ''));
   if (!fence) return res.status(404).json({ ok: false, error: 'Geofence not found.' });
+  if (action === 'activate' && fence.roomId
+    && daData().classroomGeofences.some((g) => g.id !== fence.id && g.status === 'Active' && g.roomId === fence.roomId)) {
+    return res.status(409).json({ ok: false, error: 'Another active geofence already covers this classroom — deactivate that one first.' });
+  }
   fence.status = action === 'activate' ? 'Active' : 'Inactive';
   fence.updatedAt = new Date().toISOString();
   await addAudit({ type: `digital-attendance-geofence-${action}`, ...auditActor(req), reason: `Classroom geofence ${fence.name} ${fence.status.toLowerCase()}.` });
@@ -7613,6 +8405,7 @@ app.post('/api/digital-attendance/geofences/:id/:action', ah(async (req, res) =>
 const daSessionView = (s) => s && ({
   id: s.id, lectureId: s.lectureId, date: s.date, teacherId: s.teacherId, subject: s.subject,
   status: s.status, startedAt: s.startedAt, closedAt: s.closedAt || null, scope: s.scope || {},
+  classroomId: s.classroomId || null, room: s.room || null,
 });
 function daSessionCounts(sessionId) {
   const list = daData().attendanceDecisions.filter((x) => x.sessionId === sessionId);
@@ -7636,10 +8429,23 @@ app.post('/api/digital-attendance/sessions', ah(async (req, res) => {
     return res.status(409).json({ ok: false, code: 'SESSION_CLOSED', session: daSessionView(existing), error: 'The digital attendance session for this lecture has already closed — it cannot be restarted.' });
   if (lectureStatus(lecture) !== 'Open')
     return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting digital attendance.' });
+  /* Phase B: the session may bind the exact classroom it is held
+     in (unique ID) — this is what GPS matching uses, falling back
+     to the lecture's own roomId. No classroom ID anywhere means
+     GPS check-ins stay Pending, never Verified. */
+  let classroomId = lecture.roomId || null;
+  let sessionRoom = lecture.room || null;
+  if ((req.body || {}).roomId || (req.body || {}).classroomId || (req.body || {}).room) {
+    const roomRef = resolveRoomRef({ roomId: (req.body || {}).roomId || (req.body || {}).classroomId, room: (req.body || {}).room });
+    if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+    if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) for this session — GPS matching uses the unique classroom ID.' });
+    classroomId = roomRef.roomId; sessionRoom = roomRef.room;
+  }
   d.counters.digitalSession = (d.counters.digitalSession || 0) + 1;
   const session = {
     id: `DAS-${d.counters.digitalSession}`, lectureId: lecture.id, date: lecture.date,
     teacherId: lecture.teacherId, subject: lecture.subject,
+    classroomId, room: sessionRoom,
     scope: { department: lecture.department, programme: lecture.programme || null, session: lecture.session, semester: lecture.semester || null, shift: lecture.shift, groupId: lecture.groupId || null },
     status: 'Open', startedAt: new Date().toISOString(), closedAt: null, startedBy: req.actor.id,
   };
@@ -7737,7 +8543,8 @@ app.post('/api/digital-attendance/check-in/challenge', ah(async (req, res) => {
   };
   d.attendanceChallenges.push(challenge);
   store.persist();
-  res.json({ ok: true, challengeId: challenge.id, message: daChallengeMessage(challenge), expiresAt, subject: lecture.subject, date: lecture.date });
+  res.json({ ok: true, challengeId: challenge.id, message: daChallengeMessage(challenge), expiresAt, subject: lecture.subject, date: lecture.date,
+    signing: 'Sign message + ":loc:" + SHA-256 hex of the canonical location (loc:v1:<lat 7dp>:<lng 7dp>:<accuracy 1dp>:<capturedAt>:<mock 0/1>, or loc:v1:none when no location).' });
 }));
 
 app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
@@ -7745,6 +8552,10 @@ app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
   if (!daRequireEnabled(res)) return;
   if (!req.actor || req.actor.role !== 'student')
     return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can check in.' });
+  /* Serialise this student's check-ins (see daWithCheckInLock). */
+  return daWithCheckInLock(req.actor.id, () => daHandleCheckIn(req, res));
+}));
+async function daHandleCheckIn(req, res) {
   const student = req.actor.record;
   const b = req.body || {};
   const idempotencyKey = String(b.idempotencyKey || '').slice(0, 128);
@@ -7774,12 +8585,18 @@ app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
   const lecture = await records.getLectureById(challenge.lectureId);
   if (!lecture || lectureStatus(lecture) !== 'Open' || !stats.sameScope(lecture, student))
     return reject(403, 'NOT_ELIGIBLE', 'You are not eligible for attendance in this lecture.');
-  if (!daVerifySignature(dev.publicKeyPem, daChallengeMessage(challenge), b.signature))
+  /* The signature must cover THIS location (or its explicit
+     absence) — a challenge signed for one fix cannot be replayed
+     with another. Legacy unbound signatures are refused: the
+     feature is still flag-OFF, so no live client breaks. */
+  if (!daVerifySignature(dev.publicKeyPem, daCheckInMessage(challenge, b.location || null), b.signature))
     return reject(401, 'BAD_SIGNATURE', 'Device authentication failed — check-in was not accepted.');
-  const geo = daEvaluateGeofence(lecture, dev, b.location || null);
+  const geo = daEvaluateGeofence(lecture, dev, b.location || null, session);
   challenge.consumedAt = new Date().toISOString();
-  if (b.location && Number.isFinite(Number(b.location.latitude)) && Number.isFinite(Number(b.location.longitude)))
-    dev.lastCheckInLocation = { latitude: Number(b.location.latitude), longitude: Number(b.location.longitude), at: new Date().toISOString() };
+  /* Privacy: store only which classroom fence + when (for the
+     impossible-movement check). Raw coordinates are never kept. */
+  if (geo.geofenceId) dev.lastCheckIn = { geofenceId: geo.geofenceId, classroomId: geo.classroomId || null, at: new Date().toISOString() };
+  delete dev.lastCheckInLocation;
   dev.lastAuthenticatedAt = new Date().toISOString();
   if (b.appVersion) dev.appVersion = String(b.appVersion).slice(0, 40);
   const att = await attestation.verifyAttestation(dev.platform, b.attestation || {}, challenge.nonce);
@@ -7787,11 +8604,19 @@ app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
   const settings = daSettings();
   const needsParticipation = settings.participationChallenges > 0;
   const attestationBlocks = settings.attestationPolicy === 'required' && att.status !== 'accepted';
-  let decisionStatus = (needsParticipation || attestationBlocks) ? 'Pending' : 'Digitally Verified';
+  /* FAIL-CLOSED (Phase B regression): Digitally Verified requires
+     a positively-inside GPS result. Not-configured, ambiguous,
+     missing, stale, poor-accuracy and boundary results are all
+     Pending — the previous code let 'not-configured' fall through
+     to Verified. */
+  let decisionStatus = 'Pending';
   if (geo.result === 'outside') decisionStatus = 'Outside Geofence';
   else if (geo.result === 'review') decisionStatus = 'Exception Under Review';
-  else if (['missing', 'pending', 'inconclusive', 'stale'].includes(geo.result)) decisionStatus = 'Pending';
-  const evidence = `Digital Check-in + Device Authentication + App Attestation (${att.status}, ${att.tier})${needsParticipation ? ' + Participation Challenge (pending)' : ''} + GPS Geofence (${geo.result}${geo.distanceM !== undefined ? `, ${geo.distanceM} m` : ''})`;
+  else if (geo.result === 'inside' && !needsParticipation && !attestationBlocks) decisionStatus = 'Digitally Verified';
+  const attestationEvidence = att.status === 'not-configured'
+    ? 'App Attestation: not configured (Limited Trust — not proof of presence)'
+    : `App Attestation (${att.status}, ${att.tier})`;
+  const evidence = `Digital Check-in + Device Authentication + ${attestationEvidence}${needsParticipation ? ' + Participation Challenge (pending)' : ''} + GPS Geofence (${geo.result}${geo.distanceM !== undefined ? `, ${geo.distanceM} m` : ''})`;
   let decision = d.attendanceDecisions.find((x) => x.lectureId === lecture.id && x.studentId === student.id);
   if (decision && decision.status === 'Digitally Verified') {
     store.persist();
@@ -7803,7 +8628,7 @@ app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
     d.attendanceDecisions.push(decision);
   }
   decision.status = decisionStatus; decision.evidence = evidence; decision.decidedAt = new Date().toISOString();
-  decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, reason: geo.reason };
+  decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, classroomId: geo.classroomId || null, reason: geo.reason };
   decision.participationRequired = needsParticipation ? settings.participationChallenges : 0;
   decision.participationDone = decision.participationDone || 0;
   d.counters.attendanceCheckIn = (d.counters.attendanceCheckIn || 0) + 1;
@@ -7855,7 +8680,7 @@ app.post('/api/digital-attendance/check-in', ah(async (req, res) => {
           ? `Check-in received — ${geo.reason}`
           : 'Check-in submitted — additional confirmation is required before attendance is finalized.',
   });
-}));
+}
 
 /* Participation challenge: unpredictable in-session confirmation.
    Teacher/Admin issues for a Pending decision; student signs. */
@@ -7908,14 +8733,23 @@ app.post('/api/digital-attendance/participation/respond', ah(async (req, res) =>
   if (Date.parse(challenge.expiresAt) < Date.now()) return res.status(410).json({ ok: false, code: 'CHALLENGE_EXPIRED', error: 'This confirmation challenge expired — your attendance stays Pending for review.' });
   const dev = d.studentDevices.find((x) => x.id === challenge.deviceId);
   if (!dev || dev.status === 'Revoked' || !dev.primary) return res.status(403).json({ ok: false, code: 'DEVICE_NOT_ACTIVE', error: 'Your registered attendance device is not active.' });
-  if (!daVerifySignature(dev.publicKeyPem, daChallengeMessage(challenge), (req.body || {}).signature))
+  if (!daVerifySignature(dev.publicKeyPem, daChallengeMessage(challenge), (req.body || {}).signature)) {
+    await daSecurityEvent(req, 'participation-rejected', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, lectureId: challenge.lectureId, reason: `Participation confirmation rejected (BAD_SIGNATURE) for ${student.name} (${student.collegeRoll})` });
+    store.persist();
     return res.status(401).json({ ok: false, code: 'BAD_SIGNATURE', error: 'Device authentication failed.' });
+  }
   challenge.consumedAt = new Date().toISOString();
   const decision = d.attendanceDecisions.find((x) => x.id === challenge.decisionId);
   if (!decision) { store.persist(); return res.status(404).json({ ok: false, error: 'Attendance decision not found.' }); }
   decision.participationDone = (decision.participationDone || 0) + 1;
   const settings = daSettings();
+  /* Phase B: a participation confirmation never overrides GPS.
+     It only completes a decision whose geofence result was
+     already positively 'inside'; a Pending caused by missing /
+     not-configured / poor GPS stays Pending for review. */
+  const gpsInside = decision.geofence && decision.geofence.result === 'inside';
   if (decision.status === 'Pending' && decision.participationDone >= (decision.participationRequired || 0)
+    && gpsInside
     && !(settings.attestationPolicy === 'required')) {
     decision.status = 'Digitally Verified'; decision.decidedAt = new Date().toISOString();
     decision.evidence = String(decision.evidence || '').replace('Participation Challenge (pending)', 'Participation Challenge (completed)');
@@ -8011,6 +8845,15 @@ app.put('/api/digital-attendance/geofences/:id', ah(async (req, res) => {
   if (b.policy !== undefined) {
     if (!['required', 'optional'].includes(String(b.policy))) return res.status(400).json({ ok: false, error: 'Policy must be required or optional.' });
     if (b.policy !== fence.policy) { changes.push(`policy: ${fence.policy} → ${b.policy}`); fence.policy = b.policy; }
+  }
+  if (b.roomId !== undefined || b.classroomId !== undefined) {
+    const roomRef = resolveRoomRef({ roomId: b.roomId || b.classroomId, room: b.room });
+    if (roomRef.error) return res.status(400).json({ ok: false, error: roomRef.error });
+    if (!roomRef.roomId) return res.status(400).json({ ok: false, error: 'Choose the exact classroom (roomId) — a geofence without a classroom ID cannot match any lecture.' });
+    if (fence.status === 'Active' && daData().classroomGeofences.some((g) => g.id !== fence.id && g.status === 'Active' && g.roomId === roomRef.roomId)) {
+      return res.status(409).json({ ok: false, error: 'Another active geofence already covers that classroom — deactivate that one first.' });
+    }
+    if (roomRef.roomId !== (fence.roomId || null)) { changes.push(`classroom: ${fence.room || '—'} (${fence.roomId || 'unbound'}) → ${roomRef.room} (${roomRef.roomId})`); fence.roomId = roomRef.roomId; fence.room = roomRef.room; }
   }
   fence.updatedAt = new Date().toISOString();
   await addAudit({ type: 'digital-attendance-geofence-update', ...auditActor(req), reason: `Classroom geofence ${fence.name} changed (${changes.join('; ') || 'no field changes'}): ${reason}` });
@@ -11776,7 +12619,8 @@ async function academicDependencies(kind, rec) {
     deps.students = db().students.filter((x) => x.groupId === rec.id).length;
   }
   if (kind === 'rooms') {
-    deps.timetable = timetableList().filter((e) => String(e.room || '').trim().toLowerCase() === String(rec.name).trim().toLowerCase()).length;
+    deps.timetable = timetableList().filter((e) => e.roomId ? e.roomId === rec.id
+      : String(e.room || '').trim().toLowerCase() === String(rec.name).trim().toLowerCase()).length;
   }
   /* Phase 10B: subject offerings referencing this record. */
   {
@@ -12013,7 +12857,12 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
   for (const f of editable) {
     if (b[f] === undefined) continue;
     const v = String(b[f] ?? '').trim();
-    if ((f === 'name' || (kind === 'subjects' && f === 'department')) && !v) {
+    /* Phase B: the subject catalogue is university-wide — a
+       subject is Name + Code + Type + Credit Hours, and its
+       department is optional legacy metadata. Clearing it on edit
+       is allowed (creation already allowed omitting it); only the
+       name itself can never be empty. */
+    if (f === 'name' && !v) {
       return res.status(400).json({ ok: false, error: `Field "${f}" cannot be empty.` });
     }
     /* Phase 6: a subject's assigned teacher is nullable (empty =
