@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
+import { deviceKeyPair } from '../deviceKey.js';
 
 /* Verified Digital Attendance (frontend).
    Device-bound student check-in: this device holds an ECDSA P-256
@@ -14,24 +15,11 @@ import { I, todayLocal } from './Dashboard.jsx';
    off, screens show an honest notice and Dynamic QR / QR ID card
    attendance remains the active method. */
 
-const KEY_STORE = 'rollsync_digital_device_key_v1';
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
-
-async function deviceKeyPair() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY_STORE) || 'null');
-    if (saved && saved.privateJwk && saved.publicSpki) {
-      const privateKey = await crypto.subtle.importKey('jwk', saved.privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
-      return { privateKey, publicSpki: saved.publicSpki };
-    }
-  } catch { /* regenerate below */ }
-  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const privateJwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
-  const publicSpki = b64(await crypto.subtle.exportKey('spki', pair.publicKey));
-  try { localStorage.setItem(KEY_STORE, JSON.stringify({ privateJwk, publicSpki })); } catch { /* private mode */ }
-  return { privateKey: pair.privateKey, publicSpki };
-}
+/* Device private key: non-extractable CryptoKey in IndexedDB
+   (client/src/deviceKey.js). Legacy localStorage JWK keys are
+   migrated in place — same key pair/public key, so existing
+   bindings keep working; the extractable copy is then removed. */
 /* WebCrypto ECDSA signatures are raw r||s; the server verifies DER. */
 function rawToDer(raw) {
   const bytes = new Uint8Array(raw);
