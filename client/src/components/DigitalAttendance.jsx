@@ -541,6 +541,17 @@ export function AdminDigitalDevices() {
           </p>
         )}
       </div>
+      {data && (data.proxyAlerts || []).length > 0 && (
+        <div className="card">
+          <h3>Proxy Alerts</h3>
+          {(data.proxyAlerts || []).map((a) => (
+            <div className="roster-item" key={a.id}>
+              <div><b>{a.studentName}</b> <span className="muted">{a.collegeRoll} · {new Date(a.at).toLocaleString()}</span><br />
+                <span className="muted">{a.reason}</span></div>
+            </div>
+          ))}
+        </div>
+      )}
       {pending.length > 0 && (
         <div className="card">
           <h3>Device Replacement Requests</h3>

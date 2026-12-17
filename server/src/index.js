@@ -8187,6 +8187,42 @@ async function daSecurityEvent(req, type, fields = {}) {
   if (d.deviceSecurityEvents.length > 5000) d.deviceSecurityEvents = d.deviceSecurityEvents.slice(-5000);
   await addAudit({ type: `digital-attendance-${type}`, ...(req && req.actor ? auditActor(req) : { actorRole: 'system', actorId: '', actorName: '' }), studentId: fields.studentId || '', studentName: fields.studentName || '', collegeRoll: fields.collegeRoll || '', reason: fields.reason || type });
 }
+
+/* Proxy alert (owner): bound-mobile misuse -> teacher + Admin/HOD
+   notification with student name/roll, bound student, time, reason.
+   Throttled 10 min per student+code+bound student (no spam, no
+   false alert on normal login/register/check-in). Audit via
+   daSecurityEvent type proxy-alert. */
+async function daProxyAlert(req, { student, boundDevice = null, code, reason, lecture = null }) {
+  try {
+    if (!student) return;
+    const boundStudent = boundDevice ? (db().students || []).find((x) => x.id === boundDevice.studentId) : null;
+    const boundName = boundStudent ? boundStudent.name : (boundDevice ? boundDevice.studentName || '' : '');
+    const boundRoll = boundStudent ? boundStudent.collegeRoll : (boundDevice ? boundDevice.collegeRoll || '' : '');
+    const key = `${student.id}:${code}:${boundDevice ? boundDevice.studentId : ''}`;
+    const d = daData();
+    const recent = (d.deviceSecurityEvents || []).some((e) => e.type === 'proxy-alert' && e.proxyKey === key
+      && Date.now() - Date.parse(e.at) < 10 * 60 * 1000);
+    const timePk = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
+    const message = `Proxy alert: ${student.name} (${student.collegeRoll}) ${reason}`
+      + (boundName ? ` Mobile is bound to ${boundName} (${boundRoll}).` : '')
+      + (lecture ? ` Lecture: ${lecture.subject} (${lecture.date}).` : '')
+      + ` Time: ${timePk} PKT. Attendance was refused.`;
+    await daSecurityEvent(req, 'proxy-alert', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      deviceId: boundDevice ? boundDevice.id : '', lectureId: lecture ? lecture.id : '', proxyKey: key, proxyCode: code,
+      boundStudentName: boundName, boundCollegeRoll: boundRoll, reason: message });
+    if (recent) return;
+    const payload = { type: 'proxy-alert', title: `Proxy alert — ${student.name}`, message, relatedId: boundDevice ? boundDevice.id : student.id };
+    notifyAdmins(payload);
+    await notifyAssignedTeachers(student, payload);
+    if (lecture && lecture.teacherId) {
+      const already = notificationsList().some((n) => n.type === 'proxy-alert' && n.userId === lecture.teacherId && n.message === message);
+      if (!already) notify({ ...payload, userId: lecture.teacherId, userRole: 'teacher' });
+    }
+    store.persist();
+  } catch (e) { console.error('proxy alert failed', e && e.message); }
+}
+
 /* Parse an ECDSA P-256 / Ed25519 public key (PEM or base64 SPKI DER).
    Returns { pem, keyObject } or null. Private keys never reach us. */
 function daParsePublicKey(input) {
@@ -8283,8 +8319,10 @@ app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
   if (!parsed) return res.status(400).json({ ok: false, error: 'A valid ECDSA P-256 or Ed25519 public key is required (PEM or base64 SPKI).' });
   const d = daData();
   const sameKey = d.studentDevices.find((x) => x.publicKeyPem === parsed.pem && x.status !== 'Revoked');
-  if (sameKey && sameKey.studentId !== student.id)
+  if (sameKey && sameKey.studentId !== student.id) {
+    await daProxyAlert(req, { student, boundDevice: sameKey, code: 'DEVICE_BOUND_OTHER_STUDENT', reason: 'tried to log in / register on another student\'s bound mobile.' });
     return res.status(409).json({ ok: false, code: 'DEVICE_BOUND_OTHER_STUDENT', error: 'This mobile is already bound to another student — one mobile can be used by only one student for attendance. Use your own registered mobile, or ask Admin/HOD for an approved device replacement.' });
+  }
   if (sameKey) return res.json({ ok: true, device: daDeviceView(sameKey), alreadyRegistered: true });
   const existing = daActiveDevice(student.id);
   d.counters.studentDevice = (d.counters.studentDevice || 0) + 1;
@@ -8366,6 +8404,7 @@ app.get('/api/digital-attendance/devices', ah(async (req, res) => {
     devices: d.studentDevices.slice(-500).reverse().map(daDeviceView),
     recoveryRequests: d.deviceRecoveryRequests.slice(-200).reverse(),
     securityEvents: d.deviceSecurityEvents.slice(-100).reverse(),
+    proxyAlerts: d.deviceSecurityEvents.filter((e) => e.type === 'proxy-alert').slice(-50).reverse(),
     decisions: DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: d.attendanceDecisions.filter((x) => x.status === s).length }), {}),
   });
 }));
@@ -8930,19 +8969,25 @@ app.post('/api/digital-attendance/check-in/challenge', ah(async (req, res) => {
     const parsedKey = daParsePublicKey((req.body || {}).devicePublicKey);
     if (parsedKey) {
       const bound = daData().studentDevices.find((x) => x.publicKeyPem === parsedKey.pem && x.status !== 'Revoked');
-      if (bound && bound.studentId !== student.id)
+      if (bound && bound.studentId !== student.id) {
+        await daProxyAlert(req, { student, boundDevice: bound, code: 'DEVICE_BOUND_OTHER_STUDENT', reason: 'tried to check in from another student\'s bound mobile.' });
         return res.status(403).json({ ok: false, code: 'DEVICE_BOUND_OTHER_STUDENT', error: 'This mobile is bound to another student — you cannot check in from this mobile. Use your own registered mobile.' });
+      }
     }
   }
   const dev = daActiveDevice(student.id);
   if (!dev) {
     const mine = daData().studentDevices.filter((x) => x.studentId === student.id);
-    if (mine.some((x) => x.status === 'Suspended'))
+    if (mine.some((x) => x.status === 'Suspended')) {
+      await daProxyAlert(req, { student, boundDevice: mine.find((x) => x.status === 'Suspended'), code: 'DEVICE_SUSPENDED', reason: 'tried to check in from a suspended device.' });
       return res.status(403).json({ ok: false, code: 'DEVICE_SUSPENDED', error: 'Your registered attendance device is suspended by Admin/HOD and cannot check in. Contact the Admin/HOD office.' });
+    }
     if (mine.some((x) => x.status === 'Pending'))
       return res.status(409).json({ ok: false, code: 'DEVICE_PENDING', error: 'Your new device is Pending Admin/HOD approval — it cannot check in yet. Your previous device stays active until approval.' });
-    if (mine.length && mine.every((x) => x.status === 'Revoked'))
+    if (mine.length && mine.every((x) => x.status === 'Revoked')) {
+      await daProxyAlert(req, { student, boundDevice: mine[0], code: 'DEVICE_REVOKED', reason: 'tried to check in from a revoked device.' });
       return res.status(403).json({ ok: false, code: 'DEVICE_REVOKED', error: 'Your attendance device was revoked and cannot check in. Register again with Admin/HOD approval.' });
+    }
     return res.status(409).json({ ok: false, code: 'NO_DEVICE', error: 'No active attendance device is registered for your account — register this mobile first (one student, one bound mobile).' });
   }
   const session = daData().digitalSessions.find((s) => s.id === String((req.body || {}).sessionId || ''));
@@ -8997,6 +9042,14 @@ async function daHandleCheckIn(req, res) {
   }
   const challenge = d.attendanceChallenges.find((x) => x.id === String(b.challengeId || ''));
   const reject = async (status, code, error) => {
+    if (['CHALLENGE_REPLAYED', 'DEVICE_NOT_ACTIVE', 'BAD_SIGNATURE'].includes(code)) {
+      const dev0 = challenge ? d.studentDevices.find((x) => x.id === challenge.deviceId) : null;
+      const lec0 = challenge ? await records.getLectureById(challenge.lectureId).catch(() => null) : null;
+      await daProxyAlert(req, { student, boundDevice: dev0, code, lecture: lec0,
+        reason: code === 'CHALLENGE_REPLAYED' ? 'replayed a used check-in challenge (possible proxy attempt).'
+          : code === 'BAD_SIGNATURE' ? 'failed device authentication at check-in (possible proxy attempt).'
+          : 'tried to check in from a revoked/suspended device.' });
+    }
     await daSecurityEvent(req, 'check-in-rejected', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: challenge ? challenge.deviceId : '', lectureId: challenge ? challenge.lectureId : '', reason: `Digital check-in rejected (${code}) for ${student.name} (${student.collegeRoll})` });
     store.persist();
     return res.status(status).json({ ok: false, code, error, decision: 'Rejected' });

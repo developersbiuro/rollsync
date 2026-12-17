@@ -138,6 +138,17 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
     { token: st2, body: { sessionId, devicePublicKey: k.publicPem } });
   assert.equal(boundChallenge.status, 403);
   assert.equal(boundChallenge.json.code, 'DEVICE_BOUND_OTHER_STUDENT');
+  /* Proxy alert: teacher + Admin/HOD notified with student name. */
+  const tNotifs = await req('GET', '/api/notifications?limit=50', { token: teacher });
+  const proxy = (tNotifs.json.notifications || []).filter((n) => n.type === 'proxy-alert');
+  assert.ok(proxy.length >= 1, JSON.stringify(tNotifs.json).slice(0, 600));
+  assert.match(proxy[0].title, /Proxy alert/);
+  assert.match(proxy[0].message, /232839/);
+  assert.match(proxy[0].message, /bound to .*232838/);
+  const aNotifs2 = await req('GET', '/api/notifications?limit=50', { token: admin });
+  assert.ok((aNotifs2.json.notifications || []).some((n) => n.type === 'proxy-alert'));
+  const devDash = await req('GET', '/api/digital-attendance/devices', { token: admin });
+  assert.ok((devDash.json.proxyAlerts || []).length >= 1);
   /* Admin suspend -> blocked; re-activate -> allowed; revoke -> blocked. */
   const devices = await req('GET', '/api/digital-attendance/devices', { token: admin });
   const myDevice = devices.json.devices.find((d) => d.collegeRoll === '232838' && d.primary);
