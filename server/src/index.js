@@ -8833,7 +8833,11 @@ function daWithSessionLock(lectureId, fn) {
   return run;
 }
 async function daEnsureAutomaticSession(req, lecture, opts = {}) {
-  if (!daEnabled() || !lecture || lecture.date !== todayStr() || lectureStatus(lecture) !== 'Open') return null;
+  /* Owner rule: teacher Open = attendance live NOW, even if the
+     lecture was scheduled for another date/time (early/makeup/test).
+     Previously a future-dated lecture opened silently with NO session
+     and students saw no Check In. */
+  if (!daEnabled() || !lecture || lectureStatus(lecture) !== 'Open') return null;
   return daWithSessionLock(lecture.id, async () => {
     const d = daData();
     const existing = d.digitalSessions.find((x) => x.lectureId === lecture.id);
@@ -8923,8 +8927,6 @@ app.post('/api/digital-attendance/sessions', ah(async (req, res) => {
   if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found — open a lecture first.' });
   if (req.actor.role === 'teacher' && lecture.teacherId !== req.actor.id)
     return res.status(403).json({ ok: false, error: 'This lecture is not assigned to you.' });
-  if (lecture.date !== todayStr())
-    return res.status(409).json({ ok: false, error: `Digital attendance is only for today's lectures — this lecture is dated ${lecture.date}.` });
   if (lectureStatus(lecture) !== 'Open')
     return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting digital attendance.' });
   let classroomId = lecture.roomId || null;
@@ -9033,9 +9035,18 @@ app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
   const student = req.actor.record;
   const d = daData();
   const lectures = [];
-  for (const session of d.digitalSessions.filter((s) => s.status === 'Open' && s.date === todayStr())) {
+  /* Self-heal: a lecture the teacher already Opened (e.g. before this
+     fix, or future-dated) may have no GPS session — create it now
+     (centre Pending until teacher updates location) so Check In
+     appears in the student app instead of an empty screen. */
+  for (const lec of await records.listLectures()) {
+    if (lectureStatus(lec) !== 'Open' || !stats.sameScope(lec, student)) continue;
+    if (!d.digitalSessions.some((x) => x.lectureId === lec.id && x.status === 'Open'))
+      await daEnsureAutomaticSession(req, lec, {});
+  }
+  for (const session of d.digitalSessions.filter((s) => s.status === 'Open')) {
     const lecture = await records.getLectureById(session.lectureId);
-    if (!lecture || !stats.sameScope(lecture, student)) continue;
+    if (!lecture || lectureStatus(lecture) !== 'Open' || !stats.sameScope(lecture, student)) continue;
     const decision = d.attendanceDecisions.find((x) => x.lectureId === lecture.id && x.studentId === student.id);
     lectures.push({
       sessionId: session.id, lectureId: lecture.id, subject: lecture.subject, date: lecture.date,
@@ -9092,7 +9103,7 @@ app.post('/api/digital-attendance/check-in/challenge', ah(async (req, res) => {
     return res.status(409).json({ ok: false, code: 'NO_DEVICE', error: 'No active attendance device is registered for your account — register this mobile first (one student, one bound mobile).' });
   }
   const session = daData().digitalSessions.find((s) => s.id === String((req.body || {}).sessionId || ''));
-  if (!session || session.status !== 'Open' || session.date !== todayStr())
+  if (!session || session.status !== 'Open')
     return res.status(409).json({ ok: false, code: 'SESSION_NOT_OPEN', error: 'This attendance session is not open.' });
   const lecture = await records.getLectureById(session.lectureId);
   if (!lecture || lectureStatus(lecture) !== 'Open')
@@ -9162,7 +9173,7 @@ async function daHandleCheckIn(req, res) {
   if (!dev || dev.studentId !== student.id || dev.status === 'Revoked' || dev.status === 'Suspended' || !dev.primary)
     return reject(403, 'DEVICE_NOT_ACTIVE', 'Your registered attendance device is not active — contact the Admin/HOD office.');
   const session = d.digitalSessions.find((s) => s.id === challenge.sessionId);
-  if (!session || session.status !== 'Open' || session.date !== todayStr())
+  if (!session || session.status !== 'Open')
     return reject(409, 'SESSION_NOT_OPEN', 'This attendance session is not open.');
   const lecture = await records.getLectureById(challenge.lectureId);
   if (!lecture || lectureStatus(lecture) !== 'Open' || !stats.sameScope(lecture, student))
@@ -9384,6 +9395,9 @@ app.post('/api/digital-attendance/decisions/:id/review', ah(async (req, res) => 
    start time rely on the open session. Late/exception cases go
    through the review-request workflow, never silent acceptance. */
 function daCheckInWindow(lecture) {
+  /* Teacher has Opened the lecture = check-in is live until the
+     teacher closes it, regardless of scheduled date/time. */
+  if (lectureStatus(lecture) === 'Open') return { state: 'open' };
   const w = daSettings().checkInWindow;
   if (!lecture.startTime || !/^\d{2}:\d{2}/.test(lecture.startTime)) return { state: 'open' };
   const startMs = new Date(`${lecture.date}T${lecture.startTime.slice(0, 5)}:00+05:00`).getTime();

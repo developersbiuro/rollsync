@@ -169,3 +169,37 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
   assert.equal(closed.status, 200, JSON.stringify(closed.json));
   assert.equal(closed.json.automaticAttendance.session.status, 'Closed');
 });
+
+test('future-dated lecture opened by teacher appears in student app with Check In', async () => {
+  const admin = await login('/api/auth/admin-login', { adminId: 'admin', password: 'Admin#123' });
+  const teacher = await login('/api/auth/teacher-login', { teacherId: 'T-101', password: 'Ayesha#101' });
+  const st = await login('/api/auth/student-login', { collegeRoll: '232839', password: '113537' });
+  assert.ok(admin && teacher && st);
+  const k = newKey();
+  assert.equal((await req('POST', '/api/digital-attendance/devices/register',
+    { token: st, body: { platform: 'android', publicKey: k.publicPem } })).status, 200);
+  const future = new Date(Date.now() + 4 * 86400000);
+  const futureStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(future);
+  const mk = await req('POST', '/api/lectures/makeup', { token: admin, body: {
+    department: 'Information Technology', session: '2023-2027', shift: 'Evening',
+    subject: 'Programming Fundamentals', teacherId: 'T-101', date: futureStr,
+    startTime: '14:20', endTime: '15:10', reason: 'Future lecture check-in regression',
+  } });
+  assert.equal(mk.status, 200, JSON.stringify(mk.json));
+  const opened = await req('POST', `/api/lectures/${mk.json.lecture.id}/open`,
+    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 3) } });
+  assert.equal(opened.status, 200, JSON.stringify(opened.json));
+  assert.ok(opened.json.automaticAttendance, 'opening a future lecture must create the GPS session');
+  assert.equal(opened.json.automaticAttendance.created, true);
+  const sessionId = opened.json.automaticAttendance.session.id;
+  const elig = await req('GET', '/api/digital-attendance/eligible', { token: st });
+  const row = elig.json.lectures.find((l) => l.sessionId === sessionId);
+  assert.ok(row, JSON.stringify(elig.json));
+  assert.equal(row.checkInAvailable, true);
+  const ch = await req('POST', '/api/digital-attendance/check-in/challenge', { token: st, body: { sessionId } });
+  assert.equal(ch.status, 200, JSON.stringify(ch.json));
+  const loc = fix(31.45041, 73.13501);
+  const done = await req('POST', '/api/digital-attendance/check-in', { token: st,
+    body: { challengeId: ch.json.challengeId, signature: signCheckIn(k.privateKey, ch.json.message, loc), idempotencyKey: 'future-1', location: loc } });
+  assert.equal(done.json.decision, 'Digitally Verified', JSON.stringify(done.json));
+});

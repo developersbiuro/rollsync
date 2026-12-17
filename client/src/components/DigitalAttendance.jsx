@@ -160,6 +160,7 @@ export function StudentDigitalCheckIn() {
       .then((r) => setChallenges(r.challenges || []))
       .catch(() => setChallenges([]));
   }, []);
+  useEffect(() => { if (!enabled) return undefined; const t = setInterval(load, 10000); return () => clearInterval(t); }, [enabled, load]);
   useEffect(() => { if (enabled) load(); else if (enabled === false) api.get('/api/digital-attendance/status').then((r) => setDevice(r.myDevice || null)).catch(() => setDevice(null)); }, [enabled, load]);
   /* Auto-bind on first sight of this screen too (login auto-bind in
      App.jsx is primary; this covers older installs / web). */
@@ -278,14 +279,14 @@ export function StudentDigitalCheckIn() {
       )}
       <div className="card">
         <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow precise foreground location for RollSync, step near a window or closer to your teacher, wait a few seconds and tap <b>Check In</b> again — a Pending result is not Absent and retrying is safe (no duplicate attendance). If it still stays Pending, use <b>Request Review</b> or ask your teacher to mark you through the <b>Dynamic QR</b> fallback; corrections are decided with a reason and kept in the audit log.</p>
-        <h3>Today&apos;s Lectures — Check In</h3>
-        {lectures === null && <p className="muted">Loading today&apos;s lectures…</p>}
+        <h3>Open Lectures — Check In</h3>
+        {lectures === null && <p className="muted">Loading open lectures…</p>}
         {lectures && lectures.length === 0 && <p className="muted">No lecture is open for GPS check-in right now. When your teacher starts the lecture, it appears here and you tap Check In.</p>}
         {(lectures || []).map((l) => (
           <div className="roster-item" key={l.sessionId}>
             <div>
               <b>{l.subject}</b><br />
-              <span className="muted">{[l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
+              <span className="muted">{[l.date, l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
               <br /><span className="muted">{l.geofenceConfigured
                 ? `Lecture location ready (${l.centreSource === 'teacher-location' ? "teacher's location" : 'classroom fallback'}, ${l.radiusM || 10} m radius) — tap Check In.`
                 : 'Lecture location is not ready yet — check-in will stay Pending until your teacher updates the lecture location.'}</span>
