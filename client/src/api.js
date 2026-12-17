@@ -12,7 +12,7 @@ const SESSION_KEY = 'qattend_session';
    on web it carries no token. */
 export function isAppClient() {
   return typeof window !== 'undefined'
-    && /RollSync(?:App|Desktop)\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
+    && /RollSync(?:App|Desktop|Student)\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
 }
 function storedSession() {
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
