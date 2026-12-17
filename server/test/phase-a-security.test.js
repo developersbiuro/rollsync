@@ -220,8 +220,16 @@ test('app client (UA / explicit header) keeps Bearer token flow, no cookie neede
 
 test('web logout clears cookies and kills the session', async () => {
   await resetAll();
-  const login = await req('POST', '/api/auth/student-login', {
+  /* Owner 2026-12-17: no student login on web — web cookie
+     logout is exercised with a teacher session instead. */
+  const refused = await req('POST', '/api/auth/student-login', {
     body: { collegeRoll: '232838', password: '113536' },
+    headers: { 'X-RollSync-Client': 'web' },
+  });
+  assert.equal(refused.status, 403);
+  assert.equal(refused.json.code, 'STUDENT_APP_ONLY');
+  const login = await req('POST', '/api/auth/teacher-login', {
+    body: { teacherId: 'T-101', password: 'Ayesha#101' },
     headers: { 'X-RollSync-Client': 'web' },
   });
   assert.equal(login.status, 200);

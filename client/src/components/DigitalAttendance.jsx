@@ -129,15 +129,20 @@ function DisabledNotice() {
    a second mobile for the same student becomes a Pending
    replacement needing Admin/HOD approval. Returns a plain result
    object; never throws. */
+export async function getDevicePublicKey() {
+  const { publicSpki } = await deviceKeyPair();
+  return publicSpki;
+}
 let bindInFlight = null;
 export function ensureDeviceBound() {
   if (bindInFlight) return bindInFlight;
   bindInFlight = (async () => {
     try {
       const { publicSpki } = await deviceKeyPair();
+      const signature = await signMessage(`rollsync-device-register:v1:${publicSpki}`);
       const r = await api.post('/api/digital-attendance/devices/register', {
         platform: /Android/i.test(navigator.userAgent) ? 'android' : 'web',
-        label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
+        label: navigator.userAgent.slice(0, 60), publicKey: publicSpki, signature,
       });
       return { ok: true, device: r.device || null, alreadyRegistered: !!r.alreadyRegistered, pendingReview: !!r.pendingReview, message: r.message || '' };
     } catch (ex) {
@@ -184,8 +189,9 @@ export function StudentDigitalCheckIn() {
     setBusy('register'); setErr(''); setMsg('');
     try {
       const { publicSpki } = await deviceKeyPair();
+      const signature = await signMessage(`rollsync-device-register:v1:${publicSpki}`);
       const r = await api.post('/api/digital-attendance/devices/register', {
-        platform: /Android/i.test(navigator.userAgent) ? 'android' : 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
+        platform: /Android/i.test(navigator.userAgent) ? 'android' : 'web', label: navigator.userAgent.slice(0, 60), publicKey: publicSpki, signature,
       });
       setMsg(r.message || 'This device is now your registered attendance device.');
       if (enabled) load(); else setDevice(r.device || null);

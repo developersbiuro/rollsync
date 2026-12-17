@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
 import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
@@ -16,7 +16,7 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
-export default function Login({ onLogin, notice, allowedModes }) {
+export default function Login({ onLogin, notice, allowedModes, entrance }) {
   const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'admin'];
   const [mode, setMode] = useState(modes[0]);
   /* Student sub-views: 'login' | 'activate' | 'reset' (Phase 2 auth). */
@@ -155,7 +155,7 @@ export default function Login({ onLogin, notice, allowedModes }) {
           const r = await api.post('/api/auth/admin-login', {
             adminId: teacherId, password,
             ...(mfaNeeded ? { mfaCode: mfaCode.trim() } : {}),
-          });
+          }, entrance ? { 'X-RollSync-Entrance': entrance } : undefined);
           onLogin({ type: 'admin', admin: r.admin, token: r.token });
         } catch (err) {
           /* The server asks for the second factor (or refuses the
@@ -178,11 +178,14 @@ export default function Login({ onLogin, notice, allowedModes }) {
         switchView('login');
         setDone('Password updated — log in with your new password.');
       } else if (mode === 'teacher') {
-        const r = await api.post('/api/auth/teacher-login', { teacherId, password });
+        const r = await api.post('/api/auth/teacher-login', { teacherId, password }, entrance ? { 'X-RollSync-Entrance': entrance } : undefined);
         onLogin({ type: 'teacher', teacher: r.teacher, token: r.token });
       } else if (view === 'activate') {
         if (newPassword !== confirmPassword) { setError('The two passwords do not match.'); setBusy(false); return; }
-        const r = await api.post('/api/auth/student-activate', { collegeRoll, gcRoll, newPassword });
+        const devicePublicKey = appKind() === 'student'
+          ? await import('./DigitalAttendance.jsx').then((m) => m.getDevicePublicKey())
+          : undefined;
+        const r = await api.post('/api/auth/student-activate', { collegeRoll, gcRoll, newPassword, devicePublicKey });
         onLogin({ type: 'student', student: r.student, token: r.token });
       } else if (view === 'reset') {
         if (newPassword !== confirmPassword) { setError('The two passwords do not match.'); setBusy(false); return; }
@@ -192,7 +195,10 @@ export default function Login({ onLogin, notice, allowedModes }) {
         switchView('login');
         setDone('Password updated — log in with your new password.');
       } else {
-        const r = await api.post('/api/auth/student-login', { collegeRoll, password });
+        const devicePublicKey = appKind() === 'student'
+          ? await import('./DigitalAttendance.jsx').then((m) => m.getDevicePublicKey())
+          : undefined;
+        const r = await api.post('/api/auth/student-login', { collegeRoll, password, devicePublicKey });
         onLogin({ type: 'student', student: r.student, token: r.token });
       }
     } catch (err) {

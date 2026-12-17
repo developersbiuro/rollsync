@@ -313,9 +313,19 @@ export default function App() {
           logout();
           setLoginNotice('This mobile is already bound to another student. One mobile can be used by only one student — log in on your own mobile, or ask Admin/HOD to unbind/replace the device.');
         }
-        else if (!r.ok) toast(r.message, 'error');
+        else if (!r.ok) {
+          /* Bind could not be verified (network/key/chunk): do not
+             leave a usable session on an unverified mobile. */
+          bindAttemptedFor.current = '';
+          logout();
+          setLoginNotice(r.message || 'Your mobile could not be verified — check your internet connection and log in again.');
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        bindAttemptedFor.current = '';
+        logout();
+        setLoginNotice('Your mobile could not be verified — check your internet connection and log in again.');
+      });
   }, [session]);
   useEffect(() => {
     const onUpdated = (e) => {
@@ -408,10 +418,12 @@ export default function App() {
     localStorage.setItem(KEY, JSON.stringify(stamped));
     setNav({ tab: 'dashboard', preset: null });
     setLoginNotice('');
-    /* The portal lives at / — normalise the URL after signing in
-       from /login so refreshes and logout behave as before. */
-    window.history.replaceState(null, '', '/');
-    setPath('/');
+    /* Keep the entrance route (/teacher, /admin) so the role guard
+       still applies after login; other logins normalise to /. */
+    const dest = (path === '/teacher' && stamped.type === 'teacher')
+      || (path === '/admin' && stamped.type === 'admin') ? path : '/';
+    window.history.replaceState(null, '', dest);
+    setPath(dest);
     setSession(stamped);
   }
   function logout() {
@@ -441,7 +453,7 @@ export default function App() {
         : path === '/admin'
         ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
         : isStudentApp() ? 'Student login — staff accounts cannot sign in to the Student app. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' : '');
-      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} /></ToastProvider>);
+      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/teacher' ? 'teacher' : path === '/admin' ? 'admin' : undefined} /></ToastProvider>);
     }
     return (
       <ToastProvider>

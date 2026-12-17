@@ -23,8 +23,15 @@ function csrfCookieValue() {
     return m ? decodeURIComponent(m[1]) : null;
   } catch { return null; }
 }
+export function appKind() {
+  const ua = typeof window !== 'undefined' ? (window.navigator.userAgent || '') : '';
+  if (/RollSyncStudent\/\d+\.\d+\.\d+/.test(ua)) return 'student';
+  if (/RollSyncApp\/\d+\.\d+\.\d+/.test(ua)) return 'staff';
+  if (/RollSyncDesktop\/\d+\.\d+\.\d+/.test(ua)) return 'desktop';
+  return 'web';
+}
 function authHeaders() {
-  const headers = { 'X-RollSync-Client': isAppClient() ? 'app' : 'web' };
+  const headers = { 'X-RollSync-Client': isAppClient() ? 'app' : 'web', 'X-RollSync-App': appKind() };
   if (isAppClient()) {
     const s = storedSession();
     if (s && s.token) headers.Authorization = `Bearer ${s.token}`;
@@ -250,7 +257,7 @@ export const api = {
      event handling); null when nothing is cached for this session. */
   peek: (path) => peekCache(path),
   clearCache: clearApiCache,
-  post: (path, body) => call(path, { method: 'POST', body: JSON.stringify(body || {}) }),
+  post: (path, body, headers) => call(path, { method: 'POST', body: JSON.stringify(body || {}), headers }),
   put: (path, body) => call(path, { method: 'PUT', body: JSON.stringify(body || {}) }),
   del: (path, body) => call(path, { method: 'DELETE', body: JSON.stringify(body || {}) }),
   download,

@@ -1340,6 +1340,59 @@ function respondWithSession(req, res, payload, token) {
   return res.json({ ok: true, ...payload, token, ...(csrfToken ? { csrfToken } : {}) });
 }
 
+
+/* Owner entrances (2026-12-17, "ye to login phir ho raha hai"):
+   restrictions were client-side only — the server accepted a
+   student login from a web browser (verified live 200) and issued
+   a session to a second student on a bound mobile before the
+   client's post-login auto-bind ran. Now enforced HERE, before any
+   session exists:
+   - student login/activate: Student app only (web/staff/desktop
+     refused); in the Student app the device public key must be
+     presented and must not be bound to another student.
+   - teacher/admin login: never from the Student app; an explicit
+     entrance header (/teacher vs /admin) must match the role.
+   Header-less legacy API/test callers keep working. */
+function entranceRefusal(req, role) {
+  const kind = cookieAuth.appKind(req);
+  const entrance = String((req.headers && req.headers['x-rollsync-entrance']) || '').trim().toLowerCase();
+  if (role === 'student' && ['web', 'staff', 'desktop'].includes(kind)) {
+    return { status: 403, body: { ok: false, code: 'STUDENT_APP_ONLY', error: 'Students cannot sign in on the website — please use the RollSync Student app (download at rollsync.malac.pp.ua/download).' } };
+  }
+  if (role !== 'student' && kind === 'student') {
+    return { status: 403, body: { ok: false, code: 'STAFF_NOT_IN_STUDENT_APP', error: 'Staff cannot sign in to the Student app. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' } };
+  }
+  if (role === 'teacher' && entrance === 'admin') {
+    return { status: 403, body: { ok: false, code: 'WRONG_ENTRANCE', error: 'Teacher accounts sign in at rollsync.malac.pp.ua/teacher.' } };
+  }
+  if (role === 'admin' && entrance === 'teacher') {
+    return { status: 403, body: { ok: false, code: 'WRONG_ENTRANCE', error: 'Admin/HOD accounts sign in at rollsync.malac.pp.ua/admin.' } };
+  }
+  return null;
+}
+/* Bound-mobile gate at student login: returns a refusal body or
+   null. daParsePublicKey/daData/daProxyAlert are hoisted function
+   declarations defined with the digital-attendance module below. */
+async function boundMobileRefusal(req, student) {
+  const kind = cookieAuth.appKind(req);
+  const keyInput = (req.body || {}).devicePublicKey;
+  if (kind === 'student' && !keyInput) {
+    return { status: 403, body: { ok: false, code: 'DEVICE_KEY_REQUIRED', error: 'This app version cannot verify your bound mobile — please update the RollSync Student app and try again.' } };
+  }
+  if (!keyInput) return null;
+  const parsed = daParsePublicKey(keyInput);
+  if (!parsed) {
+    return { status: 403, body: { ok: false, code: 'DEVICE_KEY_INVALID', error: 'Your mobile could not be verified — please update/reopen the RollSync Student app and try again.' } };
+  }
+  const sameKey = daData().studentDevices.find((x) => x.publicKeyPem === parsed.pem && x.status !== 'Revoked');
+  if (sameKey && sameKey.studentId !== student.id) {
+    await daProxyAlert(req, { student, boundDevice: sameKey, code: 'DEVICE_BOUND_OTHER_STUDENT', reason: 'tried to log in on another student\'s bound mobile.' });
+    await auditAuth('login-failed', 'student', student.collegeRoll, student.name, 'Student login refused — mobile bound to another student');
+    return { status: 409, body: { ok: false, code: 'DEVICE_BOUND_OTHER_STUDENT', error: 'This mobile is already bound to another student. One mobile can be used by only one student — log in on your own mobile, or ask Admin/HOD to unbind/replace the device.' } };
+  }
+  return null;
+}
+
 const DEMO_LOGIN_OFF = {
   ok: false,
   error: 'Demo logins are switched off on this system — please sign in with your own account, or contact the Super Admin.',
@@ -1423,6 +1476,22 @@ async function requireAuth(req, res, next) {
     return res.status(403).json({ ok: false, code: 'CSRF_FAILED', error: 'CSRF check failed — please refresh the page and try again.' });
   }
   req.actor = { role: sess.role, id: sess.id, name: record.name || sess.name, record, token: sess.token };
+  /* Cached-session gate: a student session created before the
+     entrance rules (or on another client) must not keep working on
+     web/staff/desktop, and staff sessions must not work in the
+     Student app. Logout stays allowed so the client can clean up. */
+  {
+    const kind = cookieAuth.appKind(req);
+    const p = String(req.originalUrl || req.url || '').split('?')[0];
+    if (!/\/auth\/logout\/?$/.test(p)) {
+      if (sess.role === 'student' && ['web', 'staff', 'desktop'].includes(kind)) {
+        return res.status(403).json({ ok: false, code: 'STUDENT_APP_ONLY', error: 'Students use the RollSync Student app — there is no student login on the website.' });
+      }
+      if (sess.role !== 'student' && kind === 'student') {
+        return res.status(403).json({ ok: false, code: 'STAFF_NOT_IN_STUDENT_APP', error: 'Staff cannot use the Student app. Teachers: /teacher · Admin/HOD: /admin.' });
+      }
+    }
+  }
   /* Phase 7: a teacher flagged mustChangePassword (set on CREATE and
      on Admin password reset) may do nothing with a session except
      change the password, log out, or load the bootstrap — every
@@ -1777,6 +1846,8 @@ app.get('/api/app/version', (req, res) => {
    destroy the token. */
 
 app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res) => {
+  const refusal = entranceRefusal(req, 'teacher');
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   const { teacherId, password } = req.body || {};
   const id = String(teacherId || '').trim();
   const acctKey = `acct:teacher:${id}`;
@@ -1821,6 +1892,8 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
    password always gets the same generic 401, so the response never
    reveals whether a loginId exists or what state it is in. */
 app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) => {
+  const refusal = entranceRefusal(req, 'admin');
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   const { adminId, password } = req.body || {};
   const id = String(adminId || '').trim();
   const acctKey = `acct:admin:${id}`;
@@ -1916,6 +1989,8 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
    as the identity proof in first-time activation below, and never as
    a standing credential. The QR code is never a credential anywhere. */
 app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res) => {
+  const refusal = entranceRefusal(req, 'student');
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   const { collegeRoll, password } = req.body || {};
   const roll = String(collegeRoll || '').trim();
   const acctKey = `acct:student:${roll}`;
@@ -1943,6 +2018,8 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)');
     return res.status(403).json(DEMO_LOGIN_OFF);
   }
+  const boundRefusal = await boundMobileRefusal(req, s);
+  if (boundRefusal) return res.status(boundRefusal.status).json(boundRefusal.body);
   maybeRehash(s, 'passwordHash', password);
   const [token] = await Promise.all([
     issueSession('student', s.id, s.name),
@@ -1959,6 +2036,8 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
    exists, this endpoint refuses and the reset flow is the way back.
    Successful activation signs the student in immediately. */
 app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (req, res) => {
+  const refusal = entranceRefusal(req, 'student');
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   const { collegeRoll, gcRoll, newPassword } = req.body || {};
   const roll = String(collegeRoll || '').trim();
   const acctKey = `acct:activate:${roll}`;
@@ -1984,6 +2063,8 @@ app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (re
   }
   const pwErr = studentPasswordError(newPassword);
   if (pwErr) return res.status(400).json({ ok: false, error: pwErr });
+  const boundRefusal = await boundMobileRefusal(req, s);
+  if (boundRefusal) return res.status(boundRefusal.status).json(boundRefusal.body);
   s.passwordHash = hashPassword(newPassword);
   s.authStatus = 'active';
   s.mustChangePassword = false;
@@ -8305,7 +8386,18 @@ app.get('/api/digital-attendance/status', ah(async (req, res) => {
    Replacement while a primary exists: NOT automatic — creates a
    recovery request for Admin/HOD review (spec §6/§17); the old
    device is revoked only when the replacement is approved. */
-app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
+/* Atomic one-active enforcement (app level): registrations are
+   serialised so two concurrent requests cannot both pass the
+   same-key / existing-primary checks. */
+let daRegisterChain = Promise.resolve();
+function daRegisterLock(req, res, next) {
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  const prev = daRegisterChain;
+  daRegisterChain = prev.then(() => mine);
+  prev.then(() => { res.once('finish', release); res.once('close', release); next(); });
+}
+app.post('/api/digital-attendance/devices/register', daRegisterLock, ah(async (req, res) => {
   invalidateDataView();
   /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   if (!req.actor || req.actor.role !== 'student')
@@ -8317,6 +8409,15 @@ app.post('/api/digital-attendance/devices/register', ah(async (req, res) => {
   if (!platform) return res.status(400).json({ ok: false, error: 'Platform must be android, ios or web.' });
   const parsed = daParsePublicKey(b.publicKey);
   if (!parsed) return res.status(400).json({ ok: false, error: 'A valid ECDSA P-256 or Ed25519 public key is required (PEM or base64 SPKI).' });
+  /* Registration challenge: the Student app must prove it holds
+     the private key by signing the registration message. Legacy
+     header-less callers (tests) are unchanged. */
+  if (cookieAuth.appKind(req) === 'student') {
+    const msg = `rollsync-device-register:v1:${String(b.publicKey).trim()}`;
+    if (!daVerifySignature(parsed.pem, msg, b.signature)) {
+      return res.status(403).json({ ok: false, code: 'DEVICE_SIGNATURE_INVALID', error: 'This mobile could not prove it holds its device key — reopen the Student app and try again.' });
+    }
+  }
   const d = daData();
   const sameKey = d.studentDevices.find((x) => x.publicKeyPem === parsed.pem && x.status !== 'Revoked');
   if (sameKey && sameKey.studentId !== student.id) {

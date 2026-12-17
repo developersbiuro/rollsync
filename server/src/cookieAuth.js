@@ -59,7 +59,7 @@ function clientKind(req) {
   if (declared === 'web' || declared === 'browser') return 'web';
   if (['android', 'desktop', 'app', 'ios'].includes(declared)) return 'app';
   const ua = String((req && req.headers && req.headers['user-agent']) || '');
-  if (/RollSync(?:App|Desktop)\//.test(ua)) return 'app';
+  if (/RollSync(?:App|Desktop|Student)\//.test(ua)) return 'app';
   return 'legacy';
 }
 
@@ -154,6 +154,7 @@ module.exports = {
   CLIENT_HEADER,
   parseCookies,
   clientKind,
+  appKind,
   isHttps,
   setAuthCookies,
   ensureCsrfCookie,
@@ -162,3 +163,20 @@ module.exports = {
   originAllowed,
   csrfOk,
 };
+
+/* Owner entrances (2026-12-17): which RollSync client is calling.
+   'student' = Student APK, 'staff' = all-role APK, 'desktop',
+   'web' = browser, 'legacy' = header-less API/test caller.
+   UA wins (installed shells set it); explicit header next. */
+function appKind(req) {
+  const ua = String((req && req.headers && req.headers['user-agent']) || '');
+  if (/RollSyncStudent\//.test(ua)) return 'student';
+  if (/RollSyncApp\//.test(ua)) return 'staff';
+  if (/RollSyncDesktop\//.test(ua)) return 'desktop';
+  const declared = String((req && req.headers && req.headers['x-rollsync-app']) || '').trim().toLowerCase();
+  if (['student', 'staff', 'desktop', 'web'].includes(declared)) return declared;
+  const client = String((req && req.headers && req.headers[CLIENT_HEADER]) || '').trim().toLowerCase();
+  if (client === 'web' || client === 'browser') return 'web';
+  if (['android', 'desktop', 'app', 'ios'].includes(client)) return 'staff';
+  return 'legacy';
+}
