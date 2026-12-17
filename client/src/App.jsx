@@ -60,12 +60,12 @@ const NAV = {
     { id: 'academic', tab: 'academic', label: 'Academic Setup', icon: 'sliders', group: 'Academics' },
     { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
+    { id: 'digital-devices', tab: 'digital-devices', label: 'Digital Check-in & Devices', icon: 'checkCircle', group: 'Attendance' },
     { id: 'corrections', tab: 'corrections', label: 'Attendance Corrections', icon: 'checkCircle', group: 'Attendance' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions', icon: 'qr', group: 'Attendance' },
-    { id: 'digital-devices', tab: 'digital-devices', label: 'Student Devices', icon: 'key', group: 'Attendance' },
+    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions (Fallback)', icon: 'qr', group: 'Attendance' },
     { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance' },
     { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Attendance' },
+    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance' },
     { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance' },
     { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'Reports & Communication' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports & Communication' },
@@ -82,10 +82,10 @@ const NAV = {
     { id: 'classes', tab: 'classes', label: 'My Classes', icon: 'users', group: 'My Teaching' },
     { id: 'semesters', tab: 'semesters', label: 'My Semesters', icon: 'calendar', group: 'My Teaching' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Teaching' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Attendance', icon: 'qr', group: 'My Teaching' },
     { id: 'digital-attendance', tab: 'digital-attendance', label: 'Digital Check-in', icon: 'checkCircle', group: 'My Teaching' },
+    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Attendance (Fallback)', icon: 'qr', group: 'My Teaching' },
     { id: 'register', tab: 'register', label: 'Student Registration', icon: 'userPlus', group: 'Students' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Students' },
+    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Students' },
     { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Students' },
     { id: 'my-leave', tab: 'my-leave', label: 'My Leave & Reschedule', icon: 'calendar', group: 'Students' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
@@ -94,13 +94,13 @@ const NAV = {
   ],
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
+    { id: 'digital-checkin', tab: 'digital-checkin', label: 'Digital Check-in', icon: 'checkCircle', group: 'My Studies' },
     { id: 'subjects', tab: 'subjects', label: 'My Subjects', icon: 'book', group: 'My Studies' },
     { id: 'semester', tab: 'semester', label: 'My Semester', icon: 'calendar', group: 'My Studies' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Studies' },
     { id: 'attendance', tab: 'attendance', label: 'My Attendance', icon: 'list', group: 'My Studies' },
-    { id: 'scan-qr', tab: 'scan-qr', label: 'Scan Attendance QR', icon: 'qr', group: 'My Studies' },
-    { id: 'digital-checkin', tab: 'digital-checkin', label: 'Digital Check-in', icon: 'checkCircle', group: 'My Studies' },
-    { id: 'card', tab: 'card', label: 'My QR Card', icon: 'idCard', group: 'My Studies' },
+    { id: 'scan-qr', tab: 'scan-qr', label: 'Scan Attendance QR (Fallback)', icon: 'qr', group: 'My Studies' },
+    { id: 'card', tab: 'card', label: 'My QR Card (Fallback)', icon: 'idCard', group: 'My Studies' },
     { id: 'apply', tab: 'apply', label: 'Apply Leave', icon: 'file', group: 'Leave' },
     { id: 'myleaves', tab: 'leaves', label: 'My Leaves', icon: 'send', group: 'Leave' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
@@ -604,7 +604,7 @@ export default function App() {
       {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
       {session.type === 'student' && (
         <nav className="bottom-nav no-print" aria-label="Student">
-          {[['dashboard','Home','home'],['timetable','Timetable','calendar'],['attendance','Attendance','list'],['notifications','Notifications','bell'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+          {[['dashboard','Home','home'],['digital-checkin','Check In','checkCircle'],['timetable','Timetable','calendar'],['notifications','Notifications','bell'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
             <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
               <span className="bn-ic">{I[icon](20)}{tab === 'notifications' && unread > 0 && <span className="n-badge">{unread}</span>}</span>
               <span>{label}</span>

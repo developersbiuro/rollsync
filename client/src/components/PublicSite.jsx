@@ -59,83 +59,85 @@ const Ic = {
   download: (s) => <P size={s}><path d="M12 3v12" /><path d="m6.5 10.5 5.5 5.5 5.5-5.5" /><path d="M4 20h16" /></P>,
   login: (s) => <P size={s}><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10 17 15 12 10 7" /><line x1="15" y1="12" x2="3" y2="12" /></P>,
   building: (s) => <P size={s}><rect x="4" y="3" width="16" height="18" rx="1" /><path d="M9 21v-4h6v4" /><path d="M8 7h.01M12 7h.01M16 7h.01M8 11h.01M16 11h.01" /></P>,
+  pin: (s) => <P size={s}><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z" /><circle cx="12" cy="10" r="3" /></P>,
+  phone: (s) => <P size={s}><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M12 18h.01" /></P>,
   eye: (s) => <P size={s}><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></P>,
 };
 
 const FEATURES = [
   {
-    icon: 'qr', title: 'Dynamic QR Attendance',
-    text: 'The teacher displays a QR code for the lecture and it refreshes every 20 seconds. Students scan the code currently on screen from their own signed-in account, so a saved photo of an old code cannot be reused.',
+    icon: 'pin', title: 'Digital Check-in — GPS Attendance from the Teacher’s Device',
+    text: 'When the teacher opens a lecture, RollSync creates the attendance circle from that teacher’s own device location — 10 metres for a classroom, with 20, 30 or 50 metres available for large rooms and halls. Students inside the circle check in from the app; the server verifies the location before recording attendance.',
   },
   {
-    icon: 'idCard', title: 'Student QR ID Cards',
-    text: 'Every student has a college ID card with a personal QR code. Teachers can scan the card to mark attendance, and reissuing a card invalidates the old code so a screenshot or old print stops working.',
+    icon: 'phone', title: 'Student App, One Bound Mobile',
+    text: 'Students use the RollSync Student Android app, downloadable from this website. Each student account binds to one mobile: another student cannot mark attendance from that phone, and changing phones needs college approval.',
+  },
+  {
+    icon: 'qr', title: 'Dynamic QR and QR ID Cards',
+    text: 'If GPS is weak in a room, attendance can still be marked with the teacher’s Dynamic QR code, which refreshes every 20 seconds, or by scanning the QR code on the student’s college ID card. Reissuing a card invalidates the old code.',
   },
   {
     icon: 'calendar', title: 'Timetable and Lectures',
-    text: 'Departments, classes and subjects are set up once. Teachers are allocated directly in the timetable, which then produces the lectures that attendance is marked against, period by period.',
+    text: 'Departments, classes and university-wide subjects are set up once. Teachers are allocated directly in each class timetable — no separate assignment step — and RollSync produces the dated lectures, period by period, with teacher, room and class clash checks.',
   },
   {
     icon: 'chart', title: 'Reports and Percentages',
-    text: 'Attendance registers, subject-wise and student-wise percentages, and low-attendance (defaulter) lists are generated from the same records teachers mark — no separate spreadsheet to maintain.',
+    text: 'Attendance registers, subject-wise and student-wise percentages, and low-attendance (defaulter) lists are generated from the same records marked in class. Exactly 75% is not counted as a defaulter.',
   },
   {
     icon: 'file', title: 'Leave Applications',
     text: 'Students apply for leave inside RollSync and teachers, HODs and administration decide on the request in the system, so approved leave is reflected in the attendance record.',
   },
   {
-    icon: 'bell', title: 'News and Notifications',
-    text: 'College announcements are published in the News section, and users receive in-app notifications for leave decisions, attendance corrections and other updates that concern them.',
+    icon: 'bell', title: 'Announcements and Notifications',
+    text: 'College announcements are published in RollSync, and users receive in-app notifications for lecture opening, leave decisions, attendance corrections and timetable changes that concern them.',
   },
   {
-    icon: 'users', title: 'Teacher Attendance',
-    text: 'Faculty attendance is recorded alongside student attendance, giving administration one consistent view of presence across the college.',
-  },
-  {
-    icon: 'shield', title: 'Role-Based Access and Audit',
-    text: 'Students see only their own record, teachers see their assigned classes, and HODs and administration manage the college. Important actions are written to an audit trail.',
+    icon: 'shield', title: 'Role-Based Access, Integrity and Audit',
+    text: 'Students see only their own record, teachers their assigned classes, and HODs and administration manage the college. Duplicate rolls, emails and subjects are blocked, mistaken records can be deleted safely when nothing is linked to them, and important actions are written to an audit trail.',
   },
 ];
 
 const PORTALS = [
   {
-    icon: 'cap', title: 'Student Portal',
-    text: 'See your subjects, timetable and attendance percentage, scan the Dynamic QR code in class, view your QR ID card, apply for leave and read college news.',
-    points: ['My attendance and percentage', 'Scan Attendance QR', 'Leave application and status'],
+    icon: 'cap', title: 'Student App',
+    text: 'Students sign in on the RollSync Student Android app with the account issued by the college. The phone binds to that one student, and attendance is marked with Check In when the teacher opens the lecture.',
+    points: ['Check In inside the teacher’s attendance circle', 'Timetable, attendance and percentage', 'Leave, announcements and QR ID card'],
   },
   {
     icon: 'book', title: 'Teacher Portal',
-    text: 'Run Dynamic QR sessions for your lectures, mark attendance for your assigned classes, manage your student register and QR cards, and decide leave requests.',
-    points: ['Dynamic QR sessions', 'My lectures, subjects and classes', 'Reports for assigned classes'],
+    text: 'Teachers sign in at rollsync.malac.pp.ua/admin, open their assigned lecture, and watch attendance arrive live. The attendance circle is created from the teacher’s own device location.',
+    points: ['Open lecture and set the radius', 'Live attendance list', 'Reports, leave and corrections'],
   },
   {
     icon: 'users', title: 'HOD Portal',
-    text: 'Heads of department administer the college-wide setup — faculty, students, subjects and the timetable — and review attendance across departments.',
-    points: ['College-wide administration', 'Timetable and assignments', 'Leave and report oversight'],
+    text: 'Heads of department sign in at /admin and administer the college-wide setup — faculty, students, subjects and timetables — and review attendance and device requests.',
+    points: ['College-wide administration', 'Timetable and student devices', 'Leave, reports and oversight'],
   },
   {
     icon: 'key', title: 'Super Admin Portal',
-    text: 'The Super Admin controls the whole system: accounts and roles, HOD appointments, academic setup, settings, sessions and the complete reporting and audit view.',
-    points: ['Accounts, roles and settings', 'Full reports and audit trail', 'System configuration'],
+    text: 'The Super Admin controls the whole system at /admin: accounts and roles, HOD appointments, academic setup, settings, data-integrity checks and the complete reporting and audit view.',
+    points: ['Accounts, roles and settings', 'Full reports and audit trail', 'Integrity checks and safe deletion'],
   },
 ];
 
 const STEPS = [
   {
     title: 'The lecture is scheduled',
-    text: 'Administration and HODs set up departments, classes and subjects, and build the timetable with teachers allocated directly in it. RollSync turns the timetable into dated lectures.',
+    text: 'Administration and HODs set up departments, classes and subjects, and build each class timetable with the teacher allocated directly in it. RollSync turns the timetable into dated lectures and blocks teacher, room and class clashes.',
   },
   {
-    title: 'The teacher opens the session',
-    text: 'In the classroom the teacher opens the lecture and starts a Dynamic QR session. A large QR code appears on the teacher screen and refreshes every 20 seconds.',
+    title: 'The teacher opens attendance',
+    text: 'In the classroom the teacher signs in at /admin and opens the lecture. RollSync creates the attendance circle from the teacher’s own device location — 10 metres for a classroom, or a larger radius for a hall.',
   },
   {
-    title: 'Students scan and are marked',
-    text: 'Each student scans the code currently showing from their own signed-in RollSync account. The server checks the code is current and that the student belongs to that class, then records the attendance.',
+    title: 'Students check in from their own phone',
+    text: 'Each student opens the Student app, signed in on the mobile bound to their account, and presses Check In. The server verifies the student, the bound device, the lecture and the GPS location before recording Present or Late.',
   },
   {
     title: 'Records, leave and reports follow',
-    text: 'Teachers can correct genuine mistakes, leave applications are decided in the system, and percentages, registers and defaulter lists are generated from the final record.',
+    text: 'The teacher sees the live list. Weak GPS gives a Pending result with the reason, never a false Present; Dynamic QR and QR ID cards remain as fallbacks, and percentages and defaulter lists are generated from the final record.',
   },
 ];
 
@@ -204,7 +206,7 @@ export default function PublicSite({ page = 'home', onNavigate }) {
         <div className="public-wrap public-footer-grid">
           <div className="public-footer-brand">
             <img src={ROLLSYNC_LOGO_DARK} alt="RollSync — Smart Attendance System" />
-            <p>RollSync is the smart attendance system of {COLLEGE} — Dynamic QR attendance, timetables, leave and reports in one place.</p>
+            <p>RollSync is the smart attendance system of {COLLEGE} — GPS check-in from the student app, timetables, leave and reports in one place.</p>
           </div>
           <nav aria-label="Site">
             <h3>Site</h3>
@@ -214,7 +216,8 @@ export default function PublicSite({ page = 'home', onNavigate }) {
           </nav>
           <nav aria-label="Access">
             <h3>Access</h3>
-            {link('/login', 'public-footer-link', 'Login')}
+            {link('/login', 'public-footer-link', 'Student Login')}
+            {link('/admin', 'public-footer-link', 'Teacher / Admin Login')}
             <a className="public-footer-link" href="/download">Download App</a>
             {link('/how-it-works', 'public-footer-link', 'How It Works')}
             {link('/contact', 'public-footer-link', 'Contact')}
@@ -296,46 +299,48 @@ function DynamicQrSection({ link }) {
     <section className="public-section public-section-navy">
       <div className="public-wrap public-split">
         <div>
-          <p className="public-kicker light">Dynamic QR Attendance</p>
-          <h2>A new code every 20 seconds</h2>
+          <p className="public-kicker light">Digital Check-in · GPS Attendance</p>
+          <h2>The circle starts at the teacher’s device</h2>
           <p>
-            For each lecture the teacher starts a Dynamic QR session and displays the code in the
-            classroom. The code is replaced every <strong>20 seconds</strong>, and the server only
-            accepts the code that is current at the moment of the scan. A photograph, screenshot or
-            forwarded copy of an earlier code is therefore already expired and is rejected.
+            When a teacher opens a lecture, RollSync takes that teacher’s device location as the
+            centre and draws the attendance circle around it — <strong>10 metres</strong> for a
+            normal classroom. For a large room or hall the teacher can choose 20, 30 or 50 metres,
+            so a class of 100 to 200 students is covered the same way. Sir Salman’s lecture uses
+            Sir Salman’s device; an HOD’s lecture uses the HOD’s device.
           </p>
           <p>
-            The scan is tied to the student&apos;s own signed-in account and checked against the
-            class list for that lecture, so attendance can only be recorded for students who belong
-            to the class. Invalid and expired scans are counted for the teacher during the session.
+            The student then presses <strong>Check In</strong> in the Student app. Attendance is not
+            marked by itself: the server first verifies the student’s login, the mobile bound to
+            that student, the open lecture and the GPS location, and only then records Present or
+            Late. The teacher watches the list fill in live.
           </p>
           <p className="public-honest">
             <span className="public-honest-ic">{Ic.eye(20)}</span>
             <span>
-              <strong>What Dynamic QR does — and does not — prove.</strong> It proves that a valid,
-              current code was scanned from the student&apos;s signed-in account within its short
-              window. By itself it does not prove physical presence in the room: a code could in
-              principle be relayed to someone elsewhere inside those 20 seconds. The short rotation,
-              class-list check, teacher supervision in the classroom and the audit trail together
-              keep that window small and misuse visible — RollSync does not claim more than that.
+              <strong>When GPS is weak, RollSync says so.</strong> Indoor location can be uncertain,
+              so an unclear reading becomes Pending with the reason shown — never a guessed
+              Present and never an automatic Absent. The student can try again, and the teacher’s
+              Dynamic QR code (refreshed every 20 seconds) and the student QR ID card remain
+              available as fallbacks. Location is read only at Check In, never tracked in the
+              background.
             </span>
           </p>
           {link('/how-it-works', 'btn amber public-btn', (<>See how a session runs {Ic.arrow(17)}</>))}
         </div>
         <div className="public-qr-visual" aria-hidden="true">
           <div className="public-qr-card">
-            <span className="public-qr-live"><span className="public-live-dot" /> Live session</span>
-            <span className="public-qr-glyph">{Ic.qr(150)}</span>
-            <span className="public-qr-refresh">{Ic.clock(17)} Refreshes every 20 seconds</span>
+            <span className="public-qr-live"><span className="public-live-dot" /> Lecture open</span>
+            <span className="public-qr-glyph">{Ic.pin(150)}</span>
+            <span className="public-qr-refresh">{Ic.clock(17)} 10 m classroom · up to 50 m hall</span>
             <span className="public-qr-bar"><span /></span>
           </div>
           <div className="public-qr-note">
             <span className="public-check">{Ic.check(17)}</span>
-            Expired codes are rejected automatically
+            One student, one bound mobile
           </div>
           <div className="public-qr-note">
             <span className="public-check">{Ic.check(17)}</span>
-            Scans are checked against the class list
+            Server verifies before marking attendance
           </div>
         </div>
       </div>
@@ -358,7 +363,7 @@ function ReportsSecuritySection() {
               <li><span className="public-check">{Ic.check(16)}</span>Student-wise and subject-wise attendance percentages</li>
               <li><span className="public-check">{Ic.check(16)}</span>Low-attendance (defaulter) identification for follow-up</li>
               <li><span className="public-check">{Ic.check(16)}</span>Leave status reflected in the final record</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Teacher attendance alongside student attendance</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Pending GPS results kept separate from Present and Absent</li>
             </ul>
           </article>
           <article className="public-card public-wide-card">
@@ -369,7 +374,7 @@ function ReportsSecuritySection() {
               <li><span className="public-check">{Ic.check(16)}</span>Role-based access: students, teachers, HODs and Super Admin see only what their role allows</li>
               <li><span className="public-check">{Ic.check(16)}</span>Password recovery by a one-time code sent to the registered email address</li>
               <li><span className="public-check">{Ic.check(16)}</span>An audit trail records important actions and attendance corrections</li>
-              <li><span className="public-check">{Ic.check(16)}</span>No GPS tracking, facial recognition or active fingerprint attendance</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Location read only at Check In — no background tracking, no facial recognition</li>
             </ul>
           </article>
         </div>
@@ -384,10 +389,10 @@ function CtaBand({ link }) {
       <div className="public-wrap public-cta-in">
         <div>
           <h2>Already have a RollSync account?</h2>
-          <p>Sign in with the account issued to you by the college, or install the RollSync app on your phone or computer.</p>
+          <p>Students sign in on the Student Android app. Teachers, HODs and Admin sign in at /admin.</p>
         </div>
         <div className="public-cta-btns">
-          {link('/login', 'btn amber public-btn', (<>{Ic.login(18)} Login</>))}
+          {link('/admin', 'btn amber public-btn', (<>{Ic.login(18)} Teacher / Admin Login</>))}
           <a className="btn ghost public-btn public-btn-on-dark" href="/download">{Ic.download(18)} Download App</a>
         </div>
       </div>
@@ -406,24 +411,24 @@ function Home({ link }) {
             <p className="public-hero-eyebrow">{Ic.building(16)} {COLLEGE}</p>
             <h1>Smart attendance, <span>without the paper register.</span></h1>
             <p className="public-hero-lead">
-              RollSync records lecture attendance with a Dynamic QR code that refreshes every
-              20 seconds, keeps timetables, leave and reports in one system, and gives every
-              student, teacher, HOD and administrator a portal of their own.
+              The teacher opens the lecture and RollSync draws the attendance circle from the
+              teacher’s own device. Students check in from the app on the mobile bound to
+              their account, and timetables, leave and reports stay in one system.
             </p>
             <div className="public-hero-btns">
-              {link('/login', 'btn amber public-btn public-btn-lg', (<>{Ic.login(19)} Login to RollSync</>))}
+              <a className="btn amber public-btn public-btn-lg" href="/download">{Ic.download(19)} Download Student App</a>
               {link('/how-it-works', 'btn ghost public-btn public-btn-lg public-btn-on-dark', 'How It Works')}
             </div>
             <ul className="public-hero-points">
-              <li><span className="public-check">{Ic.check(16)}</span>Dynamic QR — new code every 20 seconds</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Four role-based portals</li>
+              <li><span className="public-check">{Ic.check(16)}</span>GPS circle from the teacher’s device — 10 m to 50 m</li>
+              <li><span className="public-check">{Ic.check(16)}</span>One student, one bound mobile</li>
               <li><span className="public-check">{Ic.check(16)}</span>Reports, leave and notifications built in</li>
             </ul>
           </div>
           <div className="public-hero-media">
             <img src={COLLEGE_BUILDING} alt={`${COLLEGE} entrance`} />
             <span className="public-hero-caption">{COLLEGE}</span>
-            <span className="public-hero-chip public-hero-chip-a">{Ic.qr(18)} Dynamic QR · 20s rotation</span>
+            <span className="public-hero-chip public-hero-chip-a">{Ic.pin(18)} GPS Check In · teacher’s device</span>
             <span className="public-hero-chip public-hero-chip-b">{Ic.users(18)} Student · Teacher · HOD · Admin</span>
           </div>
         </div>
@@ -432,7 +437,7 @@ function Home({ link }) {
       <section className="public-section">
         <div className="public-wrap">
           <SectionHead kicker="Features" title="Everything attendance needs, in one system"
-            lead="From the timetable that creates each lecture to the defaulter list at the end of term, RollSync keeps the whole attendance cycle together." />
+            lead="From the timetable that creates each lecture to the defaulter list at the end of term, RollSync keeps the whole attendance cycle together — GPS check-in first, Dynamic QR and ID cards as fallbacks." />
           <FeatureGrid items={FEATURES.slice(0, 6)} />
           <p className="public-center-btn">
             {link('/features', 'btn ghost public-btn', (<>Explore all features {Ic.arrow(17)}</>))}
@@ -491,23 +496,25 @@ function About({ link }) {
               generated from that single record.
             </p>
             <p>
-              The system covers the full cycle: academic setup (departments, classes, subjects and
-              timetable allocation), the timetable, lecture attendance by Dynamic QR or student QR
-              ID card, leave applications, teacher attendance, college news and notifications, and
+              The system covers the full cycle: academic setup (departments, classes, university-wide
+              subjects and timetable allocation), class timetables with teachers allocated directly
+              in them, GPS attendance from the teacher’s device with Dynamic QR and student QR ID
+              cards as fallbacks, leave applications, announcements and notifications, and
               reporting for teachers, HODs and administration.
             </p>
             <h2>How it is run</h2>
             <p>
-              Accounts are issued by the college — students, teachers, HODs and the Super Admin each
-              sign in to their own portal, and access follows the role. There is no public sign-up,
+              Accounts are issued by the college. Students sign in on the Student Android app, on the
+              mobile bound to their account; teachers, HODs and the Super Admin sign in at /admin,
+              and access follows the role. There is no public sign-up,
               and attendance decisions, corrections and disputes remain with the college
               administration, exactly as they do with a paper register.
             </p>
             <ul className="public-checklist public-about-list">
               <li><span className="public-check">{Ic.check(16)}</span>Built around the college timetable and class structure</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Honest about what QR attendance proves — see How It Works</li>
-              <li><span className="public-check">{Ic.check(16)}</span>No GPS tracking, facial recognition or active fingerprint attendance</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Works in the browser and as an installed app</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Honest about weak GPS — Pending with a reason, never a guessed Present</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Location only at Check In — no background tracking or facial recognition</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Student Android app for students; browser at /admin for staff</li>
             </ul>
             <p className="public-inline-btns">
               {link('/features', 'btn amber public-btn', 'See the features')}
@@ -538,7 +545,7 @@ function Features({ link }) {
   return (
     <>
       <PageHero kicker="Features" title="What RollSync does"
-        lead="Dynamic QR attendance, QR ID cards, timetables, leave, news, reports and role-based security — the complete attendance cycle in one system." />
+        lead="GPS attendance from the teacher’s device, a bound student app, Dynamic QR and ID-card fallbacks, timetables, leave, announcements, reports and role-based security — the complete attendance cycle in one system." />
       <section className="public-section">
         <div className="public-wrap">
           <FeatureGrid items={FEATURES} />
@@ -574,14 +581,14 @@ function HowItWorks({ link }) {
 
       <section className="public-section">
         <div className="public-wrap">
-          <SectionHead kicker="Other Ways Attendance Is Recorded" title="ID cards, corrections and leave" />
+          <SectionHead kicker="Other Ways Attendance Is Recorded" title="Fallbacks, corrections and leave" />
           <div className="public-grid public-grid-features">
             <article className="public-card">
               <span className="public-card-ic">{Ic.idCard(24)}</span>
               <h3>Student QR ID card</h3>
               <p>
-                Where a teacher prefers it, attendance can be marked by scanning the QR code on the
-                student&apos;s college ID card. The card code carries a secret, and reissuing a card
+                Where GPS is weak, attendance can be marked with the teacher&apos;s Dynamic QR code, or by
+                scanning the QR code on the student&apos;s college ID card. The card code carries a secret, and reissuing a card
                 invalidates the previous code, so an old print or screenshot no longer works.
               </p>
             </article>
@@ -607,11 +614,11 @@ function HowItWorks({ link }) {
           <div className="public-note">
             <h3>Getting started</h3>
             <p>
-              There is nothing to register on this website. Your account is issued by the college;
-              sign in with it on the {link('/login', 'public-inline-link', 'login page')}, or install
-              the app from the <a className="public-inline-link" href="/download">download page</a> and
-              sign in there. If you have forgotten your password, use the forgot-password option on
-              the login page — a one-time code is sent to your registered email address.
+              There is nothing to register on this website. Your account is issued by the college.
+              Students install the Student app from the <a className="public-inline-link" href="/download">download page</a> and
+              sign in there — the phone then binds to that student. Teachers, HODs and Admin sign in
+              at {link('/admin', 'public-inline-link', '/admin')}. Forgotten passwords are reset with a
+              one-time code sent to the registered email address.
             </p>
           </div>
         </div>
@@ -651,13 +658,13 @@ function Contact({ link }) {
             <span className="public-card-ic">{Ic.key(24)}</span>
             <h3>Account help</h3>
             <p>
-              If you already have an account, sign in on the {link('/login', 'public-inline-link', 'login page')}.
-              Forgotten passwords are reset from the login page with a one-time code sent to your
+              Students sign in on the Student Android app; teachers, HODs and Admin sign in at
+              {link('/admin', 'public-inline-link', '/admin')}. Forgotten passwords are reset with a one-time code sent to your
               registered email address. If you cannot access that email address, or your account
               details are wrong, the college administration can correct them for you.
             </p>
             <p className="public-inline-btns">
-              {link('/login', 'btn amber public-btn', (<>{Ic.login(17)} Go to Login</>))}
+              {link('/admin', 'btn amber public-btn', (<>{Ic.login(17)} Teacher / Admin Login</>))}
               <a className="btn ghost public-btn" href="/download">{Ic.download(17)} Download App</a>
             </p>
           </article>
@@ -702,16 +709,16 @@ function Privacy({ link }) {
               <li><strong>Account and identity details</strong> issued or confirmed by the college: name, role (student, teacher, HOD or administrator), college roll number and related identifiers, department and class.</li>
               <li><strong>Contact details</strong> provided for the account, including the registered email address used for password recovery.</li>
               <li><strong>Academic setup:</strong> subjects, timetable with direct teacher allocation, and lectures.</li>
-              <li><strong>Attendance records:</strong> present, absent, late and leave status per lecture, including how attendance was marked (for example a Dynamic QR scan or an ID-card scan) and any later correction.</li>
-              <li><strong>Leave applications</strong> and their decisions, and college news and notifications.</li>
-              <li><strong>QR data:</strong> the code on a student ID card and the short-lived codes used in Dynamic QR sessions. Dynamic QR codes expire after about 20 seconds and are not a record of location.</li>
+              <li><strong>Attendance records:</strong> present, absent, late and leave status per lecture, including how attendance was marked (GPS check-in, a Dynamic QR scan or an ID-card scan), the distance and GPS accuracy recorded at check-in, and any later correction.</li>
+              <li><strong>Leave applications</strong> and their decisions, and college announcements and notifications.</li>
+              <li><strong>Device and QR data:</strong> the mobile bound to a student account (a public device key, never the private key), the code on a student ID card, and the short-lived codes used in Dynamic QR sessions, which expire after about 20 seconds.</li>
               <li><strong>Security and audit records:</strong> sign-in and session information and an audit trail of important actions, used to protect accounts and to check how a record was created or changed.</li>
             </ul>
           </LegalSection>
 
           <LegalSection title="What RollSync does not collect">
             <ul>
-              <li><strong>No GPS or location tracking.</strong> RollSync does not track where a student or teacher is.</li>
+              <li><strong>No background location tracking.</strong> Location is read only when a teacher opens a lecture or a student presses Check In. RollSync does not follow where anyone is, and raw student coordinates are not stored — only the calculated distance, GPS accuracy and decision.</li>
               <li><strong>No facial recognition.</strong> Photographs used on ID cards are for visual identification only and are not processed for face matching.</li>
               <li><strong>No active fingerprint attendance.</strong> Attendance is marked by Dynamic QR, ID-card QR or by the teacher; fingerprint attendance is not in active use.</li>
               <li><strong>Camera use is limited to scanning.</strong> The camera is used only when a user opens the QR scanner, to read the code in front of it.</li>
@@ -722,7 +729,7 @@ function Privacy({ link }) {
             <p>
               Data is used to run college attendance: marking and checking lecture attendance,
               producing registers, percentages and low-attendance lists, deciding leave, publishing
-              college news, sending account and attendance notifications, and keeping accounts
+              college announcements, sending account and attendance notifications, and keeping accounts
               secure. Attendance data is an education record of the college; it is not sold, and it
               is not used for advertising.
             </p>
@@ -750,7 +757,7 @@ function Privacy({ link }) {
               an audit trail so that changes to attendance records can be reviewed.
             </p>
             <p>
-              RollSync stores a session token in your browser or app so you stay signed in. It does
+              RollSync keeps you signed in with a secure session cookie in the browser, or a protected token in the app. It does
               not use advertising trackers on this website.
             </p>
           </LegalSection>
@@ -802,9 +809,9 @@ function Terms({ link }) {
           <LegalSection title="Honest attendance">
             <ul>
               <li>Only mark your own attendance, and only for a lecture you are attending.</li>
-              <li>Do not scan a Dynamic QR code for someone else, ask someone to scan for you, share or relay a live code, or use another student&apos;s ID card or account. This is proxy attendance and is treated as misconduct under college rules.</li>
+              <li>Do not check in for someone else, lend your bound mobile or account for attendance, share or relay a live Dynamic QR code, or use another student&apos;s ID card or account. This is proxy attendance and is treated as misconduct under college rules.</li>
               <li>Teachers and administrators must mark and correct attendance accurately; corrections are recorded in the audit trail.</li>
-              <li>A Dynamic QR scan records that a current code was scanned from your account. The college may still verify presence in the classroom, and the teacher&apos;s record in the room prevails in case of dispute.</li>
+              <li>A GPS check-in records that your bound mobile was inside the teacher&apos;s attendance circle when you pressed Check In; a Dynamic QR scan records that a current code was scanned from your account. The college may still verify presence in the classroom, and the teacher&apos;s record in the room prevails in case of dispute.</li>
             </ul>
           </LegalSection>
 
@@ -822,7 +829,7 @@ function Terms({ link }) {
             <ul>
               <li>Use RollSync only for college attendance and related administration.</li>
               <li>Do not attempt to access another user&apos;s account or records, interfere with the service, or probe it for weaknesses.</li>
-              <li>News and notifications are for college communication; do not post content that is unlawful, abusive or unrelated to the college.</li>
+              <li>Announcements and notifications are for college communication; do not post content that is unlawful, abusive or unrelated to the college.</li>
             </ul>
           </LegalSection>
 
