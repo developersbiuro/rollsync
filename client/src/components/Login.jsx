@@ -17,7 +17,7 @@ function EyeToggle({ show, onToggle }) {
 }
 
 export default function Login({ onLogin, notice, allowedModes }) {
-  const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'student', 'admin'];
+  const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'admin'];
   const [mode, setMode] = useState(modes[0]);
   /* Student sub-views: 'login' | 'activate' | 'reset' (Phase 2 auth). */
   const [view, setView] = useState('login');
@@ -400,7 +400,7 @@ export default function Login({ onLogin, notice, allowedModes }) {
             </span>
             <span className="login-download-text">
               <span className="login-download-main">Download RollSync App</span>
-              <span className="login-download-sub">Desktop + Mobile · Completely free</span>
+              <span className="login-download-sub">Student Android App · Completely free</span>
             </span>
           </a>
         )}
@@ -409,7 +409,7 @@ export default function Login({ onLogin, notice, allowedModes }) {
         <div className="demo-box">
           <b>Demo logins</b>
           <br />Teacher: <b>T-101</b> / <b>Ayesha#101</b> (also T-102 / Bilal#102, T-103 / Fatima#103)
-          <br />Student: College Roll <b>232838</b> + Password <b>113536</b> (Muhammad Abdullah)
+{modes.includes('student') && <><br />Student: College Roll <b>232838</b> + Password <b>113536</b> (Muhammad Abdullah)</>}
           <br />Super Admin: <b>admin</b> / <b>Admin#123</b>
         </div>
         )}

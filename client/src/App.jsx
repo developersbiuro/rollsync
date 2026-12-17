@@ -428,16 +428,19 @@ export default function App() {
   if (!session) {
     /* Installed app: straight to Login, exactly as today — the
        public website is for browser visitors only. */
-    if (isInstalledApp() || path === '/login' || path === '/admin' || !PUBLIC_PAGES[path]) {
-      /* Owner 2026-12-16: /admin is the STAFF entrance (Admin/HOD/
-         Teacher — student accounts are refused there); the Student
-         APK is student-only (staff refused). Plain /login keeps all
-         three tabs. */
+    if (isInstalledApp() || path === '/login' || path === '/admin' || path === '/teacher' || !PUBLIC_PAGES[path]) {
+      /* Owner 2026-12-17 routes: /teacher = Teacher only,
+         /admin = Admin/HOD only, web /login = Teacher + Admin tabs
+         (no student login on web — students use the Student app).
+         Student APK is student-only. */
       const allowedModes = isStudentApp() ? ['student']
-        : path === '/admin' ? ['teacher', 'admin'] : undefined;
-      const notice = loginNotice || (path === '/admin'
-        ? 'Staff login — Admin, HOD and Teacher accounts sign in here. Students: please use the RollSync Student app or Student Login.'
-        : isStudentApp() ? 'Student login — staff accounts cannot sign in to the Student app. Teachers and Admin/HOD: please use rollsync.malac.pp.ua/admin.' : '');
+        : path === '/teacher' ? ['teacher']
+        : path === '/admin' ? ['admin'] : ['teacher', 'admin'];
+      const notice = loginNotice || (path === '/teacher'
+        ? 'Teacher login — teachers sign in here. Admin/HOD: please use rollsync.malac.pp.ua/admin. Students: please use the RollSync Student app.'
+        : path === '/admin'
+        ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
+        : isStudentApp() ? 'Student login — staff accounts cannot sign in to the Student app. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' : '');
       return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} /></ToastProvider>);
     }
     return (
@@ -450,15 +453,23 @@ export default function App() {
     );
   }
 
-  /* Role-entrance guard: a student session on /admin, or a staff
-     session inside the Student APK, is refused clearly. */
-  if ((path === '/admin' && session.type === 'student') || (isStudentApp() && session.type !== 'student')) {
+  /* Role-entrance guard (owner 2026-12-17): wrong role on a route
+     is refused clearly with the correct route. Students have no
+     web portal — Student app only. */
+  const routeRefusal = isStudentApp() && session.type !== 'student'
+    ? { h: 'Staff cannot sign in to the Student app', t: 'This app is for students only. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' }
+    : !isStudentApp() && session.type === 'student'
+    ? { h: 'Students use the Student app', t: 'There is no student login on the website. Please use the RollSync Student app (download at rollsync.malac.pp.ua/download).' }
+    : path === '/teacher' && session.type !== 'teacher'
+    ? { h: 'This is the Teacher entrance', t: 'Admin/HOD accounts sign in at rollsync.malac.pp.ua/admin.' }
+    : path === '/admin' && session.type !== 'admin'
+    ? { h: 'This is the Admin / HOD entrance', t: 'Teacher accounts sign in at rollsync.malac.pp.ua/teacher.' }
+    : null;
+  if (routeRefusal) {
     return (
       <ToastProvider><div className="login-wrap"><div className="login-card">
-        <h2>{path === '/admin' ? 'Students cannot sign in here' : 'Staff cannot sign in to the Student app'}</h2>
-        <p className="muted">{path === '/admin'
-          ? 'This is the staff entrance (Admin, HOD, Teacher). Please use the RollSync Student app or Student Login.'
-          : 'This app is for students only. Teachers and Admin/HOD: please use rollsync.malac.pp.ua/admin.'}</p>
+        <h2>{routeRefusal.h}</h2>
+        <p className="muted">{routeRefusal.t}</p>
         <button type="button" className="btn" onClick={logout}>Log out</button>
       </div></div></ToastProvider>
     );

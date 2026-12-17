@@ -18,7 +18,7 @@ const FEATURES = [
 
 const FAQS = [
   { q: 'Is the Student App free?', a: 'Yes — the Student Android App and installation are completely free. There are no charges.' },
-  { q: 'Who can use this app?', a: 'Only students. Teachers, HOD and Admin sign in on the web at rollsync.malac.pp.ua/admin.' },
+  { q: 'Who can use this app?', a: 'Only students. Teachers sign in at rollsync.malac.pp.ua/teacher and Admin/HOD at rollsync.malac.pp.ua/admin.' },
   { q: 'Is the app data separate from the website?', a: 'No. The app and website are one system — the same account, attendance and timetable.' },
   { q: 'Is internet required?', a: 'Yes. Attendance is verified by the backend, so an internet connection and location must be on. Attendance cannot be saved offline.' },
 ];
@@ -81,7 +81,7 @@ export default function DownloadPage() {
             </ul>
 
             <p className="dl-login-link">
-              Teachers, HOD and Admin sign in on the web at <a href="/admin">rollsync.malac.pp.ua/admin →</a>
+              Teachers: <a href="/teacher">rollsync.malac.pp.ua/teacher</a> · Admin/HOD: <a href="/admin">rollsync.malac.pp.ua/admin →</a>
             </p>
           </div>
 
@@ -130,7 +130,7 @@ export default function DownloadPage() {
                   <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download Student App</span>
                   <small>RollSync-Student.apk · v1.0.3 · 0.21 MB · student login only</small>
                 </a>
-                <p className="muted">Teachers, HOD and Admin use the web portal at <strong>rollsync.malac.pp.ua/admin</strong> — there is no staff app download on this page.</p>
+                <p className="muted">Teachers use <strong>rollsync.malac.pp.ua/teacher</strong> and Admin/HOD use <strong>rollsync.malac.pp.ua/admin</strong> — there is no staff app download on this page.</p>
               </div>
               <ol className="dl-steps">
                 <li>Download <strong>RollSync-Student.apk</strong> using the button above.</li>
@@ -167,7 +167,7 @@ export default function DownloadPage() {
       <footer className="dl-footer">
         <img className="dl-footer-logo" src={ROLLSYNC_LOGO_DARK} alt="RollSync" />
         <p>RollSync — Smart Attendance System • Govt. Graduate College Samanabad Faisalabad</p>
-        <p>Students sign in in the app. Teachers, HOD and Admin: <a href="/admin">rollsync.malac.pp.ua/admin</a></p>
+        <p>Students sign in in the app. Teachers: <a href="/teacher">/teacher</a> · Admin/HOD: <a href="/admin">/admin</a></p>
       </footer>
     </div>
   );

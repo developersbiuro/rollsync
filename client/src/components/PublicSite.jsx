@@ -107,7 +107,7 @@ const PORTALS = [
   },
   {
     icon: 'book', title: 'Teacher Portal',
-    text: 'Teachers sign in at rollsync.malac.pp.ua/admin, open their assigned lecture, and watch attendance arrive live. The attendance circle is created from the teacher’s own device location.',
+    text: 'Teachers sign in at rollsync.malac.pp.ua/teacher, open their assigned lecture, and watch attendance arrive live. The attendance circle is created from the teacher’s own device location.',
     points: ['Open lecture and set the radius', 'Live attendance list', 'Reports, leave and corrections'],
   },
   {
@@ -129,7 +129,7 @@ const STEPS = [
   },
   {
     title: 'The teacher opens attendance',
-    text: 'In the classroom the teacher signs in at /admin and opens the lecture. RollSync creates the attendance circle from the teacher’s own device location — 10 metres for a classroom, or a larger radius for a hall.',
+    text: 'In the classroom the teacher signs in at /teacher and opens the lecture. RollSync creates the attendance circle from the teacher’s own device location — 10 metres for a classroom, or a larger radius for a hall.',
   },
   {
     title: 'Students check in from their own phone',
@@ -216,8 +216,8 @@ export default function PublicSite({ page = 'home', onNavigate }) {
           </nav>
           <nav aria-label="Access">
             <h3>Access</h3>
-            {link('/login', 'public-footer-link', 'Student Login')}
-            {link('/admin', 'public-footer-link', 'Teacher / Admin Login')}
+            {link('/download', 'public-footer-link', 'Student App')}
+            {link('/teacher', 'public-footer-link', 'Teacher Login')}{link('/admin', 'public-footer-link', 'Admin / HOD Login')}
             <a className="public-footer-link" href="/download">Download App</a>
             {link('/how-it-works', 'public-footer-link', 'How It Works')}
             {link('/contact', 'public-footer-link', 'Contact')}
@@ -389,10 +389,10 @@ function CtaBand({ link }) {
       <div className="public-wrap public-cta-in">
         <div>
           <h2>Already have a RollSync account?</h2>
-          <p>Students sign in on the Student Android app. Teachers, HODs and Admin sign in at /admin.</p>
+          <p>Students sign in on the Student Android app. Teachers sign in at /teacher and HODs/Admin at /admin.</p>
         </div>
         <div className="public-cta-btns">
-          {link('/admin', 'btn amber public-btn', (<>{Ic.login(18)} Teacher / Admin Login</>))}
+          {link('/teacher', 'btn amber public-btn', (<>{Ic.login(18)} Teacher Login</>))}
           <a className="btn ghost public-btn public-btn-on-dark" href="/download">{Ic.download(18)} Download App</a>
         </div>
       </div>
@@ -505,7 +505,7 @@ function About({ link }) {
             <h2>How it is run</h2>
             <p>
               Accounts are issued by the college. Students sign in on the Student Android app, on the
-              mobile bound to their account; teachers, HODs and the Super Admin sign in at /admin,
+              mobile bound to their account; teachers sign in at /teacher and HODs/the Super Admin at /admin,
               and access follows the role. There is no public sign-up,
               and attendance decisions, corrections and disputes remain with the college
               administration, exactly as they do with a paper register.
@@ -514,7 +514,7 @@ function About({ link }) {
               <li><span className="public-check">{Ic.check(16)}</span>Built around the college timetable and class structure</li>
               <li><span className="public-check">{Ic.check(16)}</span>Honest about weak GPS — Pending with a reason, never a guessed Present</li>
               <li><span className="public-check">{Ic.check(16)}</span>Location only at Check In — no background tracking or facial recognition</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Student Android app for students; browser at /admin for staff</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Student Android app for students; browser at /teacher and /admin for staff</li>
             </ul>
             <p className="public-inline-btns">
               {link('/features', 'btn amber public-btn', 'See the features')}
@@ -664,7 +664,7 @@ function Contact({ link }) {
               details are wrong, the college administration can correct them for you.
             </p>
             <p className="public-inline-btns">
-              {link('/admin', 'btn amber public-btn', (<>{Ic.login(17)} Teacher / Admin Login</>))}
+              {link('/teacher', 'btn amber public-btn', (<>{Ic.login(17)} Teacher Login</>))}
               <a className="btn ghost public-btn" href="/download">{Ic.download(17)} Download App</a>
             </p>
           </article>
