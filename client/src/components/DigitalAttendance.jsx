@@ -117,6 +117,38 @@ function DisabledNotice() {
   );
 }
 
+/* Auto-bind (owner 2026-12-17: "1 hi student 1 mobile se bind hi
+   nhi ho raha"): binding used to happen ONLY if the student found
+   and tapped the manual "Register This Device" button, so in
+   practice no mobile was ever bound. Now the first successful
+   student login inside the installed app registers THIS mobile
+   automatically: key pair generated on-device, public key sent to
+   the backend, becomes the Active primary device. Idempotent —
+   the same key returns alreadyRegistered; a second student on the
+   same mobile is refused by the server (DEVICE_BOUND_OTHER_STUDENT);
+   a second mobile for the same student becomes a Pending
+   replacement needing Admin/HOD approval. Returns a plain result
+   object; never throws. */
+let bindInFlight = null;
+export function ensureDeviceBound() {
+  if (bindInFlight) return bindInFlight;
+  bindInFlight = (async () => {
+    try {
+      const { publicSpki } = await deviceKeyPair();
+      const r = await api.post('/api/digital-attendance/devices/register', {
+        platform: /Android/i.test(navigator.userAgent) ? 'android' : 'web',
+        label: navigator.userAgent.slice(0, 60), publicKey: publicSpki,
+      });
+      return { ok: true, device: r.device || null, alreadyRegistered: !!r.alreadyRegistered, pendingReview: !!r.pendingReview, message: r.message || '' };
+    } catch (ex) {
+      return { ok: false, code: ex.code || '', message: ex.message || 'Device binding failed — check your internet connection and reopen the app.' };
+    } finally {
+      bindInFlight = null;
+    }
+  })();
+  return bindInFlight;
+}
+
 /* ============================ STUDENT ============================ */
 export function StudentDigitalCheckIn() {
   const { enabled, note } = useDigitalStatus();
@@ -136,6 +168,17 @@ export function StudentDigitalCheckIn() {
       .catch(() => setChallenges([]));
   }, []);
   useEffect(() => { if (enabled) load(); else if (enabled === false) api.get('/api/digital-attendance/status').then((r) => setDevice(r.myDevice || null)).catch(() => setDevice(null)); }, [enabled, load]);
+  /* Auto-bind on first sight of this screen too (login auto-bind in
+     App.jsx is primary; this covers older installs / web). */
+  const [autoBindTried, setAutoBindTried] = useState(false);
+  useEffect(() => {
+    if (device !== null || autoBindTried) return;
+    setAutoBindTried(true);
+    ensureDeviceBound().then((r) => {
+      if (r.ok) { setDevice(r.device); setMsg(r.pendingReview ? 'This mobile is recorded as a replacement device — Admin/HOD approval is needed before it can mark attendance.' : 'This mobile is now bound to your account for attendance.'); }
+      else setErr(r.message);
+    });
+  }, [device, autoBindTried]);
 
   async function registerDevice() {
     setBusy('register'); setErr(''); setMsg('');
@@ -192,8 +235,8 @@ export function StudentDigitalCheckIn() {
     <div>
       <DisabledNotice />
       <div className="card">
-        <h3>Register This Device (preparation)</h3>
-        <p className="muted">Register this phone now so GPS check-in is ready when it is switched on. Attendance today continues through Dynamic QR.</p>
+        <h3>Your Bound Mobile</h3>
+        <p className="muted">This phone binds to your account automatically on first login. Only one student can use one mobile for attendance.</p>
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         {device ? <p className="muted"><b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}</p>
@@ -212,7 +255,7 @@ export function StudentDigitalCheckIn() {
         {device === undefined && <p className="muted">Loading device status…</p>}
         {device === null && (
           <div>
-            <p className="muted">No attendance device is registered for your account yet. Register this device to enable check-in. Only one primary device is active at a time.</p>
+            <p className="muted">Binding this mobile to your account… Only one primary device is active at a time.</p>
             <button type="button" className="btn" disabled={busy === 'register'} onClick={registerDevice}>
               {busy === 'register' ? 'Registering…' : 'Register This Device'}
             </button>

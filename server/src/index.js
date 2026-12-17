@@ -1746,20 +1746,20 @@ app.get('/api/health', (req, res) => {
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 8,
-    versionName: '1.0.7',
+    versionCode: 9,
+    versionName: '1.0.8',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   androidStudent: {
-    versionCode: 3,
-    versionName: '1.0.2',
+    versionCode: 4,
+    versionName: '1.0.3',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Permissions are now asked separately, one at a time — camera, notifications, photos for the student ID card, and videos. Tap Update and RollSync updates itself.',
+  notes: 'Your mobile now binds to your account automatically on first login, and location must be ON to use the Student app. Tap Update and RollSync updates itself.',
 };
 
 app.get('/api/app/version', (req, res) => {

@@ -554,6 +554,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
            the teacher's foreground location at lecture start. */
         const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
         const teacherLocation = await captureForegroundLocation();
+        if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
         const r = await api.post(`/api/lectures/${l.id}/open`, { teacherLocation });
         const warn = r.automaticAttendance && r.automaticAttendance.warning;
         setMsg(warn
@@ -579,6 +580,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
         if (!reason.trim()) return;
         const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
         const teacherLocation = await captureForegroundLocation();
+        if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
         const r = await api.post(`/api/lectures/${l.id}/reopen`, { reason: reason.trim(), teacherLocation });
         const warn = r.automaticAttendance && r.automaticAttendance.warning;
         setMsg(warn ? `Lecture reopened: ${l.subject} (${l.date}). GPS centre pending — ${warn}` : `Lecture reopened: ${l.subject} (${l.date}).`);
@@ -1830,6 +1832,7 @@ export function Scanner({ data, teacher }) {
     try {
       const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
       const teacherLocation = await captureForegroundLocation();
+      if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
       const r = await api.post(`/api/lectures/${lecture.id}/open`, { teacherLocation });
       setErr('');
       const warn = r.automaticAttendance && r.automaticAttendance.warning;

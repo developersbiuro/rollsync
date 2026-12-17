@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import Login from './components/Login.jsx';
 import AppVersionLine, { isInstalledApp, isStudentApp } from './components/AppVersionLine.jsx';
@@ -288,6 +288,35 @@ export default function App() {
     if (session && isInstalledApp() && !session.token) { localStorage.removeItem(KEY); setSession(null); }
   }, [session]);
   useEffect(() => { if (session) refresh(); }, [session, refresh]);
+  /* Auto-bind (owner 2026-12-17): first successful student login in
+     the installed app binds THIS mobile automatically — no manual
+     Register button hunt. Once per student per app session; the
+     server enforces one student <-> one mobile. */
+  const bindAttemptedFor = useRef('');
+  useEffect(() => {
+    if (!session || session.type !== 'student' || !isInstalledApp()) return;
+    const sid = (session.student && (session.student.id || session.student.collegeRoll)) || '';
+    if (!sid || bindAttemptedFor.current === sid) return;
+    bindAttemptedFor.current = sid;
+    import('./components/DigitalAttendance.jsx')
+      .then(({ ensureDeviceBound }) => ensureDeviceBound())
+      .then((r) => {
+        if (r.ok && r.pendingReview) toast('This mobile is recorded as a replacement device — Admin/HOD approval is needed before it can mark attendance.', 'info');
+        else if (r.ok && !r.alreadyRegistered) toast('This mobile is now bound to your account for attendance.', 'success');
+        else if (!r.ok && r.code === 'DEVICE_BOUND_OTHER_STUDENT') {
+          /* Owner test 2026-12-17: two students logged in on the
+             same mobile. One student = one mobile is enforced at
+             login in the app: refuse this login clearly. Admin/HOD
+             can revoke/replace the binding from Digital Check-in
+             & Devices. */
+          bindAttemptedFor.current = '';
+          logout();
+          setLoginNotice('This mobile is already bound to another student. One mobile can be used by only one student — log in on your own mobile, or ask Admin/HOD to unbind/replace the device.');
+        }
+        else if (!r.ok) toast(r.message, 'error');
+      })
+      .catch(() => {});
+  }, [session]);
   useEffect(() => {
     const onUpdated = (e) => {
       if (e.detail && e.detail.path === '/api/bootstrap') {
