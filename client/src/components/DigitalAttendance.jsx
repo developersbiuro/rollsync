@@ -1,7 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
 import { deviceKeyPair } from '../deviceKey.js';
+/* Rotating attendance QR shown alongside the open-lecture Check-in
+   monitor (owner 2026-12-17) — lazy so the QR code stays out of the
+   student chunk. */
+const LectureQrPanel = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.LectureQrPanel })));
 
 /* Verified Digital Attendance (frontend).
    Device-bound student check-in: this device holds an ECDSA P-256
@@ -324,9 +328,18 @@ export function TeacherDigitalAttendance() {
 
   const loadLectures = useCallback(() => {
     const today = todayLocal();
-    api.get(`/api/lectures/mine?date=${today}`)
-      .then((r) => setLectures((r.lectures || []).filter((l) => !l.date || l.date === today)))
-      .catch((ex) => { setErr(ex.message); setLectures([]); });
+    /* Today's lectures PLUS any lecture the teacher has Open on
+       another date (future/makeup) — Open = live now (owner rule). */
+    Promise.all([
+      api.get(`/api/lectures/mine?date=${today}`),
+      api.get('/api/lectures/mine?status=Open'),
+    ]).then(([a, b]) => {
+      const byId = new Map();
+      [...(a.lectures || []), ...(b.lectures || [])].forEach((l) => byId.set(l.id, l));
+      setLectures([...byId.values()].filter((l) => !l.date || l.date === today || l.status === 'Open')
+        .sort((x, y) => String(x.date || '').localeCompare(String(y.date || ''))
+          || String(x.startTime || '').localeCompare(String(y.startTime || ''))));
+    }).catch((ex) => { setErr(ex.message); setLectures([]); });
   }, []);
   useEffect(() => { if (enabled) loadLectures(); }, [enabled, loadLectures]);
   useEffect(() => {
@@ -407,11 +420,18 @@ export function TeacherDigitalAttendance() {
           {lectures === null && <p className="muted">Loading…</p>}
           {lectures && lectures.length === 0 && <p className="muted">No lectures assigned to you today.</p>}
           {(lectures || []).map((l) => (
-            <div className="roster-item" key={l.id}>
-              <div><b>{l.subject}</b><br /><span className="muted">{[l.department, l.session, l.shift, l.startTime, l.status].filter(Boolean).join(' · ')}</span></div>
-              <button type="button" className="btn" disabled={busy === l.id || l.status !== 'Open'} onClick={() => start(l)}>
-                {busy === l.id ? 'Starting…' : l.status === 'Open' ? 'Start Attendance' : 'Open Lecture First'}
-              </button>
+            <div key={l.id}>
+              <div className="roster-item">
+                <div><b>{l.subject}</b><br /><span className="muted">{[l.department, l.session, l.shift, l.date, l.startTime, l.status].filter(Boolean).join(' · ')}</span></div>
+                <button type="button" className="btn" disabled={busy === l.id || l.status !== 'Open'} onClick={() => start(l)}>
+                  {busy === l.id ? 'Starting…' : l.status === 'Open' ? 'Start Attendance' : 'Open Lecture First'}
+                </button>
+              </div>
+              {l.status === 'Open' && (
+                <Suspense fallback={<p className="muted">Generating QR code…</p>}>
+                  <LectureQrPanel lectureId={l.id} />
+                </Suspense>
+              )}
             </div>
           ))}
         </div>
@@ -422,6 +442,11 @@ export function TeacherDigitalAttendance() {
           <p className="muted">{session.centreStatus === 'ready'
             ? `Lecture location ready — ${session.radiusM || 10} m radius from your location${session.centreAccuracyM != null ? ` (accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.`
             : `Lecture location pending — ${session.centreReason || 'student check-ins will stay Pending until you update the lecture location.'}`}</p>
+          {session.status === 'Open' && session.lectureId && (
+            <Suspense fallback={<p className="muted">Generating QR code…</p>}>
+              <LectureQrPanel lectureId={session.lectureId} />
+            </Suspense>
+          )}
           {session.status === 'Open' && (
             <button type="button" className="btn secondary" disabled={busy === 'centre'} onClick={updateCentre} style={{ marginBottom: 10 }}>
               {busy === 'centre' ? 'Reading location…' : 'Retry / Update Lecture Location'}

@@ -75,7 +75,7 @@ const FEATURES = [
   },
   {
     icon: 'qr', title: 'Dynamic QR and QR ID Cards',
-    text: 'If GPS is weak in a room, attendance can still be marked with the teacher’s Dynamic QR code, which refreshes every 20 seconds, or by scanning the QR code on the student’s college ID card. Reissuing a card invalidates the old code.',
+    text: 'If GPS is weak in a room, attendance can still be marked with the teacher’s Dynamic QR code, which refreshes every 10 seconds, or by scanning the QR code on the student’s college ID card. Reissuing a card invalidates the old code.',
   },
   {
     icon: 'calendar', title: 'Timetable and Lectures',
@@ -320,7 +320,7 @@ function DynamicQrSection({ link }) {
               <strong>When GPS is weak, RollSync says so.</strong> Indoor location can be uncertain,
               so an unclear reading becomes Pending with the reason shown — never a guessed
               Present and never an automatic Absent. The student can try again, and the teacher’s
-              Dynamic QR code (refreshed every 20 seconds) and the student QR ID card remain
+              Dynamic QR code (refreshed every 10 seconds) and the student QR ID card remain
               available as fallbacks. Location is read only at Check In, never tracked in the
               background.
             </span>
@@ -711,7 +711,7 @@ function Privacy({ link }) {
               <li><strong>Academic setup:</strong> subjects, timetable with direct teacher allocation, and lectures.</li>
               <li><strong>Attendance records:</strong> present, absent, late and leave status per lecture, including how attendance was marked (GPS check-in, a Dynamic QR scan or an ID-card scan), the distance and GPS accuracy recorded at check-in, and any later correction.</li>
               <li><strong>Leave applications</strong> and their decisions, and college announcements and notifications.</li>
-              <li><strong>Device and QR data:</strong> the mobile bound to a student account (a public device key, never the private key), the code on a student ID card, and the short-lived codes used in Dynamic QR sessions, which expire after about 20 seconds.</li>
+              <li><strong>Device and QR data:</strong> the mobile bound to a student account (a public device key, never the private key), the code on a student ID card, and the short-lived codes used in Dynamic QR sessions, which expire after about 10 seconds.</li>
               <li><strong>Security and audit records:</strong> sign-in and session information and an audit trail of important actions, used to protect accounts and to check how a record was created or changed.</li>
             </ul>
           </LegalSection>

@@ -5,7 +5,7 @@ import { I, todayLocal } from './Dashboard.jsx';
 
 /* Dynamic QR Attendance (frontend).
    Teacher displays a short-lived QR (token rotates every
-   refreshSeconds, 20 s by default); students scan it with their own
+   refreshSeconds, 10 s by default); students scan it with their own
    phone camera; the server validates the token and marks attendance.
    This is separate from the printed ID-card QR (QrCard.jsx), which is
    untouched. QR rendering reuses the existing `qrcode` dependency and
@@ -59,12 +59,12 @@ const statusChip = (status) => {
    A failed status call does not block the screen — the action itself
    will surface the server's answer. */
 function useDynamicQrStatus() {
-  const [state, setState] = useState({ enabled: null, refreshSeconds: 20 });
+  const [state, setState] = useState({ enabled: null, refreshSeconds: 10 });
   useEffect(() => {
     let alive = true;
     api.get('/api/dynamic-qr/status')
-      .then((r) => { if (alive) setState({ enabled: r.dynamicQrEnabled !== false, refreshSeconds: r.refreshSeconds || 20 }); })
-      .catch(() => { if (alive) setState({ enabled: true, refreshSeconds: 20 }); });
+      .then((r) => { if (alive) setState({ enabled: r.dynamicQrEnabled !== false, refreshSeconds: r.refreshSeconds || 10 }); })
+      .catch(() => { if (alive) setState({ enabled: true, refreshSeconds: 10 }); });
     return () => { alive = false; };
   }, []);
   return state;
@@ -208,7 +208,7 @@ function TeacherSessionScreen({ session: initialSession, refreshSeconds, goTo, o
   const [qrImg, setQrImg] = useState('');
   const [expiresAt, setExpiresAt] = useState(null); // epoch ms, server clock
   const [offsetMs, setOffsetMs] = useState(0); // serverNow - clientNow
-  const [windowSec, setWindowSec] = useState(refreshSeconds || 20);
+  const [windowSec, setWindowSec] = useState(refreshSeconds || 10);
   const [nowTick, setNowTick] = useState(Date.now());
   const [counts, setCounts] = useState(null);
   const [recentScans, setRecentScans] = useState([]);
@@ -240,7 +240,7 @@ function TeacherSessionScreen({ session: initialSession, refreshSeconds, goTo, o
          it expires; if the server hands back the same token, wake
          again just after expiry for the rotated one. */
       const serverNowMs = serverNow || Date.now();
-      const msLeft = exp ? exp - serverNowMs : (r.refreshSeconds || refreshSeconds || 20) * 1000;
+      const msLeft = exp ? exp - serverNowMs : (r.refreshSeconds || refreshSeconds || 10) * 1000;
       const delay = msLeft > 2500 ? msLeft - 1200 : Math.max(400, msLeft + 250);
       clearTimeout(timerRef.current);
       timerRef.current = setTimeout(fetchToken, delay);
@@ -384,6 +384,100 @@ function TeacherSessionScreen({ session: initialSession, refreshSeconds, goTo, o
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* Compact QR panel shown ALONGSIDE the Digital Check-in monitor
+   (owner 2026-12-17: "open check in k sath Qr Generate b ay jo
+   10 sec bad refresh ho"). Auto-starts/resumes the ONE Dynamic QR
+   session for the open lecture and rotates the code every
+   refreshSeconds (10 s) — no extra navigation for the teacher. */
+export function LectureQrPanel({ lectureId }) {
+  const [qrImg, setQrImg] = useState('');
+  const [secLeft, setSecLeft] = useState(10);
+  const [windowSec, setWindowSec] = useState(10);
+  const [err, setErr] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
+
+  useEffect(() => {
+    if (!lectureId) return undefined;
+    let alive = true;
+    let timer = null;
+    let tick = null;
+    let sessionId = null;
+    let expiresAt = null;
+    let offsetMs = 0;
+    let lastToken = '';
+    const schedule = (delay) => { clearTimeout(timer); timer = setTimeout(fetchToken, delay); };
+    async function fetchToken() {
+      try {
+        if (!sessionId) {
+          const r = await api.post('/api/dynamic-qr/sessions', { lectureId });
+          if (!alive) return;
+          sessionId = r.session && r.session.id;
+          if (!sessionId) throw new Error('The server did not return a QR session.');
+        }
+        const r = await api.get(`/api/dynamic-qr/sessions/${sessionId}/token`);
+        if (!alive) return;
+        const serverNow = parseTs(r.serverNow);
+        const exp = parseTs(r.expiresAt);
+        if (serverNow) offsetMs = serverNow - Date.now();
+        if (r.refreshSeconds) setWindowSec(r.refreshSeconds);
+        expiresAt = exp;
+        setErr('');
+        if (r.token && r.token !== lastToken) {
+          lastToken = r.token;
+          const img = await QRCode.toDataURL(String(r.token), { width: 640, margin: 2, errorCorrectionLevel: 'M' });
+          if (alive) setQrImg(img);
+        }
+        const msLeft = exp ? exp - (serverNow || Date.now()) : (r.refreshSeconds || 10) * 1000;
+        schedule(msLeft > 2000 ? msLeft - 900 : Math.max(350, msLeft + 250));
+      } catch (ex) {
+        if (!alive) return;
+        /* Session ended / lecture closed: stop rotating, say so. */
+        if (ex.code === 'SESSION_ENDED' || ex.code === 'LECTURE_NOT_OPEN') {
+          setErr(ex.message || 'QR attendance is closed for this lecture.');
+          setQrImg('');
+          return;
+        }
+        setErr(`Could not refresh the QR code (${ex.message || 'network error'}). Retrying…`);
+        schedule(3000);
+      }
+    }
+    fetchToken();
+    tick = setInterval(() => {
+      if (expiresAt) setSecLeft(Math.max(0, Math.ceil((expiresAt - (Date.now() + offsetMs)) / 1000)));
+    }, 200);
+    return () => { alive = false; clearTimeout(timer); clearInterval(tick); };
+  }, [lectureId, retryTick]);
+
+  const frac = Math.min(1, Math.max(0, secLeft / (windowSec || 10)));
+  return (
+    <div style={{ textAlign: 'center', margin: '14px 0' }}>
+      <h4 style={{ margin: '0 0 4px' }}><span className="dash-ic">{I.qr(18)}</span> Attendance QR — refreshes every {windowSec} seconds</h4>
+      <p className="muted" style={{ margin: '0 0 6px' }}>
+        Students who cannot Check In: open RollSync → <b>Scan Attendance QR</b> and scan this code.
+        New code in <b>{secLeft}s</b> — a photo of it cannot be reused.
+      </p>
+      {err && (
+        <div className="error" role="alert">{err}{' '}
+          <button type="button" className="link-btn" onClick={() => { setErr(''); setRetryTick((t) => t + 1); }}>Retry</button>
+        </div>
+      )}
+      <div className="dqr-qr-wrap">
+        <div className="dqr-qr-box">
+          {qrImg
+            ? <img src={qrImg} alt="Attendance QR code — students scan this with their phone" style={{ width: 'min(72vw, 320px)' }} />
+            : <div className="dqr-qr-loading">Generating QR code…</div>}
+        </div>
+        <div className="dqr-countdown" aria-label={`QR code refreshes in ${secLeft} seconds`}>
+          <span className="dqr-countdown-num">{secLeft}</span>
+        </div>
+      </div>
+      <div className="dqr-progress" aria-hidden="true" style={{ maxWidth: 360, margin: '10px auto 0' }}>
+        <div className="dqr-progress-fill" style={{ width: `${frac * 100}%` }} />
       </div>
     </div>
   );

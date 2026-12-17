@@ -7785,7 +7785,7 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
 
 /* ================= Dynamic QR attendance =================
    Owner-selected method (2026-12-15): the teacher's screen shows a
-   QR that ROTATES every 20 seconds; students scan it with their own
+   QR that ROTATES every 10 seconds (owner 2026-12-17); students scan it with their own
    signed-in student account and mark THEMSELVES present for that
    lecture. The token is a shared classroom token (not consumed by
    one scan — every enrolled student scans the same code), signed
@@ -7799,7 +7799,7 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
    QR-card / manual / fingerprint flows are untouched.
 
    Token: DQ1.<base64url(JSON {sessionId, window})>.<base64url(sig)>
-   where window = floor(serverNowMs / 20000) and sig is
+   where window = floor(serverNowMs / 10000) and sig is
    HMAC-SHA256(payloadPart, secret). A token is accepted in its own
    window, plus a 3-second clock grace into the next window
    (scan started just before rotation); older/future windows are
@@ -7808,7 +7808,7 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
    derived from CRON_SECRET, else a random secret generated once
    and persisted in the main document (dynamicQrSecret). */
 const dqEnabled = () => String(process.env.DYNAMIC_QR_ATTENDANCE_ENABLED ?? '').trim().toLowerCase() !== 'false';
-const DQ_REFRESH_SECONDS = 20;
+const DQ_REFRESH_SECONDS = 10;
 const DQ_GRACE_SECONDS = 3;
 function dqData() {
   const d = db();
@@ -7922,7 +7922,7 @@ app.get('/api/dynamic-qr/status', ah(async (req, res) => {
 /* Start (or resume) the ONE Dynamic QR session for a lecture.
    Teacher: assigned-only (his lecture, inside his assigned class
    scopes — same checks as lecture open). Admin/HOD: any lecture.
-   The lecture must be TODAY's and already Open (open it first via
+   The lecture must already be Open (any date — owner rule: Open = live now) (open it first via
    POST /api/lectures/:id/open — this endpoint never auto-opens).
    One session per lecture EVER: a duplicate start returns the
    existing Active session; an Ended session is never reused. */
@@ -7939,8 +7939,9 @@ app.post('/api/dynamic-qr/sessions', ah(async (req, res) => {
     if (!scopeAssigned(req.actor.record, { department: lecture.department, programme: lecture.programme, session: lecture.session, semester: lecture.semester, shift: lecture.shift, groupId: lecture.groupId || null, subject: lecture.subject, offeringId: lecture.offeringId || null, date: lecture.date }, await loadTeachingAssignments()))
       return res.status(403).json({ ok: false, error: 'This class is not in your assigned classes — ask the Super Admin to update your assignments.' });
   }
-  if (lecture.date !== todayStr())
-    return res.status(409).json({ ok: false, error: `Dynamic QR attendance is only for today's lectures — this lecture is dated ${lecture.date}.` });
+  /* Owner rule (2026-12-17): teacher Open = attendance live now, any
+     date (future/makeup/early lecture included) — same as Digital
+     Check-in. No today-only restriction. */
   const d = dqData();
   const existing = d.attendanceSessions.find((s) => s.lectureId === lecture.id);
   if (existing && existing.status === 'Active')
@@ -8113,10 +8114,8 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
   if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Dynamic QR attendance.');
   if (session.status !== 'Active')
     return reject(409, 'SESSION_ENDED', 'Dynamic QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);
-  if (session.date !== todayStr())
-    return reject(409, 'SESSION_NOT_TODAY', 'This QR code is not for today\'s lecture — scan the current code shown by your teacher.', session);
   const lecture = await records.getLectureById(session.lectureId);
-  if (!lecture || lecture.date !== todayStr() || lectureStatus(lecture) !== 'Open')
+  if (!lecture || lectureStatus(lecture) !== 'Open')
     return reject(409, 'LECTURE_NOT_OPEN', 'This lecture is not open — attendance can no longer be marked by QR.', session);
   if (!isActive(student))
     return reject(400, 'STUDENT_INACTIVE', 'Your student account is deactivated — attendance cannot be marked.', session);

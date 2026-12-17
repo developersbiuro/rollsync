@@ -1,5 +1,5 @@
 'use strict';
-/* Dynamic QR attendance: rotating signed classroom token (20s),
+/* Dynamic QR attendance: rotating signed classroom token (10s, owner 2026-12-17),
    one session per lecture ever, student self-scan with scope /
    expiry / duplicate / concurrency rules, late policy setting,
    admin monitoring, flag default ON (explicit 'false' disables).
@@ -45,7 +45,7 @@ test('dynamic QR: session, rotating token, scan rules, monitoring', async () => 
   // Flag ON by default; config exposed.
   const cfg = await req('GET', '/api/dynamic-qr/status', { token: st1 });
   assert.equal(cfg.json.dynamicQrEnabled, true);
-  assert.equal(cfg.json.refreshSeconds, 20);
+  assert.equal(cfg.json.refreshSeconds, 10);
 
   // Unauthenticated + non-student scans rejected.
   assert.equal((await req('POST', '/api/dynamic-qr/scan', { body: { token: 'x' } })).status, 401);
@@ -75,10 +75,10 @@ test('dynamic QR: session, rotating token, scan rules, monitoring', async () => 
   assert.equal(tok.status, 200, JSON.stringify(tok.json));
   const payload = JSON.parse(Buffer.from(tok.json.token.split('.')[1], 'base64url').toString('utf8'));
   assert.equal(payload.sessionId, sessionA);
-  assert.equal(payload.window, Math.floor(Date.parse(tok.json.serverNow) / 20000));
+  assert.equal(payload.window, Math.floor(Date.parse(tok.json.serverNow) / 10000));
   const ttlMs = Date.parse(tok.json.expiresAt) - Date.parse(tok.json.serverNow);
-  assert.ok(ttlMs > 0 && ttlMs <= 20000, `ttl ${ttlMs}`);
-  assert.ok(tok.json.countdownSeconds >= 1 && tok.json.countdownSeconds <= 20);
+  assert.ok(ttlMs > 0 && ttlMs <= 10000, `ttl ${ttlMs}`);
+  assert.ok(tok.json.countdownSeconds >= 1 && tok.json.countdownSeconds <= 10);
   assert.equal((await req('GET', `/api/dynamic-qr/sessions/${sessionA}/token`, { token: otherTeacher })).status, 403);
   assert.equal((await req('GET', `/api/dynamic-qr/sessions/${sessionA}/token`, { token: st1 })).status, 403);
   const tokenA = tok.json.token;
@@ -162,7 +162,7 @@ test('dynamic QR: session, rotating token, scan rules, monitoring', async () => 
   assert.equal((await req('POST', `/api/dynamic-qr/sessions/${sessionA}/end`, { token: otherTeacher, body: {} })).status, 403);
   const end = await req('POST', `/api/dynamic-qr/sessions/${sessionA}/end`, { token: teacher, body: {} });
   assert.equal(end.json.session.status, 'Ended');
-  const afterEnd = await req('POST', '/api/dynamic-qr/scan', { token: st3, body: { token: craftToken(sessionA, Math.floor(Date.now() / 20000)) } });
+  const afterEnd = await req('POST', '/api/dynamic-qr/scan', { token: st3, body: { token: craftToken(sessionA, Math.floor(Date.now() / 10000)) } });
   assert.equal(afterEnd.status, 409); assert.equal(afterEnd.json.code, 'SESSION_ENDED');
   assert.equal((await req('GET', `/api/dynamic-qr/sessions/${sessionA}/token`, { token: teacher })).status, 409);
   const restart = await req('POST', '/api/dynamic-qr/sessions', { token: teacher, body: { lectureId: lectureA } });
@@ -179,6 +179,26 @@ test('dynamic QR: session, rotating token, scan rules, monitoring', async () => 
   const audit = await req('GET', '/api/audit?type=dynamic-qr-scan-rejected&limit=100', { token: admin });
   assert.ok(audit.json.audit.length >= 3);
   assert.ok(!JSON.stringify(audit.json).includes(tokenA));
+
+  // Owner rule: teacher Open = live now, ANY date. A future-dated
+  // lecture opened early gets a QR session and student scan marks.
+  const futureStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' })
+    .format(new Date(Date.now() + 4 * 86400000));
+  const mk = await req('POST', '/api/lectures/makeup', { token: admin, body: {
+    ...EVENING, subject: 'Programming Fundamentals', teacherId: 'T-101',
+    date: futureStr, startTime: '14:20', endTime: '15:10', reason: 'QR future lecture test',
+  } });
+  assert.equal(mk.status, 200, JSON.stringify(mk.json));
+  const futureLecture = mk.json.lecture.id;
+  assert.equal((await req('POST', `/api/lectures/${futureLecture}/open`, { token: teacher, body: {} })).status, 200);
+  const startF = await req('POST', '/api/dynamic-qr/sessions', { token: teacher, body: { lectureId: futureLecture } });
+  assert.equal(startF.status, 200, JSON.stringify(startF.json));
+  const tokF = await req('GET', `/api/dynamic-qr/sessions/${startF.json.session.id}/token`, { token: teacher });
+  assert.equal(tokF.json.refreshSeconds, 10);
+  const scanF = await req('POST', '/api/dynamic-qr/scan', { token: st3, body: { token: tokF.json.token } });
+  assert.equal(scanF.status, 200, JSON.stringify(scanF.json));
+  assert.equal(scanF.json.marked, true);
+  assert.equal(scanF.json.date, futureStr);
 
   // Flag explicitly OFF: status honest, endpoints 503.
   process.env.DYNAMIC_QR_ATTENDANCE_ENABLED = 'false';
