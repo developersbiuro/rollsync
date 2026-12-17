@@ -1109,7 +1109,7 @@ function AcademicStructure({ data, refresh }) {
                   </svg>
                   <div className="muted" style={{ maxWidth: 420 }}>
                     The pin is the classroom centre. Students verify inside the {form.radiusM || 10} m circle
-                    (accuracy up to 5 m, fresh location). Stand in the classroom centre and tap
+                    (best indoor fix, fresh location). Stand in the classroom centre and tap
                     “Use My Current Location”, or type coordinates.
                     <br />
                     <button type="button" className="btn secondary" style={{ marginTop: 8 }} onClick={() => {

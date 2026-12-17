@@ -65,13 +65,23 @@ function validFix(pos) {
   };
 }
 export function captureForegroundLocation() {
+  /* Best-fix sampling: watch for up to 8 seconds and keep the most
+     accurate fix (indoor GPS improves after a few seconds). Stops
+     early once accuracy is good. Foreground only. */
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve(validFix(pos)),
-      () => resolve(null),
+    let best = null; let done = false;
+    const finish = () => { if (done) return; done = true; try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ } resolve(best); };
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const fix = validFix(pos);
+        if (fix && (!best || fix.accuracyM < best.accuracyM)) best = fix;
+        if (best && best.accuracyM <= 10) finish();
+      },
+      () => { if (!best) finish(); },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
+    setTimeout(finish, 8000);
   });
 }
 /* Canonical location string — must match the server verbatim
@@ -380,7 +390,7 @@ export function TeacherDigitalAttendance() {
     setBusy('centre'); setErr(''); setMsg('');
     try {
       const teacherLocation = await captureForegroundLocation();
-      if (!teacherLocation) { setErr('Location could not be read — allow foreground location permission, turn GPS on, and retry inside the classroom. Check-ins stay Pending until the centre is reliable (accuracy 5 m or better).'); return; }
+      if (!teacherLocation) { setErr('Location could not be read — allow foreground location permission, turn GPS on, and retry inside the classroom. Check-ins stay Pending until the centre location is captured.'); return; }
       const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre`, { teacherLocation, radiusM });
       setSession(r.session); setMsg(r.message || 'Lecture location updated.'); refresh(session.id);
     } catch (ex) { setErr(ex.message); refresh(session.id); } finally { setBusy(''); }
@@ -510,6 +520,11 @@ export function AdminDigitalDevices() {
     try { await api.post(`/api/digital-attendance/recovery/${id}/${action}`, {}); load(); }
     catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
+  async function replacementDevice(id, action) {
+    setBusy(id); setErr('');
+    try { await api.post(`/api/digital-attendance/devices/${id}/replacement/${action}`, {}); load(); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
   async function deviceAction(id, action) {
     setBusy(id); setErr('');
     try { await api.post(`/api/digital-attendance/devices/${id}/${action}`, {}); load(); }
@@ -544,6 +559,7 @@ export function AdminDigitalDevices() {
   }
   if (enabled === null) return <div className="card">Loading…</div>;
   const pending = (data && data.recoveryRequests || []).filter((r) => r.status === 'Pending');
+  const pendingDevices = (data && data.devices || []).filter((d) => d.status === 'Pending' && !pending.some((r) => r.newDeviceId === d.id));
   return (
     <div>
       {!enabled && <DisabledNotice />}
@@ -561,6 +577,34 @@ export function AdminDigitalDevices() {
           </p>
         )}
       </div>
+      {data && (
+        <div className="card">
+          <h3>Device Replacement Requests{pending.length + pendingDevices.length > 0 ? ` (${pending.length + pendingDevices.length} pending)` : ''}</h3>
+          {pending.length === 0 && pendingDevices.length === 0 && (
+            <p className="muted">No pending replacement request. When a student logs in on a new mobile while his old mobile is still bound, the new mobile appears here as Pending — Approve makes it the active device and revokes the old one; Reject keeps the old device.</p>
+          )}
+          {pending.map((r) => (
+            <div className="roster-item" key={r.id}>
+              <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.reason}</span><br />
+                <span className="muted">Old device: {r.oldDevice ? `${r.oldDevice.platform} · ${r.oldDevice.status} · key ${r.oldDevice.keyFingerprint}` : 'none'} → New device: {r.newDevice ? `${r.newDevice.platform} · Pending · key ${r.newDevice.keyFingerprint}` : r.newDeviceId}</span></div>
+              <span>
+                <button type="button" className="btn" disabled={busy === r.id} onClick={() => review(r.id, 'approve')}>Approve Replacement</button>{' '}
+                <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => review(r.id, 'reject')}>Reject</button>
+              </span>
+            </div>
+          ))}
+          {pendingDevices.map((d) => (
+            <div className="roster-item" key={d.id}>
+              <div><b>{d.studentName}</b> <span className="muted">{d.collegeRoll} · Pending replacement device</span><br />
+                <span className="muted">New device: {d.platform} · Pending · key {d.keyFingerprint}</span></div>
+              <span>
+                <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve Replacement</button>{' '}
+                <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'reject')}>Reject</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {data && (data.proxyAlerts || []).length > 0 && (
         <div className="card">
           <h3>Proxy Alerts</h3>
@@ -568,20 +612,6 @@ export function AdminDigitalDevices() {
             <div className="roster-item" key={a.id}>
               <div><b>{a.studentName}</b> <span className="muted">{a.collegeRoll} · {new Date(a.at).toLocaleString()}</span><br />
                 <span className="muted">{a.reason}</span></div>
-            </div>
-          ))}
-        </div>
-      )}
-      {pending.length > 0 && (
-        <div className="card">
-          <h3>Device Replacement Requests</h3>
-          {pending.map((r) => (
-            <div className="roster-item" key={r.id}>
-              <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.reason}</span></div>
-              <span>
-                <button type="button" className="btn" disabled={busy === r.id} onClick={() => review(r.id, 'approve')}>Approve</button>{' '}
-                <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => review(r.id, 'reject')}>Reject</button>
-              </span>
             </div>
           ))}
         </div>
@@ -603,7 +633,7 @@ export function AdminDigitalDevices() {
       )}
       <div className="card">
         <h3>Classroom Centre Fallback (optional)</h3>
-        <p className="muted">Primary centre is the <b>teacher&apos;s location at lecture start</b> with a 10 m radius. Classroom centres here are <b>fallback only</b> when the teacher location is unavailable or poor. Student coordinates are read only when the student taps Check In and are never stored. Verified only with accuracy 5 m or better, a fresh fix (30 s), and distance + accuracy within the radius; otherwise Pending — never Verified.</p>
+        <p className="muted">Primary centre is the <b>teacher&apos;s location at lecture start</b> with a 10 m radius. Classroom centres here are <b>fallback only</b> when the teacher location is unavailable or poor. Student coordinates are read only when the student taps Check In and are never stored. The app samples location for a few seconds and uses the best fix; indoor accuracy up to 150 m is usable with a capped allowance around the radius, so students in the classroom verify while someone far away does not.</p>
         {unconfigured.length > 0 && (
           <div className="error" role="alert" style={{ marginBottom: 10 }}>
             <b>{unconfigured.length} classroom(s) have no fallback centre:</b> {unconfigured.map((c) => c.name).join(', ')}.
@@ -651,7 +681,9 @@ export function AdminDigitalDevices() {
               </div>
               {d.status !== 'Revoked' && (
                 <span>
-                  {d.status === 'Suspended'
+                  {d.status === 'Pending'
+                    ? <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve Replacement</button>
+                    : d.status === 'Suspended'
                     ? <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'activate')}>Re-activate</button>
                     : <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'suspend')}>Suspend</button>}{' '}
                   <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => revoke(d.id)}>Revoke</button>

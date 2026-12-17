@@ -4757,16 +4757,16 @@ app.post('/api/settings', ah(async (req, res) => {
       if (!v.geofence || typeof v.geofence !== 'object' || Array.isArray(v.geofence)) return res.status(400).json({ ok: false, error: 'digitalAttendance.geofence must be an object.' });
       const g = { ...((cur.geofence && typeof cur.geofence === 'object') ? cur.geofence : {}) };
       /* Phase B audit — owner GPS policy is a hard ceiling, not a
-         suggestion: Verified requires accuracy <= 5 m and a fix no
+         suggestion: Practical indoor policy: usable accuracy <= 150 m and a fix no
          older than 30 s, everywhere. Settings may only TIGHTEN
          those numbers; loosening is refused plainly (and daSettings
          clamps legacy stored values the same way). */
-      const GEO_CAPS = { normalAccuracyM: 5, maxFixAgeSeconds: 30 };
+      const GEO_CAPS = { normalAccuracyM: 150, maxFixAgeSeconds: 30 };
       for (const key of ['normalAccuracyM', 'pendingAccuracyM', 'maxFixAgeSeconds', 'maxSpeedMps']) {
         if (v.geofence[key] === undefined) continue;
         const n = Number(v.geofence[key]);
         if (!Number.isFinite(n) || n <= 0 || n > 1000) return res.status(400).json({ ok: false, error: `geofence.${key} must be a positive number.` });
-        if (GEO_CAPS[key] && n > GEO_CAPS[key]) return res.status(400).json({ ok: false, error: `geofence.${key} cannot exceed ${GEO_CAPS[key]} — the classroom GPS policy (accuracy <= 5 m, fix age <= 30 s) can only be tightened, never loosened.` });
+        if (GEO_CAPS[key] && n > GEO_CAPS[key]) return res.status(400).json({ ok: false, error: `geofence.${key} cannot exceed ${GEO_CAPS[key]} — the classroom GPS policy (usable accuracy <= 150 m, fix age <= 30 s) can only be tightened, never loosened.` });
         g[key] = n;
       }
       next.geofence = g;
@@ -8231,10 +8231,11 @@ function daSettings() {
     attestationPolicy: s.attestationPolicy === 'required' ? 'required' : 'limited-allowed',
     countsAsPresent: s.countsAsPresent !== false,
     geofence: {
-      /* Owner GPS policy ceilings (Phase B): accuracy <= 5 m and
-         fix age <= 30 s for a Verified decision — stored settings
-         above the ceiling (legacy rows) are clamped, never honoured. */
-      normalAccuracyM: Math.min(5, Math.max(1, Number(s.geofence && s.geofence.normalAccuracyM) || 5)),
+      /* Practical indoor GPS (owner 2026-12-17): a fix is usable up
+         to 150 m accuracy; the distance decision caps the accuracy
+         allowance (see daEvaluateGeofence) so a coarse fix cannot
+         verify someone far away. Fix age stays <= 30 s. */
+      normalAccuracyM: Math.min(150, Math.max(1, Number(s.geofence && s.geofence.normalAccuracyM) || 150)),
       pendingAccuracyM: Math.min(200, Math.max(2, Number(s.geofence && s.geofence.pendingAccuracyM) || 25)),
       maxFixAgeSeconds: Math.min(30, Math.max(5, Number(s.geofence && s.geofence.maxFixAgeSeconds) || 30)),
       maxSpeedMps: Math.min(300, Math.max(5, Number(s.geofence && s.geofence.maxSpeedMps) || 60)),
@@ -8502,11 +8503,42 @@ app.get('/api/digital-attendance/devices', ah(async (req, res) => {
   res.json({
     ok: true, counts, total: d.studentDevices.length,
     devices: d.studentDevices.slice(-500).reverse().map(daDeviceView),
-    recoveryRequests: d.deviceRecoveryRequests.slice(-200).reverse(),
+    recoveryRequests: d.deviceRecoveryRequests.slice(-200).reverse().map((r) => ({ ...r, oldDevice: daDeviceView(d.studentDevices.find((x) => x.id === r.oldDeviceId)), newDevice: daDeviceView(d.studentDevices.find((x) => x.id === r.newDeviceId)) })),
     securityEvents: d.deviceSecurityEvents.slice(-100).reverse(),
     proxyAlerts: d.deviceSecurityEvents.filter((e) => e.type === 'proxy-alert').slice(-50).reverse(),
     decisions: DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: d.attendanceDecisions.filter((x) => x.status === s).length }), {}),
   });
+}));
+/* Admin/HOD: approve/reject a Pending replacement device directly
+   (covers Pending devices whose recovery request is missing). Atomic:
+   old primary revoked + new device Active primary in one save. */
+app.post('/api/digital-attendance/devices/:id/replacement/:action', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return;
+  const action = String(req.params.action || '');
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
+  const d = daData();
+  const newDev = d.studentDevices.find((x) => x.id === String(req.params.id || ''));
+  if (!newDev) return res.status(404).json({ ok: false, error: 'Device not found.' });
+  if (newDev.status !== 'Pending') return res.status(409).json({ ok: false, error: `This device is ${newDev.status}, not Pending.` });
+  let recovery = d.deviceRecoveryRequests.find((r) => r.newDeviceId === newDev.id && r.status === 'Pending');
+  if (!recovery) {
+    d.counters.deviceRecovery = (d.counters.deviceRecovery || 0) + 1;
+    recovery = { id: `DRR-${d.counters.deviceRecovery}`, studentId: newDev.studentId, studentName: newDev.studentName, collegeRoll: newDev.collegeRoll, oldDeviceId: (daActiveDevice(newDev.studentId) || {}).id || null, newDeviceId: newDev.id, reason: 'Pending device reviewed by Admin/HOD', status: 'Pending', requestedAt: newDev.registeredAt || new Date().toISOString(), reviewedBy: '', reviewedAt: null, reviewComment: '' };
+    d.deviceRecoveryRequests.push(recovery);
+  }
+  recovery.status = action === 'approve' ? 'Approved' : 'Rejected';
+  recovery.reviewedBy = req.actor.id; recovery.reviewedAt = new Date().toISOString();
+  const oldDev = d.studentDevices.find((x) => x.id === recovery.oldDeviceId) || daActiveDevice(newDev.studentId);
+  if (action === 'approve') {
+    if (oldDev && oldDev.id !== newDev.id && oldDev.status !== 'Revoked') { oldDev.status = 'Revoked'; oldDev.primary = false; oldDev.revokedAt = new Date().toISOString(); oldDev.revocationReason = 'Replaced after approved device replacement'; }
+    newDev.status = 'Active'; newDev.primary = true;
+  } else { newDev.status = 'Revoked'; newDev.primary = false; newDev.revokedAt = new Date().toISOString(); newDev.revocationReason = 'Replacement request rejected'; }
+  await daSecurityEvent(req, `device-recovery-${action}d`, { studentId: newDev.studentId, studentName: newDev.studentName, collegeRoll: newDev.collegeRoll, deviceId: newDev.id, reason: `Device replacement ${recovery.status.toLowerCase()} for ${newDev.studentName} (${newDev.collegeRoll}).` });
+  const student = db().students.find((x) => x.id === newDev.studentId);
+  if (student) notifyStudent(student, { type: 'device-recovery', title: `Device replacement ${recovery.status}`, message: action === 'approve' ? 'Your new attendance device is now active. The old device can no longer mark attendance.' : 'Your device replacement request was rejected. Your current device stays active.', relatedId: recovery.id });
+  store.persist();
+  res.json({ ok: true, recoveryRequest: recovery, device: daDeviceView(newDev) });
 }));
 app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => {
   invalidateDataView();
@@ -8598,7 +8630,7 @@ function daGeofenceForLecture(lecture, session) {
     return { classroomId: daClassroomIdFor(lecture, session), source: 'teacher-location',
       fence: { id: `teacher-centre:${session.id}`, name: 'Teacher location (lecture start)', room: session.room || (lecture && lecture.room) || null,
         roomId: daClassroomIdFor(lecture, session), latitude: tc.latitude, longitude: tc.longitude,
-        radiusM: daSessionRadius(session), policy: 'required', status: 'Active', source: 'teacher-location' } };
+        radiusM: daSessionRadius(session), accuracyM: Number(tc.accuracyM) || 0, policy: 'required', status: 'Active', source: 'teacher-location' } };
   }
   const classroomId = daClassroomIdFor(lecture, session);
   if (!classroomId) return { fence: null, classroomId: null };
@@ -8624,8 +8656,8 @@ function daFenceCentreById(id) {
 }
 /* Evaluate one foreground fix against the owner GPS policy:
    Verified ('inside') iff a unique classroom fence exists AND the
-   fix is fresh (<= 30 s) AND accuracy <= 5 m AND
-   distance + accuracy <= radius. Everything else — no fence,
+   fix is fresh (<= 30 s), accuracy usable (<= 150 m) and
+   distance within radius + capped indoor allowance. Everything else — no fence,
    ambiguous fence, missing/invalid/stale fix, poor accuracy,
    boundary overlap — is Pending (or Outside/Review where the fix
    positively proves it). There is no path from "not configured"
@@ -8667,12 +8699,17 @@ function daEvaluateGeofence(lecture, dev, location, session) {
     }
   }
   if (accuracyM > settings.normalAccuracyM)
-    return { ...out, result: 'pending', reason: `GPS accuracy ${Math.round(accuracyM)} m is worse than the required ${settings.normalAccuracyM} m — Pending.` };
-  if (distanceM + accuracyM <= fence.radiusM)
-    return { ...out, result: 'inside', reason: `Location-based attendance verified (${distanceM} m from classroom centre + ${Math.round(accuracyM)} m accuracy within ${fence.radiusM} m radius).` };
-  if (distanceM - accuracyM > fence.radiusM)
-    return { ...out, result: 'outside', reason: `Outside Geofence (${distanceM} m from classroom centre, radius ${fence.radiusM} m).` };
-  return { ...out, result: 'pending', reason: `Boundary overlap (${distanceM} m from centre ± ${Math.round(accuracyM)} m, radius ${fence.radiusM} m) — Pending.` };
+    return { ...out, result: 'pending', reason: `GPS accuracy ${Math.round(accuracyM)} m is too poor to use (over ${settings.normalAccuracyM} m) — Pending. Move near a window and tap Check In again, or scan the teacher QR.` };
+  /* Indoor-practical decision: allow for GPS error on both phones,
+     capped so coarse accuracy cannot verify someone far away.
+     Effective radius = lecture radius + capped allowances (max +40 m). */
+  const allowanceM = Math.min(40, Math.min(accuracyM, 25) + Math.min(Number(fence.accuracyM) || 0, 25));
+  const effectiveRadiusM = fence.radiusM + allowanceM;
+  if (distanceM <= effectiveRadiusM)
+    return { ...out, result: 'inside', reason: `Location-based attendance verified (${distanceM} m from the lecture centre, within the ${fence.radiusM} m radius plus indoor GPS allowance).` };
+  if (distanceM - Math.min(accuracyM, 75) > effectiveRadiusM)
+    return { ...out, result: 'outside', reason: `Outside Geofence (${distanceM} m from the lecture centre, radius ${fence.radiusM} m).` };
+  return { ...out, result: 'pending', reason: `Location is near the boundary (${distanceM} m from centre, GPS accuracy ${Math.round(accuracyM)} m) — Pending. Tap Check In again.` };
 }
 
 app.get('/api/digital-attendance/geofences', ah(async (req, res) => {
@@ -8788,9 +8825,9 @@ function daValidateTeacherCentre(req, lecture, location, radiusM = 10) {
   if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > 30000 || capturedAt - Date.now() > 60000) {
     return { ok: false, code: 'TEACHER_LOCATION_STALE', accuracyM: Math.round(accuracyM), reason: 'Teacher location fix is stale (older than 30 s) — retry/update the lecture location.' };
   }
-  if (accuracyM > 5) {
+  if (accuracyM > 150) {
     return { ok: false, code: 'TEACHER_LOCATION_POOR', accuracyM: Math.round(accuracyM),
-      reason: `Teacher GPS accuracy ${Math.round(accuracyM)} m is worse than the required 5 m, so the attendance centre is not reliable yet — check-ins stay Pending. Move near a window / wait for a better fix and retry/update the lecture location.` };
+      reason: `Teacher GPS accuracy ${Math.round(accuracyM)} m is too poor to use (over 150 m), so check-ins stay Pending. Move near a window, wait a few seconds and update the lecture location, or use the QR on this screen.` };
   }
   return { ok: true, centre: { latitude, longitude, accuracyM: Math.round(accuracyM * 10) / 10,
     capturedAt: new Date(capturedAt).toISOString(), radiusM, source: 'teacher-location' } };

@@ -59,11 +59,11 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
   const lectureId = mk.json.lecture.id;
 
   const opened = await req('POST', `/api/lectures/${lectureId}/open`,
-    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 25) } });
+    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 200) } });
   assert.equal(opened.status, 200, JSON.stringify(opened.json));
   assert.equal(opened.json.automaticAttendance.created, true);
   assert.equal(opened.json.automaticAttendance.geofenceConfigured, false);
-  assert.match(opened.json.automaticAttendance.warning, /accuracy 25 m/);
+  assert.match(opened.json.automaticAttendance.warning, /accuracy 200 m/);
   const sessionId = opened.json.automaticAttendance.session.id;
   assert.ok(!JSON.stringify(opened.json).includes('31.4504'), 'teacher coordinates must not be exposed');
 
@@ -92,11 +92,12 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
 
   /* Teacher retries/updates centre with a good fix (audited). */
   const poor = await req('POST', `/api/digital-attendance/sessions/${sessionId}/centre`,
-    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 30) } });
+    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 200) } });
   assert.equal(poor.status, 422);
   assert.equal(poor.json.code, 'TEACHER_LOCATION_POOR');
+  /* Owner indoor case: teacher accuracy 145 m is usable now. */
   const updated = await req('POST', `/api/digital-attendance/sessions/${sessionId}/centre`,
-    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 3) } });
+    { token: teacher, body: { teacherLocation: fix(31.4504, 73.135, 145) } });
   assert.equal(updated.status, 200, JSON.stringify(updated.json));
   assert.equal(updated.json.centreSource, 'teacher-location');
   assert.equal(updated.json.session.radiusM, 10);

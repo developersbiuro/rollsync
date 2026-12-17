@@ -117,6 +117,19 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   const devices = await req('GET', '/api/digital-attendance/devices', { token: admin });
   assert.equal(devices.json.counts.Revoked, 1);
   assert.equal(devices.json.counts.Active, 1);
+  // Direct Pending-device replacement approve (Admin UI button):
+  // new mobile Pending -> approve revokes previous primary atomically.
+  const kDirect = newKey();
+  const reg3 = await req('POST', '/api/digital-attendance/devices/register', { token: st1, body: { platform: 'android', publicKey: kDirect.publicPem, reason: 'New mobile' } });
+  assert.equal(reg3.status, 202, JSON.stringify(reg3.json));
+  assert.equal((await req('POST', `/api/digital-attendance/devices/${reg3.json.device.id}/replacement/approve`, { token: teacher, body: {} })).status, 403);
+  const direct = await req('POST', `/api/digital-attendance/devices/${reg3.json.device.id}/replacement/approve`, { token: admin, body: {} });
+  assert.equal(direct.status, 200, JSON.stringify(direct.json));
+  assert.equal(direct.json.device.status, 'Active');
+  assert.equal(direct.json.device.primary, true);
+  const devices2 = await req('GET', '/api/digital-attendance/devices', { token: admin });
+  assert.equal(devices2.json.devices.filter((d) => d.collegeRoll === '232838' && d.status === 'Active' && d.primary).length, 1);
+  assert.equal(devices2.json.recoveryRequests[0].newDevice.id, reg3.json.device.id);
 
   // Phase B fail-closed: no location => Pending, never Verified;
   // a legacy unbound signature (location not signed) is refused.
@@ -166,8 +179,8 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(fence.json.geofence.roomId, roomId);
   const dupFence = await req('POST', '/api/digital-attendance/geofences', { token: admin, body: { name: 'Second fence', roomId, latitude: 31.4504, longitude: 73.135 } });
   assert.equal(dupFence.status, 409, 'second active fence for one classroom must be refused');
-  const loosen = await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { geofence: { normalAccuracyM: 20 } } } });
-  assert.equal(loosen.status, 400, 'GPS accuracy policy cannot be loosened beyond 5 m');
+  const loosen = await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { geofence: { normalAccuracyM: 500 } } } });
+  assert.equal(loosen.status, 400, 'GPS accuracy policy cannot be loosened beyond 150 m');
   const st3 = await studentLogin('232840', '113538');
   const k4 = newKey();
   assert.equal((await req('POST', '/api/digital-attendance/devices/register', { token: st3, body: { platform: 'android', publicKey: k4.publicPem } })).status, 200);
@@ -194,15 +207,18 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(rrReject.json.reviewRequest.status, 'Rejected');
   const mock = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 4, capturedAt: nowIso(), mock: true }, 'g-mock');
   assert.equal(mock.json.decision, 'Exception Under Review', JSON.stringify(mock.json));
-  const poor = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 20, capturedAt: nowIso() }, 'g-poor');
-  assert.equal(poor.json.decision, 'Pending', JSON.stringify(poor.json));
-  const boundary = await geoCheckIn({ latitude: 31.450472, longitude: 73.135, accuracyM: 4, capturedAt: nowIso() }, 'g-boundary');
-  assert.equal(boundary.json.decision, 'Pending', JSON.stringify(boundary.json));
-  const inside = await geoCheckIn({ latitude: 31.45041, longitude: 73.13501, accuracyM: 4, capturedAt: nowIso() }, 'g-in');
-  assert.equal(inside.json.decision, 'Digitally Verified', JSON.stringify(inside.json));
-  assert.equal(inside.json.geofence.result, 'inside');
-  assert.ok(!JSON.stringify(inside.json).includes('31.45041'), 'raw coordinates must not be stored/returned');
-  assert.match(inside.json.message, /Location-based attendance verified/);
+  // Coarse accuracy cannot verify someone far away.
+  const farCoarse = await geoCheckIn({ latitude: 31.4554, longitude: 73.135, accuracyM: 60, capturedAt: nowIso() }, 'g-far-coarse');
+  assert.equal(farCoarse.json.decision, 'Outside Geofence', JSON.stringify(farCoarse.json));
+  // Truly unusable accuracy stays Pending.
+  const unusable = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 300, capturedAt: nowIso() }, 'g-unusable');
+  assert.equal(unusable.json.decision, 'Pending', JSON.stringify(unusable.json));
+  // Indoor-practical: coarse accuracy in the classroom verifies.
+  const poor = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 60, capturedAt: nowIso() }, 'g-poor');
+  assert.equal(poor.json.decision, 'Digitally Verified', JSON.stringify(poor.json));
+  assert.equal(poor.json.geofence.result, 'inside');
+  assert.ok(!JSON.stringify(poor.json).includes('31.4504'), 'raw coordinates must not be stored/returned');
+  assert.match(poor.json.message, /Location-based attendance verified/);
   const noReason = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 15 } });
   assert.equal(noReason.status, 400);
   const edited = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 15, reason: 'Classroom is larger than first measured.' } });
