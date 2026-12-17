@@ -1746,13 +1746,13 @@ app.get('/api/health', (req, res) => {
    Android compares versionCode; desktop compares version (x.y.z). */
 const APP_RELEASE = {
   android: {
-    versionCode: 7,
-    versionName: '1.0.6',
+    versionCode: 8,
+    versionName: '1.0.7',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   androidStudent: {
-    versionCode: 2,
-    versionName: '1.0.1',
+    versionCode: 3,
+    versionName: '1.0.2',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktop: {
