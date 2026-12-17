@@ -8572,9 +8572,10 @@ app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => 
 /* ---- GPS classroom geofence (owner addendum) ----
    Admin-configured classroom coordinates; the student app reads
    FOREGROUND location only at check-in (no background tracking).
-   Server computes geodesic (haversine) distance. Owner policy:
-   Verified iff accuracy <= 5 m, fix age <= 30 s, and
-   distance + accuracy <= radius, against the fence bound to the
+   Server computes geodesic (haversine) distance. Owner policy
+   (practical indoor, 2026-12-17): usable accuracy <= 150 m,
+   fix age <= 30 s, distance within radius + capped allowance,
+   against the teacher-location centre (primary) or the fence bound to the
    lecture's unique classroom ID. No fence / ambiguous fence /
    missing, stale or poor fix = Pending, never Verified.
    Mock-location / impossible movement flags go to Under Review.
@@ -8584,12 +8585,28 @@ app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => 
    time). Honest limitation: GPS indoors is imprecise
    and spoofable on some devices — evidence, not proof of presence.
    Same feature flag: OFF until real-device classroom testing. */
+const DA_GEO_SOURCES = ['gps-capture', 'manual-map-pin'];
+const DA_GEO_VERIFICATION = ['Pending Verification', 'Configured', 'Admin Verified', 'Inactive'];
 const daGeofenceView = (g) => g && ({
-  id: g.id, name: g.name, building: g.building || '', floor: g.floor || '', room: g.room || '', roomId: g.roomId || null,
+  id: g.id, name: g.name, building: g.building || '', buildingId: g.buildingId || '',
+  floor: g.floor || '', room: g.room || '', roomNumber: g.roomNumber || g.room || '', roomId: g.roomId || null,
   latitude: g.latitude, longitude: g.longitude, radiusM: g.radiusM,
+  accuracyM: g.accuracyM ?? null,
+  /* Honest source label: a manually placed pin is never called
+     GPS-verified. */
+  source: g.source || 'manual-map-pin',
+  sourceLabel: (g.source === 'gps-capture') ? 'GPS capture at classroom centre' : 'Admin Verified Manual Map Pin',
+  verificationStatus: g.status === 'Inactive' ? 'Inactive' : (g.verificationStatus || 'Configured'),
+  configuredBy: g.configuredBy || g.createdBy || '', verifiedBy: g.verifiedBy || '',
   department: g.department || '', policy: g.policy, status: g.status,
+  history: Array.isArray(g.history) ? g.history.slice(-20) : [],
   createdAt: g.createdAt, updatedAt: g.updatedAt || null,
 });
+function daGeofenceHistory(fence, actorId, action, reason) {
+  if (!Array.isArray(fence.history)) fence.history = [];
+  fence.history.push({ at: new Date().toISOString(), by: actorId || '', action, reason: String(reason || '').slice(0, 300) });
+  if (fence.history.length > 50) fence.history = fence.history.slice(-50);
+}
 function daHaversineM(lat1, lng1, lat2, lng2) {
   const R = 6371000; const rad = (x) => (x * Math.PI) / 180;
   const dLat = rad(lat2 - lat1); const dLng = rad(lng2 - lng1);
@@ -8723,8 +8740,19 @@ app.get('/api/digital-attendance/geofences', ah(async (req, res) => {
       activeGeofenceId: activeFence ? activeFence.id : null,
       fallbackConfigured: centreConfigured || !!activeFence };
   });
+  const decisions = daData().attendanceDecisions || [];
+  const exceptions = decisions.filter((x) => ['Pending', 'Outside Geofence', 'Exception', 'Exception Under Review', 'Under Review'].includes(x.status));
   res.json({ ok: true, geofences: fences.map(daGeofenceView), classrooms,
     unconfiguredClassrooms: classrooms.filter((c) => !c.fallbackConfigured),
+    monitoring: {
+      totalClassrooms: classrooms.length,
+      configuredGeofences: classrooms.filter((c) => c.fallbackConfigured).length,
+      missingGeofences: classrooms.filter((c) => !c.fallbackConfigured).length,
+      pendingVerification: fences.filter((g) => g.status === 'Active' && (g.verificationStatus || 'Configured') === 'Pending Verification').length,
+      inactiveGeofences: fences.filter((g) => g.status === 'Inactive').length,
+      gpsExceptions: exceptions.length,
+      recentExceptions: exceptions.slice(-10).reverse().map((x) => ({ id: x.id, studentName: x.studentName, collegeRoll: x.collegeRoll, subject: x.subject, date: x.date, status: x.status, reason: x.geofence ? (x.geofence.reason || '') : '', decidedAt: x.decidedAt || null })),
+    },
     settings: daSettings().geofence, centreSource: 'teacher-location', radiusM: 10,
     note: 'Primary centre is the teacher location at lecture start (10 m radius). Classroom centres here are fallback only.' });
 }));
@@ -8755,14 +8783,23 @@ app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
     return res.status(409).json({ ok: false, error: `Classroom ${roomRef.room} already has an active geofence — deactivate or edit that one instead of creating a second (two active fences for one classroom would make every check-in ambiguous).` });
   }
   d.counters.classroomGeofence = (d.counters.classroomGeofence || 0) + 1;
+  const source = DA_GEO_SOURCES.includes(String(b.source || '')) ? String(b.source) : 'manual-map-pin';
+  const verificationStatus = DA_GEO_VERIFICATION.includes(String(b.verificationStatus || ''))
+    ? String(b.verificationStatus) : (source === 'manual-map-pin' ? 'Admin Verified' : 'Configured');
   const fence = {
     id: `GEO-${d.counters.classroomGeofence}`, name: name.slice(0, 120),
-    building: String(b.building || '').slice(0, 80), floor: String(b.floor || '').slice(0, 40),
-    room: roomRef.room, roomId: roomRef.roomId, latitude, longitude, radiusM,
+    building: String(b.building || '').slice(0, 80), buildingId: String(b.buildingId || '').slice(0, 40),
+    floor: String(b.floor || '').slice(0, 40),
+    room: roomRef.room, roomNumber: String(b.roomNumber || roomRef.room || '').slice(0, 40),
+    roomId: roomRef.roomId, latitude, longitude, radiusM,
+    accuracyM: Number.isFinite(Number(b.accuracyM)) && b.accuracyM !== '' && b.accuracyM != null ? Math.round(Number(b.accuracyM) * 10) / 10 : null,
+    source, verificationStatus,
+    configuredBy: req.actor.id, verifiedBy: verificationStatus === 'Admin Verified' ? req.actor.id : '',
     department: String(b.department || '').slice(0, 120), policy,
-    status,
+    status, history: [],
     createdAt: new Date().toISOString(), updatedAt: null, createdBy: req.actor.id,
   };
+  daGeofenceHistory(fence, req.actor.id, 'created', String(b.reason || (source === 'gps-capture' ? 'GPS capture at classroom centre' : 'Admin Verified Manual Map Pin')));
   d.classroomGeofences.push(fence);
   await addAudit({ type: 'digital-attendance-geofence-create', ...auditActor(req), reason: `Classroom geofence created: ${fence.name} (classroom ${fence.room} ${fence.roomId}, radius ${radiusM} m, policy ${policy})` });
   store.persist();
@@ -8781,6 +8818,8 @@ app.post('/api/digital-attendance/geofences/:id/:action', ah(async (req, res) =>
     return res.status(409).json({ ok: false, error: 'Another active geofence already covers this classroom — deactivate that one first.' });
   }
   fence.status = action === 'activate' ? 'Active' : 'Inactive';
+  if (action === 'activate' && fence.verificationStatus === 'Inactive') fence.verificationStatus = 'Configured';
+  daGeofenceHistory(fence, req.actor.id, action, String((req.body || {}).reason || ''));
   fence.updatedAt = new Date().toISOString();
   await addAudit({ type: `digital-attendance-geofence-${action}`, ...auditActor(req), reason: `Classroom geofence ${fence.name} ${fence.status.toLowerCase()}.` });
   store.persist();
@@ -9185,7 +9224,10 @@ async function daHandleCheckIn(req, res) {
     const prior = d.attendanceCheckIns.find((x) => x.studentId === student.id && x.idempotencyKey === idempotencyKey);
     if (prior) {
       const decision = d.attendanceDecisions.find((x) => x.id === prior.decisionId);
-      return res.json({ ok: true, idempotentReplay: true, decision: decision ? decision.status : prior.validationStatus, checkInId: prior.id });
+      return res.json({ ok: true, idempotentReplay: true, decision: decision ? decision.status : prior.validationStatus,
+        attendanceStatus: decision ? (decision.attendanceStatus || '') : '', checkInId: prior.id, correlationId: prior.id,
+        message: decision && decision.status === 'Digitally Verified' ? 'Attendance confirmed — you are marked ' + (decision.attendanceStatus || 'Present') + '.'
+          : `Check-in already received — decision: ${decision ? decision.status : prior.validationStatus}. No duplicate was created.` });
     }
   }
   const challenge = d.attendanceChallenges.find((x) => x.id === String(b.challengeId || ''));
@@ -9267,6 +9309,13 @@ async function daHandleCheckIn(req, res) {
     idempotencyKey, submittedAt: new Date().toISOString(),
     deviceAuthResult: 'verified', attestationResult: att.status, attestationTier: att.tier,
     validationStatus: decisionStatus, geofenceResult: geo.result,
+    /* Acquisition diagnostics only (counts/duration/best accuracy)
+       — never the student's coordinates. */
+    diagnostics: (b.diagnostics && typeof b.diagnostics === 'object') ? {
+      readings: Math.min(200, Math.max(0, Number(b.diagnostics.readings) || 0)),
+      durationMs: Math.min(120000, Math.max(0, Number(b.diagnostics.durationMs) || 0)),
+      bestAccuracyM: Number.isFinite(Number(b.diagnostics.bestAccuracyM)) ? Math.round(Number(b.diagnostics.bestAccuracyM) * 10) / 10 : null,
+    } : null,
   };
   d.attendanceCheckIns.push(checkIn);
   /* Official attendance record only on Digitally Verified (policy
@@ -9310,6 +9359,29 @@ async function daHandleCheckIn(req, res) {
           : `Check-in submitted — Pending. ${geo.reason}`,
   });
 }
+
+/* Status reconciliation after a network timeout: the app asks the
+   server what actually happened for its idempotency key / session
+   BEFORE retrying, so a lost response can never double-mark. */
+app.get('/api/digital-attendance/check-in/status', ah(async (req, res) => {
+  if (!daRequireEnabled(res)) return;
+  if (!req.actor || req.actor.role !== 'student')
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can view his check-in status.' });
+  const d = daData();
+  const key = String(req.query.idempotencyKey || '').slice(0, 128);
+  const sessionId = String(req.query.sessionId || '');
+  let checkIn = key ? d.attendanceCheckIns.find((x) => x.studentId === req.actor.id && x.idempotencyKey === key) : null;
+  if (!checkIn && sessionId) checkIn = [...d.attendanceCheckIns].reverse().find((x) => x.studentId === req.actor.id && x.sessionId === sessionId) || null;
+  if (!checkIn) return res.json({ ok: true, found: false, message: 'No check-in was received by the server for this attempt yet — it is safe to tap Check In again.' });
+  const decision = d.attendanceDecisions.find((x) => x.id === checkIn.decisionId) || null;
+  res.json({ ok: true, found: true, checkInId: checkIn.id, correlationId: checkIn.id,
+    decision: decision ? decision.status : checkIn.validationStatus,
+    attendanceStatus: decision ? (decision.attendanceStatus || '') : '',
+    submittedAt: checkIn.submittedAt,
+    message: decision && decision.status === 'Digitally Verified'
+      ? `Attendance confirmed — you are marked ${decision.attendanceStatus || 'Present'}.`
+      : `Your check-in was received — decision: ${decision ? decision.status : checkIn.validationStatus}. Do not submit repeatedly.` });
+}));
 
 /* Participation challenge: unpredictable in-session confirmation.
    Teacher/Admin issues for a Pending decision; student signs. */
@@ -9457,7 +9529,7 @@ app.put('/api/digital-attendance/geofences/:id', ah(async (req, res) => {
   const reason = String(b.reason || '').trim();
   if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required to change a classroom geofence.' });
   const changes = [];
-  for (const key of ['name', 'building', 'floor', 'room', 'department']) {
+  for (const key of ['name', 'building', 'buildingId', 'floor', 'room', 'roomNumber', 'department']) {
     if (b[key] === undefined) continue;
     const v = String(b[key]).slice(0, 120);
     if (v !== fence[key]) { changes.push(`${key}: ${fence[key] || '—'} → ${v || '—'}`); fence[key] = v; }
@@ -9487,6 +9559,15 @@ app.put('/api/digital-attendance/geofences/:id', ah(async (req, res) => {
     }
     if (roomRef.roomId !== (fence.roomId || null)) { changes.push(`classroom: ${fence.room || '—'} (${fence.roomId || 'unbound'}) → ${roomRef.room} (${roomRef.roomId})`); fence.roomId = roomRef.roomId; fence.room = roomRef.room; }
   }
+  if (b.source !== undefined && DA_GEO_SOURCES.includes(String(b.source)) && b.source !== fence.source) { changes.push(`source: ${fence.source || 'manual-map-pin'} → ${b.source}`); fence.source = String(b.source); }
+  if (b.verificationStatus !== undefined && DA_GEO_VERIFICATION.includes(String(b.verificationStatus)) && b.verificationStatus !== fence.verificationStatus) {
+    changes.push(`verification: ${fence.verificationStatus || 'Configured'} → ${b.verificationStatus}`);
+    fence.verificationStatus = String(b.verificationStatus);
+    if (fence.verificationStatus === 'Admin Verified') fence.verifiedBy = req.actor.id;
+  }
+  if (b.accuracyM !== undefined) fence.accuracyM = Number.isFinite(Number(b.accuracyM)) ? Math.round(Number(b.accuracyM) * 10) / 10 : null;
+  fence.configuredBy = fence.configuredBy || fence.createdBy || req.actor.id;
+  daGeofenceHistory(fence, req.actor.id, 'updated', `${changes.join('; ') || 'no field changes'} — ${reason}`);
   fence.updatedAt = new Date().toISOString();
   await addAudit({ type: 'digital-attendance-geofence-update', ...auditActor(req), reason: `Classroom geofence ${fence.name} changed (${changes.join('; ') || 'no field changes'}): ${reason}` });
   store.persist();

@@ -65,23 +65,34 @@ function validFix(pos) {
   };
 }
 export function captureForegroundLocation() {
-  /* Best-fix sampling: watch for up to 8 seconds and keep the most
-     accurate fix (indoor GPS improves after a few seconds). Stops
-     early once accuracy is good. Foreground only. */
+  /* Best-fix acquisition: watch up to 20 seconds, keep the most
+     accurate fresh fix (indoor GPS improves over a few seconds).
+     Stops early on an excellent fix (<=10 m) or a usable fix
+     (<=30 m after 8 s). Foreground only, never continuous tracking.
+     Diagnostics (readings/duration/best accuracy) ride along for
+     support — coordinates themselves are never stored server-side. */
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
-    let best = null; let done = false;
-    const finish = () => { if (done) return; done = true; try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ } resolve(best); };
+    const startedAt = Date.now();
+    let best = null; let done = false; let readings = 0;
+    const finish = () => {
+      if (done) return; done = true;
+      try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
+      if (best) best.diagnostics = { readings, durationMs: Date.now() - startedAt, bestAccuracyM: best.accuracyM };
+      resolve(best);
+    };
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        readings += 1;
         const fix = validFix(pos);
         if (fix && (!best || fix.accuracyM < best.accuracyM)) best = fix;
         if (best && best.accuracyM <= 10) finish();
+        else if (best && best.accuracyM <= 30 && Date.now() - startedAt >= 8000) finish();
       },
       () => { if (!best) finish(); },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
-    setTimeout(finish, 8000);
+    setTimeout(finish, 20000);
   });
 }
 /* Canonical location string — must match the server verbatim
@@ -165,6 +176,7 @@ export function StudentDigitalCheckIn() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [challenges, setChallenges] = useState([]);
+  const [stage, setStage] = useState('');
 
   const load = useCallback(() => {
     api.get('/api/digital-attendance/eligible')
@@ -200,24 +212,59 @@ export function StudentDigitalCheckIn() {
       if (enabled) load(); else setDevice(r.device || null);
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
+  async function reconcileAttempt(key, sessionId) {
+    try {
+      const r = await api.get(`/api/digital-attendance/check-in/status?idempotencyKey=${encodeURIComponent(key)}&sessionId=${encodeURIComponent(sessionId)}`);
+      if (r.found) { try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ } setMsg(r.message); load(); return true; }
+      setMsg(r.message || 'No check-in reached the server — it is safe to tap Check In again.');
+      return false;
+    } catch { setMsg('Your check-in status is being verified. Please wait while we confirm the result. Do not submit repeatedly.'); return false; }
+  }
+  useEffect(() => {
+    if (!enabled) return;
+    try {
+      const pending = JSON.parse(localStorage.getItem('rollsync_pending_checkin') || 'null');
+      if (pending && pending.key && Date.now() - pending.at < 30 * 60000) reconcileAttempt(pending.key, pending.sessionId);
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
   async function checkIn(lecture) {
     setBusy(lecture.sessionId); setErr(''); setMsg('');
+    /* Stable idempotency key for THIS attempt: a timeout retry or
+       app restart reconciles against the same key, never duplicates. */
+    const idempotencyKey = `chk-${lecture.sessionId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    try { localStorage.setItem('rollsync_pending_checkin', JSON.stringify({ key: idempotencyKey, sessionId: lecture.sessionId, at: Date.now() })); } catch { /* ignore */ }
     try {
+      setStage('Checking your registered device…');
       const { publicSpki } = await deviceKeyPair();
       const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId, devicePublicKey: publicSpki });
-      if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); load(); return; }
+      if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ } load(); return; }
+      setStage('Getting your current location…');
       const location = await captureForegroundLocation();
-      if (!location) setMsg('Location could not be read — this check-in will stay Pending. Allow foreground location permission, stay inside the classroom near your teacher, and tap Check In again.');
+      if (!location) setMsg('Your GPS signal is not available yet. Turn Location ON, allow precise foreground location, move near a window and try again — this attempt will stay Pending, not Absent.');
+      else if (location.accuracyM > 150) setMsg(`Your GPS accuracy is ${Math.round(location.accuracyM)} m, too poor to verify yet. Move near a window, wait for GPS to improve and tap Check In again, or scan the teacher QR.`);
+      setStage('Verifying classroom distance…');
       const signature = await signMessage(`${ch.message}:loc:${await locationDigest(location)}`);
+      setStage('Confirming attendance with the university server…');
+      const { diagnostics, ...fix } = location || {};
       const r = await api.post('/api/digital-attendance/check-in', {
-        challengeId: ch.challengeId, signature, location,
-        idempotencyKey: `${ch.challengeId}-${Date.now()}`,
+        challengeId: ch.challengeId, signature, location: location ? fix : null,
+        diagnostics: diagnostics || null, idempotencyKey,
       });
-      setMsg(r.message || `Decision: ${r.decision}`);
+      try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ }
+      setMsg(r.decision === 'Digitally Verified'
+        ? `Attendance confirmed. You are marked ${r.attendanceStatus || 'Present'}.`
+        : (r.message || `Decision: ${r.decision}`));
       load();
     } catch (ex) {
-      setErr(ex.message || 'Check-in failed — check your internet connection and try again. Attendance is not recorded until the server confirms.');
-    } finally { setBusy(''); }
+      if (ex.code === 'NETWORK_TIMEOUT' || ex.code === 'NETWORK_OFFLINE') {
+        setMsg('We could not confirm your check-in because the server did not respond. Checking your attendance status before another submission is made…');
+        await reconcileAttempt(idempotencyKey, lecture.sessionId);
+      } else {
+        try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ }
+        setErr(ex.message || 'Check-in failed — attendance is not recorded until the server confirms.');
+      }
+    } finally { setBusy(''); setStage(''); }
   }
   async function requestReview(lecture) {
     const reason = window.prompt('Why should this attendance be reviewed?');
@@ -312,7 +359,7 @@ export function StudentDigitalCheckIn() {
             )}
             {l.checkInAvailable && device && (
               <button type="button" className="btn" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
-                {busy === l.sessionId ? 'Verifying location…' : 'Check In'}
+                {busy === l.sessionId ? (stage || 'Verifying…') : 'Check In'}
               </button>
             )}
           </div>
@@ -494,8 +541,9 @@ export function AdminDigitalDevices() {
   const [data, setData] = useState(null);
   const [geofences, setGeofences] = useState([]);
   const [unconfigured, setUnconfigured] = useState([]);
+  const [monitoring, setMonitoring] = useState(null);
   const [reviewRequests, setReviewRequests] = useState([]);
-  const [geoForm, setGeoForm] = useState({ name: '', building: '', floor: '', roomId: '', latitude: '', longitude: '', radiusM: '10', policy: 'required' });
+  const [geoForm, setGeoForm] = useState({ name: '', building: '', buildingId: '', floor: '', roomId: '', roomNumber: '', latitude: '', longitude: '', accuracyM: '', radiusM: '10', policy: 'required', source: 'manual-map-pin' });
   const [rooms, setRooms] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
@@ -504,7 +552,7 @@ export function AdminDigitalDevices() {
       .then(setData)
       .catch((ex) => setErr(ex.message));
     api.get('/api/digital-attendance/geofences')
-      .then((r) => { setGeofences(r.geofences || []); setUnconfigured(r.unconfiguredClassrooms || []); })
+      .then((r) => { setGeofences(r.geofences || []); setUnconfigured(r.unconfiguredClassrooms || []); setMonitoring(r.monitoring || null); })
       .catch(() => setGeofences([]));
     api.get('/api/digital-attendance/review-requests')
       .then((r) => setReviewRequests(r.reviewRequests || []))
@@ -543,7 +591,7 @@ export function AdminDigitalDevices() {
         ...geoForm, latitude: Number(geoForm.latitude), longitude: Number(geoForm.longitude),
         radiusM: geoForm.radiusM === '' ? 10 : Number(geoForm.radiusM),
       });
-      setGeoForm({ name: '', building: '', floor: '', roomId: '', latitude: '', longitude: '', radiusM: '10', policy: 'required' });
+      setGeoForm({ name: '', building: '', buildingId: '', floor: '', roomId: '', roomNumber: '', latitude: '', longitude: '', accuracyM: '', radiusM: '10', policy: 'required', source: 'manual-map-pin' });
       load();
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
@@ -631,6 +679,15 @@ export function AdminDigitalDevices() {
           ))}
         </div>
       )}
+      {monitoring && (
+        <div className="card">
+          <h3>GPS Monitoring</h3>
+          <p className="muted">Classrooms: <b>{monitoring.totalClassrooms}</b> · Fallback configured: <b>{monitoring.configuredGeofences}</b> · Missing: <b>{monitoring.missingGeofences}</b> · Pending verification: <b>{monitoring.pendingVerification}</b> · Inactive: <b>{monitoring.inactiveGeofences}</b> · GPS exceptions: <b>{monitoring.gpsExceptions}</b></p>
+          {(monitoring.recentExceptions || []).map((x) => (
+            <div className="roster-item" key={x.id}><div><b>{x.studentName}</b> <span className="muted">{x.collegeRoll} · {x.subject} · {x.date} · {x.status}{x.reason ? ` — ${x.reason}` : ''}</span></div></div>
+          ))}
+        </div>
+      )}
       <div className="card">
         <h3>Classroom Centre Fallback (optional)</h3>
         <p className="muted">Primary centre is the <b>teacher&apos;s location at lecture start</b> with a 10 m radius. Classroom centres here are <b>fallback only</b> when the teacher location is unavailable or poor. Student coordinates are read only when the student taps Check In and are never stored. The app samples location for a few seconds and uses the best fix; indoor accuracy up to 150 m is usable with a capped allowance around the radius, so students in the classroom verify while someone far away does not.</p>
@@ -654,18 +711,25 @@ export function AdminDigitalDevices() {
             <div><label>Latitude</label><input type="number" step="any" value={geoForm.latitude} onChange={(e) => setGeoForm((f) => ({ ...f, latitude: e.target.value }))} required placeholder="31.450400" /></div>
             <div><label>Longitude</label><input type="number" step="any" value={geoForm.longitude} onChange={(e) => setGeoForm((f) => ({ ...f, longitude: e.target.value }))} required placeholder="73.135000" /></div>
             <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={geoForm.radiusM} onChange={(e) => setGeoForm((f) => ({ ...f, radiusM: e.target.value }))} /></div>
+            <div><label>Location Source</label>
+              <select value={geoForm.source} onChange={(e) => setGeoForm((f) => ({ ...f, source: e.target.value }))}>
+                <option value="manual-map-pin">Admin Verified Manual Map Pin</option>
+                <option value="gps-capture">GPS capture at classroom centre</option>
+              </select></div>
+            <div><label>GPS Accuracy (metres, if captured)</label><input type="number" step="any" value={geoForm.accuracyM} onChange={(e) => setGeoForm((f) => ({ ...f, accuracyM: e.target.value }))} /></div>
             <div><label>Policy</label>
               <select value={geoForm.policy} onChange={(e) => setGeoForm((f) => ({ ...f, policy: e.target.value }))}>
                 <option value="required">Required</option>
                 <option value="optional">Optional</option>
               </select></div>
           </div>
+          <button type="button" className="btn secondary" disabled={busy === 'geoloc'} onClick={async () => { setBusy('geoloc'); const fix = await captureForegroundLocation(); setBusy(''); if (fix) setGeoForm((f) => ({ ...f, latitude: String(fix.latitude), longitude: String(fix.longitude), accuracyM: String(fix.accuracyM), source: 'gps-capture' })); else setErr('Location could not be read — stand at the classroom centre, turn GPS on and try again, or enter a manual map pin.'); }}>{busy === 'geoloc' ? 'Getting location…' : 'Use My Current Location'}</button>{' '}
           <button type="submit" className="btn" disabled={busy === 'geofence'}>{busy === 'geofence' ? 'Saving…' : 'Add Geofence'}</button>
         </form>
         {geofences.length === 0 && <p className="muted">No classroom geofences configured yet.</p>}
         {geofences.map((g) => (
           <div className="roster-item" key={g.id}>
-            <div><b>{g.name}</b> <span className="muted">{[g.building, g.floor, g.room ? `Room ${g.room}` : '', g.roomId || 'No classroom ID — cannot match (bind it by editing)', `${g.radiusM} m`, g.policy, g.status].filter(Boolean).join(' · ')}</span></div>
+            <div><b>{g.name}</b> <span className="muted">{[g.building, g.floor, g.room ? `Room ${g.room}` : '', g.roomId || 'No classroom ID — cannot match (bind it by editing)', `${g.radiusM} m`, g.sourceLabel, g.verificationStatus, g.accuracyM != null ? `accuracy ${g.accuracyM} m` : '', g.policy, g.status, g.history && g.history.length ? `${g.history.length} change(s) in history` : ''].filter(Boolean).join(' · ')}</span></div>
             <button type="button" className="btn secondary" disabled={busy === g.id} onClick={() => toggleGeofence(g)}>{g.status === 'Active' ? 'Deactivate' : 'Activate'}</button>
           </div>
         ))}

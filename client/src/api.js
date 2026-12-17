@@ -160,8 +160,8 @@ async function fetchWithTimeout(path, options = {}, ms = 25000) {
   try {
     return await fetch(path, { credentials: 'same-origin', ...options, signal: ctrl.signal });
   } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('Network is slow — the request timed out and nothing was saved. Check your connection and try again.');
-    throw new Error('No internet connection — nothing was saved. Reconnect and try again.');
+    if (err && err.name === 'AbortError') { const e = new Error('Network is slow — the request timed out and the result is not confirmed yet. Do not submit repeatedly; the app will check the server status first.'); e.code = 'NETWORK_TIMEOUT'; throw e; }
+    const e = new Error('No internet connection — the result is not confirmed yet. Reconnect; the app will check the server status before any retry.'); e.code = 'NETWORK_OFFLINE'; throw e;
   } finally { clearTimeout(timer); }
 }
 
