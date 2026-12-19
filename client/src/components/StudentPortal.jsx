@@ -603,7 +603,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'dashboard' && (
         <div>
           <HeroRow heading={<>Welcome back, <span>{sum.student.name}</span></>} goTo={goTo} />
-          <div className="stat-row">
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard color="gold" icon={I.checkCircle(26)} label="My Attendance" value={`${sum.overall.percentage}%`} />
             <StatCard color="teal" icon={I.check(26)} label="Present Lectures" value={sum.overall.present} />
             <StatCard color="red" icon={I.xCircle(26)} label="Absent Lectures" value={absentCount} />
@@ -611,14 +611,14 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
             <StatCard color="teal" icon={I.clock(26)} label="Late" value={sum.overall.late || 0} />
             <StatCard color="gold" icon={I.send(26)} label="Approved Leave" value={sum.overall.leave || 0} />
           </div>
-          <div className="dash-mid">
+          <div className="mb-4 grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)]">
             <AttendanceChart
               series={mySeries}
               emptyText="No marked lectures yet — your chart appears once your attendance starts being marked."
             />
             <QuickActions items={quick} />
           </div>
-          <div className="dash-low">
+          <div className="mb-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)]">
             <div className="card dash-card">
               <div className="dash-head">
                 <h3><span className="dash-ic">{I.book(20)}</span> Today's Lectures</h3>
@@ -727,7 +727,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               )}
             </div>
           </div>
-          <div className="stat-row">
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard color="gold" icon={I.checkCircle(26)} label="Attendance" value={`${attSum.overall.percentage}%`} />
             <StatCard color="teal" icon={I.check(26)} label="Present" value={attSum.overall.present} />
             <StatCard color="navy" icon={I.clock(26)} label="Late" value={attSum.overall.late || 0} />

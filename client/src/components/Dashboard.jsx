@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { COLLEGE_BUILDING } from '../assets/collegeBuilding.js';
 
 /* ------------------------------------------------------------------ */
 /* Small inline SVG icon set (stroke style, no emoji in the new UI).  */
@@ -111,12 +112,16 @@ export const pillKind = (status) => (status === 'Completed' || status === 'Prese
 /* ------------------------------ Hero ------------------------------ */
 export function Hero({ heading, showReports, goTo }) {
   return (
-    <div className="page-head">
-      <div>
-        <div className="page-head-college">Govt. Graduate College Samanabad, Faisalabad</div>
-        <h1>{heading}</h1>
+    <div className="hero relative flex min-h-[196px] items-stretch overflow-hidden rounded-2xl bg-[#0B2239] text-white">
+      <div className="relative z-[2] flex max-w-full flex-col justify-center px-6 py-6 sm:max-w-[60%] sm:px-8">
+        <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#9FB8CE]">Govt. Graduate College Samanabad, Faisalabad</div>
+        <h1 className="mb-1.5 mt-2 text-[27px] font-extrabold leading-tight text-white [&>span]:text-[#2ED3B7]">{heading}</h1>
+        <p className="mb-4 text-[15px] text-[#D7E2EE]">Smart Attendance. Better Management.</p>
+        {showReports && <button className="w-fit rounded-full border border-[#F0B23E] bg-[#F0B23E] px-5 py-2.5 text-sm font-bold text-[#231a04] hover:bg-[#FFC65C]" onClick={() => goTo && goTo('reports')}>View Reports</button>}
       </div>
-      {showReports && <button className="btn ghost" onClick={() => goTo && goTo('reports')}>View reports</button>}
+      <div className="absolute inset-y-0 right-0 hidden w-[42%] border-l-4 border-[#F0B23E] sm:block" aria-hidden="true">
+        <img src={COLLEGE_BUILDING} alt="" className="block h-full w-full object-cover" />
+      </div>
     </div>
   );
 }
@@ -133,23 +138,23 @@ export function ClockCard() {
   const dateLine = now.toLocaleDateString('en', { ...tz, month: 'short', day: 'numeric', year: 'numeric' });
   const time = now.toLocaleTimeString('en', { ...tz, hour: '2-digit', minute: '2-digit', hour12: true });
   return (
-    <div className="clockcard">
-      <div className="clock-top">
-        <span className="clock-ic">{I.calendar(22)}</span>
+    <div className="clockcard flex flex-col justify-center rounded-2xl border border-[#D8E1EA] border-t-4 border-t-[#F0B23E] bg-white p-5 text-left">
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF4F3] text-[#0E7C74]">{I.calendar(22)}</span>
         <div>
-          <div className="clock-day">Today, {weekday}</div>
-          <div className="muted">{dateLine}</div>
+          <div className="text-[15px] font-extrabold text-[#0D233B]">Today, {weekday}</div>
+          <div className="text-sm text-[#64748B]">{dateLine}</div>
         </div>
       </div>
-      <div className="clock-time">{time}</div>
-      <div className="clock-lbl"><span className="dot-live" /> College Time</div>
+      <div className="mt-3.5 text-[37px] font-extrabold leading-none tracking-wide text-[#0D233B]">{time}</div>
+      <div className="mt-2 flex items-center gap-2 text-[13px] font-semibold text-[#64748B]"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> College Time</div>
     </div>
   );
 }
 
 export function HeroRow({ heading, showReports, goTo }) {
   return (
-    <div className="hero-row">
+    <div className="mb-4 grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_302px]">
       <Hero heading={heading} showReports={showReports} goTo={goTo} />
       <ClockCard />
     </div>
@@ -157,13 +162,25 @@ export function HeroRow({ heading, showReports, goTo }) {
 }
 
 /* ---------------------------- Stat cards ---------------------------- */
+const STAT_TONE = {
+  navy: 'border-l-[#274B73] bg-white text-[#274B73]',
+  green: 'border-l-[#1FA97A] bg-[#F2FBF6] text-[#177245]',
+  teal: 'border-l-[#17A398] bg-white text-[#0E7C74]',
+  gold: 'border-l-[#F0B23E] bg-[#FFFBF0] text-[#B97E10]',
+  red: 'border-l-[#C0392B] bg-[#FFF6F6] text-[#B3261E]',
+};
 export function StatCard({ color, icon, label, value, delta }) {
+  const tone = STAT_TONE[color] || STAT_TONE.teal;
+  const headline = /attendance|rate/i.test(label || '');
   return (
-    <div className="statcard">
-      <span className={`stat-ic ${color}`}>{icon}</span>
-      <div className="stat-body">
-        <div className="stat-lbl">{label}</div>
-        <div className="stat-val">{value}{delta ? <span className={`stat-delta ${delta.down ? 'down' : ''}`}>{delta.text}</span> : null}</div>
+    <div className={`statcard flex min-w-0 items-center gap-3.5 rounded-2xl border border-[#D8E1EA] border-l-[5px] p-4 sm:p-[18px] ${tone}`}>
+      <span className="flex h-10 w-10 shrink-0 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-white/70 ring-1 ring-black/5 sm:h-[54px] sm:w-[54px]">{icon}</span>
+      <div className="min-w-0">
+        <div className="text-[13px] font-bold leading-snug text-[#64748B]">{label}</div>
+        <div className={`flex flex-wrap items-baseline gap-2 font-extrabold leading-tight text-[#0D233B] ${headline ? 'text-[28px] sm:text-[34px]' : 'text-[24px] sm:text-[27px]'}`}>
+          {value}
+          {delta ? <span className={`text-[13px] font-extrabold ${delta.down ? 'text-[#D64550]' : 'text-[#1FA97A]'}`}>{delta.text}</span> : null}
+        </div>
       </div>
     </div>
   );
@@ -197,12 +214,6 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
       {pts.length === 0 && <p className="muted">{emptyText || 'No marked attendance in this range yet.'}</p>}
       {pts.length > 0 && (
         <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily attendance percentage chart">
-          <defs>
-            <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#17A398" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#17A398" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
           {[0, 25, 50, 75, 100].map((g) => {
             const y = PT + ih - (g / 100) * ih;
             return (
@@ -212,7 +223,7 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
               </g>
             );
           })}
-          <path d={area} fill="url(#chartFill)" />
+          <path d={area} fill="#17A398" fillOpacity="0.14" />
           <path d={line} fill="none" stroke="#17A398" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           {pts.map((p, i) => (
             <g key={p.date}>
@@ -242,14 +253,22 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
 
 /* --------------------------- Quick actions --------------------------- */
 export function QuickActions({ items }) {
+  const [first, ...rest] = items;
   return (
-    <div className="qa-panel">
-      <h3><span className="dash-ic light">{I.cap(20)}</span> Quick Actions</h3>
-      
-      <div className="qa-tiles">
-        {items.map((it) => (
-          <button key={it.label} className="qa-tile" onClick={it.onClick}>
-            <span className="qa-ic">{it.icon}</span>
+    <div className="qa-panel h-full rounded-2xl bg-[#0E7C74] p-[18px] text-white">
+      <h3 className="mb-3.5 flex items-center gap-2 text-[16.5px] font-bold text-white!">
+        <span className="inline-flex text-[#BFF3EC]">{I.cap(20)}</span> Quick Actions
+      </h3>
+      {first && (
+        <button key={first.label} className="qa-tile mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm font-bold text-[#0D233B] hover:bg-[#EAF4F3]" onClick={first.onClick}>
+          <span className="flex shrink-0 text-[#0E7C74]">{first.icon}</span>
+          <span>{first.label}</span>
+        </button>
+      )}
+      <div className="grid grid-cols-2 gap-2.5">
+        {rest.map((it) => (
+          <button key={it.label} className="qa-tile flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl bg-white px-1.5 py-3 text-center text-[12.5px] font-bold leading-tight text-[#0D233B] hover:bg-[#EAF4F3]" onClick={it.onClick}>
+            <span className="flex text-[#0E7C74]">{it.icon}</span>
             <span>{it.label}</span>
           </button>
         ))}

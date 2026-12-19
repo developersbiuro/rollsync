@@ -420,7 +420,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
         showReports={isAdmin} goTo={goTo}
       />
       {!isAdmin && <DeviceApprovals />}
-      <div className="stat-row">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {isAdmin ? (
           <>
             <StatCard color="navy" icon={I.users(26)} label="Total Students" value={ovAll ? ovAll.counts.students : '–'} />
@@ -439,7 +439,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
           </>
         )}
       </div>
-      <div className="dash-mid">
+      <div className="mb-4 grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)]">
         <AttendanceChart
           series={series}
           tabs={[{ key: 'week', label: 'This Week' }, { key: 'month', label: 'This Month' }]}
@@ -455,7 +455,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
           <button type="button" className="btn small" onClick={() => goTo && goTo('lectures')}>Open My Lectures</button>
         </div>
       )}
-      <div className="dash-low">
+      <div className="mb-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)]">
         <TodayLectures lectures={lectureRows} onViewAll={() => goTo && goTo('lectures')} />
         <RecentActivity items={activity} onViewAll={() => goTo && goTo(isAdmin ? 'settings' : 'notifications')} />
       </div>
