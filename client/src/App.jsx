@@ -91,20 +91,20 @@ const NAV = {
     { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Account' },
     { id: 'security', tab: 'security', label: 'Security', icon: 'key', group: 'Account' },
   ],
+  /* Student app redesign (owner 2026-12-19): exact sidebar.
+     Check In is the bottom-nav primary action; QR scan/card stay
+     accessible inside Check In / Profile (owner fallback rule),
+     not as duplicate sidebar items. Announcements live inside
+     Notifications. */
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'digital-checkin', tab: 'digital-checkin', label: 'Digital Check-in', icon: 'checkCircle', group: 'My Studies' },
-    { id: 'subjects', tab: 'subjects', label: 'My Subjects', icon: 'book', group: 'My Studies' },
-    { id: 'semester', tab: 'semester', label: 'My Semester', icon: 'calendar', group: 'My Studies' },
-    { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Studies' },
-    { id: 'attendance', tab: 'attendance', label: 'My Attendance', icon: 'list', group: 'My Studies' },
-    { id: 'scan-qr', tab: 'scan-qr', label: 'Scan Attendance QR (Fallback)', icon: 'qr', group: 'My Studies' },
-    { id: 'card', tab: 'card', label: 'My QR Card (Fallback)', icon: 'idCard', group: 'My Studies' },
-    { id: 'apply', tab: 'apply', label: 'Apply Leave', icon: 'file', group: 'Leave' },
-    { id: 'myleaves', tab: 'leaves', label: 'My Leaves', icon: 'send', group: 'Leave' },
-    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
-    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'More' },
-    { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'key', group: 'More' },
+    { id: 'academics', tab: 'academics', label: 'My Academics', icon: 'book', group: 'My Academics' },
+    { id: 'timetable', tab: 'timetable', label: 'Weekly Timetable', icon: 'calendar', group: 'My Academics' },
+    { id: 'attendance', tab: 'attendance', label: 'Attendance & Reports', icon: 'list', group: 'My Academics' },
+    { id: 'leave', tab: 'leave', label: 'Leave & Requests', icon: 'send', group: 'Student Services' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Student Services' },
+    { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'Account' },
+    { id: 'security', tab: 'security', label: 'Security & Devices', icon: 'key', group: 'Account' },
   ],
 };
 
@@ -364,7 +364,11 @@ export default function App() {
       const route = parseHashRoute();
       const items = (NAV[session.type] || []).filter((item) => item.id !== 'hods'
         || (session.type === 'admin' && session.admin && session.admin.role === 'superadmin'));
-      const item = route && route.role === session.type ? items.find((i) => i.id === route.id) : null;
+      const alias = session.type === 'student'
+        ? { subjects: 'academics', semester: 'academics', apply: 'leave', myleaves: 'leave', leaves: 'leave', news: 'notifications', 'digital-checkin': 'checkin', 'scan-qr': 'checkin', card: 'profile' } : {};
+      const routeId = route ? (alias[route.id] || route.id) : null;
+      const item = route && route.role === session.type
+        ? (routeId === 'checkin' ? { id: 'checkin', tab: 'digital-checkin' } : items.find((i) => i.id === routeId)) : null;
       if (item) {
         setNav((cur) => (cur.tab === item.tab && ((cur.preset && cur.preset.kind) || null) === (item.kind || null)
           ? cur : { tab: item.tab, preset: item.kind ? { kind: item.kind } : null }));
@@ -395,10 +399,10 @@ export default function App() {
     }
     setNotifOpen(false);
     const t = String(n.type || '');
-    if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo('leaves');
+    if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo(session.type === 'student' ? 'leave' : 'leaves');
     else if (t.startsWith('leave') || t === 'attendance-dispute' || t === 'proxy-alert') goTo('lectures');
     else if (t === 'lecture-generated') goTo('lectures');
-    else if (t === 'news') goTo(session.type === 'teacher' ? 'notifications' : 'news');
+    else if (t === 'news') goTo(session.type === 'admin' ? 'news' : 'notifications');
     else if ((t === 'attendance-corrected' || t === 'dispute-decided' || t === 'low-attendance') && session.type === 'student') goTo('attendance');
   }
 
@@ -504,7 +508,7 @@ export default function App() {
       timetable: '/api/timetable', news: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', faculty: '/api/faculties',
       'teacher-attendance': '/api/teacher-attendance', settings: '/api/settings',
       lectures: '/api/lectures/mine',
-      subjects: session.type === 'student' ? '/api/offerings' : '/api/teaching-assignments/mine',
+      academics: '/api/student/academics', security: session.type === 'student' ? '/api/digital-attendance/my-device' : '/api/auth/security',
       classes: '/api/teaching-assignments/mine',
     };
     const path = map[tab];
@@ -517,7 +521,8 @@ export default function App() {
     window.scrollTo({ top: 0 });
     /* Keep the URL shareable/back-button friendly (hash only —
        pathname, public routes and the installed apps untouched). */
-    const item = items.find((i) => i.tab === tab && (i.kind || null) === ((preset && preset.kind) || null))
+    const item = (session.type === 'student' && tab === 'digital-checkin' ? { id: 'checkin' } : null)
+      || items.find((i) => i.tab === tab && (i.kind || null) === ((preset && preset.kind) || null))
       || items.find((i) => i.tab === tab);
     if (item) {
       const next = `${window.location.pathname}${window.location.search}${hashFor(session.type, item.id)}`;
@@ -563,7 +568,7 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
-          {session.type === 'teacher' && (
+          {(session.type === 'teacher' || session.type === 'student') && (
             <button type="button" className="side-item" onClick={logout} style={{ width: '100%' }}>
               <span className="side-ic">{I.logout(20)}</span><span>Logout</span>
             </button>

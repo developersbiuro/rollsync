@@ -8976,6 +8976,55 @@ app.get('/api/digital-attendance/devices', ah(async (req, res) => {
     decisions: DA_DECISIONS.reduce((acc, s) => ({ ...acc, [s]: d.attendanceDecisions.filter((x) => x.status === s).length }), {}),
   });
 }));
+
+/* Student Security & Devices (owner 2026-12-19): own devices,
+   replacement/lost requests and security activity. A request never
+   activates a second device — Admin/HOD approval does that. */
+app.get('/api/digital-attendance/my-device', ah(async (req, res) => {
+  if (!req.actor || req.actor.role !== 'student') return res.status(403).json({ ok: false, error: 'Students only.' });
+  const d = daData();
+  res.json({ ok: true,
+    devices: d.studentDevices.filter((x) => x.studentId === req.actor.id).slice().reverse().map(daDeviceView),
+    activeDevice: daDeviceView(daActiveDevice(req.actor.id)),
+    replacementRequests: d.deviceRecoveryRequests.filter((x) => x.studentId === req.actor.id).slice().reverse(),
+    securityActivity: d.deviceSecurityEvents.filter((x) => x.studentId === req.actor.id).slice(-30).reverse()
+      .map((x) => ({ id: x.id, type: x.type, at: x.at, reason: x.reason || '' })) });
+}));
+app.post('/api/digital-attendance/my-device/request', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor || req.actor.role !== 'student') return res.status(403).json({ ok: false, error: 'Students only.' });
+  const student = req.actor.record;
+  const kind = String((req.body || {}).kind || 'replacement').toLowerCase();
+  if (!['replacement', 'lost'].includes(kind)) return res.status(400).json({ ok: false, error: 'Request kind must be replacement or lost.' });
+  const category = ['Lost', 'Stolen', 'Damaged', 'New Mobile', 'Factory Reset', 'Other'].includes(String((req.body || {}).category || ''))
+    ? String(req.body.category) : (kind === 'lost' ? 'Lost' : 'Other');
+  const explanation = String((req.body || {}).explanation || '').trim().slice(0, 500);
+  if (explanation.length < 5) return res.status(400).json({ ok: false, error: 'Please write a short explanation for Admin/HOD review.' });
+  const d = daData();
+  if (d.deviceRecoveryRequests.some((x) => x.studentId === student.id && x.status === 'Pending' && x.requestKind === kind))
+    return res.status(409).json({ ok: false, error: 'You already have a pending request of this type — Admin/HOD review is in progress.' });
+  const active = daActiveDevice(student.id);
+  const pendingDev = d.studentDevices.find((x) => x.studentId === student.id && x.status === 'Pending');
+  d.counters.deviceRecovery = (d.counters.deviceRecovery || 0) + 1;
+  const recovery = { id: `DRR-${d.counters.deviceRecovery}`, studentId: student.id, studentName: student.name,
+    collegeRoll: student.collegeRoll, oldDeviceId: active ? active.id : null,
+    newDeviceId: pendingDev ? pendingDev.id : null, requestKind: kind, category,
+    reason: `${category}: ${explanation}`, status: 'Pending', requestedAt: new Date().toISOString(),
+    reviewedBy: '', reviewedAt: null, reviewComment: '' };
+  d.deviceRecoveryRequests.push(recovery);
+  await daSecurityEvent(req, kind === 'lost' ? 'device-lost-reported' : 'device-replacement-requested',
+    { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: active ? active.id : '',
+      reason: `${kind === 'lost' ? 'Lost device reported' : 'Device replacement requested'} by ${student.name} (${student.collegeRoll}) — ${category}. Pending Admin/HOD review.` });
+  notifyAdmins({ type: 'device-replacement', title: kind === 'lost' ? 'Lost device reported' : 'Device replacement requested',
+    message: `${student.name} (${student.collegeRoll}) ${kind === 'lost' ? 'reported his attendance device lost' : 'requested a device replacement'} (${category}). Review it in Digital Check-in & Devices.`,
+    relatedId: recovery.id });
+  store.persist();
+  res.status(202).json({ ok: true, request: recovery,
+    message: kind === 'lost'
+      ? 'Lost device reported to Admin/HOD. It stays bound until Admin/HOD revokes/replaces it — contact the office if urgent.'
+      : 'Replacement request sent. Log in on the new mobile so it is recorded as Pending; it becomes active only after Admin/HOD approval.' });
+}));
+
 /* Admin/HOD: approve/reject a Pending replacement device directly
    (covers Pending devices whose recovery request is missing). Atomic:
    old primary revoked + new device Active primary in one save. */
@@ -10857,6 +10906,81 @@ app.get('/api/student/:id/summary', ah(async (req, res) => {
     disputes: disputesList().filter((d) => d.studentId === s.id)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
   });
+}));
+
+
+/* Student My Academics (owner 2026-12-19): own enrollment only,
+   subjects from published timetable/offerings, credit-hour units
+   (required = creditHours x unitsPerCreditHour, completed = Closed
+   lectures only). Identity derived from session, never client ID. */
+app.get('/api/student/academics', ah(async (req, res) => {
+  if (!req.actor || req.actor.role !== 'student') return res.status(403).json({ ok: false, error: 'Students only.' });
+  const st = req.actor.record;
+  const plan = await creditHourPlan({ department: st.department, programme: st.program, session: st.session, semester: st.semester, shift: st.shift });
+  const rows = plan.rows.filter((r) => !r.groupId || r.groupId === st.groupId);
+  const bySubject = new Map(rows.map((r) => [r.subjectId || r.subject, r]));
+  const offerings = (await records.listOfferings()).filter((o) => o.active !== false
+    && ttSame(o.department, st.department) && ttSame(o.programme, st.program)
+    && ttSame(o.session, st.session) && ttSame(o.semester, st.semester) && ttSame(o.shift, st.shift)
+    && (!o.groupId || o.groupId === st.groupId));
+  for (const o of offerings) {
+    const key = o.subjectId || o.subjectName;
+    if (bySubject.has(key)) continue;
+    const subj = (db().subjects || []).find((x) => x.id === o.subjectId) || {};
+    const required = requiredLectureUnits(subj.creditHours);
+    bySubject.set(key, { subjectId: o.subjectId || null, subject: o.subjectName, subjectCode: o.subjectCode || subj.code || '',
+      creditHours: subj.creditHours ?? null, lectureType: subj.subjectType || 'Theory', teachers: [], rooms: [],
+      weeklyUnits: 0, requiredUnits: required, scheduledUnits: 0, completedUnits: 0,
+      remainingUnits: required, progressPercent: required ? 0 : null, groupName: o.groupName || '' });
+  }
+  /* Fallback: subjects the student actually has lectures for
+     (class scope), so My Academics is never empty when teaching
+     exists even before a timetable entry is published. */
+  for (const l of await records.listLectures({})) {
+    if (!stats.sameScope(l, st)) continue;
+    const key = l.subjectId || l.subject;
+    if (!key) continue;
+    if (!bySubject.has(key)) {
+      const subj = (db().subjects || []).find((x) => x.id === l.subjectId)
+        || (db().subjects || []).find((x) => x.name === l.subject) || {};
+      const required = requiredLectureUnits(subj.creditHours);
+      bySubject.set(key, { subjectId: l.subjectId || subj.id || null, subject: l.subject,
+        subjectCode: l.subjectCode || subj.code || '', creditHours: subj.creditHours ?? null,
+        lectureType: subj.subjectType || 'Theory', teachers: [], rooms: [], weeklyUnits: 0,
+        requiredUnits: required, scheduledUnits: 0, completedUnits: 0,
+        remainingUnits: required, progressPercent: required ? 0 : null, groupName: '' });
+    }
+    const row = bySubject.get(key);
+    if (l.teacherName && !row.teachers.includes(l.teacherName)) row.teachers.push(l.teacherName);
+    if (lectureStatus(l) === 'Closed' && !row.entryIds) {
+      row.completedUnits = (row.completedUnits || 0) + lectureUnitsOf(l);
+      if (row.requiredUnits != null) {
+        row.remainingUnits = Math.max(0, row.requiredUnits - row.completedUnits);
+        row.progressPercent = row.requiredUnits ? Math.round((row.completedUnits / row.requiredUnits) * 1000) / 10 : null;
+      }
+    }
+  }
+  const subjects = [...bySubject.values()].map((r) => {
+    const subj = (db().subjects || []).find((x) => x.id === r.subjectId) || {};
+    return { subjectId: r.subjectId, subject: r.subject, subjectCode: r.subjectCode || '',
+      creditHours: r.creditHours ?? null, subjectType: subj.subjectType || r.lectureType || 'Theory',
+      teachers: r.teachers || [], rooms: r.rooms || [], weeklyUnits: r.weeklyUnits || 0,
+      requiredUnits: r.requiredUnits ?? null, scheduledUnits: r.scheduledUnits || 0,
+      completedUnits: r.completedUnits || 0, remainingUnits: r.remainingUnits ?? null,
+      progressPercent: r.progressPercent ?? null, warning: r.warning || null };
+  }).sort((a, b) => String(a.subject).localeCompare(String(b.subject)));
+  const semRec = academicList('semesters').find((x) => ttSame(x.name, st.semester) || ttSame(x.number, st.semester)) || {};
+  const sesRec = academicList('sessions').find((x) => ttSame(x.name, st.session)) || {};
+  res.json({ ok: true,
+    enrollment: { studentId: st.id, collegeRoll: st.collegeRoll, gcRoll: st.gcRoll || '', name: st.name,
+      department: st.department, program: st.program, session: st.session, semester: st.semester,
+      shift: st.shift, groupName: st.groupName || '', active: st.active !== false },
+    semester: { name: st.semester, startDate: semRec.startDate || sesRec.startDate || null,
+      endDate: semRec.endDate || sesRec.endDate || null, teachingWeeks: plan.teachingWeeks,
+      lectureUnitsPerCreditHour: plan.lectureUnitsPerCreditHour,
+      totalCreditHours: subjects.reduce((a, x) => a + (Number(x.creditHours) || 0), 0),
+      subjectCount: subjects.length },
+    subjects });
 }));
 
 /* ------------------------------- Leaves ----------------------------- */
