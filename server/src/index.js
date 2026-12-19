@@ -4530,6 +4530,8 @@ function settingsView() {
        disabled). dqLateAfterMinutes is hoisted from the Dynamic QR
        section below. */
     lateAfterMinutes: dqLateAfterMinutes(),
+    teachingWeeks: teachingWeeks(),
+    lectureUnitsPerCreditHour: lectureUnitsPerCreditHour(),
     ...whatsappSettingsView(),
   };
 }
@@ -4678,7 +4680,9 @@ app.post('/api/settings', ah(async (req, res) => {
      which a scan counts Late; explicit null disables Late marking. */
   const hasLateAfter = b.lateAfterMinutes !== undefined;
   const hasDigital = b.digitalAttendance !== undefined;
-  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload && !hasLateAfter && !hasDesignations && !hasDigital) {
+  const hasTeachingWeeks = b.teachingWeeks !== undefined;
+  const hasUnitsPerCredit = b.lectureUnitsPerCreditHour !== undefined;
+  if (!hasThreshold && !hasLate && !hasLeave && !hasWaEnabled && !hasWaKey && !hasWaShortage && !hasWaWarning && !hasWorkload && !hasLateAfter && !hasDesignations && !hasDigital && !hasTeachingWeeks && !hasUnitsPerCredit) {
     return res.status(400).json({ ok: false, error: 'Nothing to update — send defaulterThreshold, lateCountsAsAttended, excludeApprovedLeave, workloadWarningAssignments, lateAfterMinutes, designations and/or the WhatsApp alert fields.' });
   }
   if (!db().settings) db().settings = {};
@@ -4768,6 +4772,18 @@ app.post('/api/settings', ah(async (req, res) => {
     }
     db().settings.designations = clean;
   }
+  if (hasTeachingWeeks) {
+    const n = Number(b.teachingWeeks);
+    if (!Number.isInteger(n) || n < 1 || n > 52) return res.status(400).json({ ok: false, error: 'Teaching weeks must be a whole number between 1 and 52.' });
+    if (n !== teachingWeeks()) changes.push(`teachingWeeks: ${teachingWeeks()} → ${n}`);
+    db().settings.teachingWeeks = n;
+  }
+  if (hasUnitsPerCredit) {
+    const n = Number(b.lectureUnitsPerCreditHour);
+    if (!Number.isInteger(n) || n < 1 || n > 52) return res.status(400).json({ ok: false, error: 'Lecture units per credit hour must be a whole number between 1 and 52.' });
+    if (n !== lectureUnitsPerCreditHour()) changes.push(`lectureUnitsPerCreditHour: ${lectureUnitsPerCreditHour()} → ${n}`);
+    db().settings.lectureUnitsPerCreditHour = n;
+  }
   if (hasDigital) {
     const v = b.digitalAttendance;
     if (!v || typeof v !== 'object' || Array.isArray(v)) return res.status(400).json({ ok: false, error: 'digitalAttendance must be an object.' });
@@ -4829,6 +4845,84 @@ app.post('/api/settings', ah(async (req, res) => {
   store.persist();
   res.json({ ok: true, ...settingsView() });
 }));
+
+
+/* ===== Credit-hour lecture planning (owner 2026-12-19) =====
+   1 credit hour = 16 lecture units per semester by default;
+   teaching weeks default 16. Both Admin-configurable in Settings.
+   A session may occupy consecutive periods: explicit lectureUnits
+   on the entry wins, otherwise duration/50min rounded (50m=1,
+   100m practical=2). Only Closed/completed lectures count as
+   completed units — cancelled/scheduled/open never do. */
+function teachingWeeks() { const n = Number((db().settings || {}).teachingWeeks); return Number.isInteger(n) && n >= 1 && n <= 52 ? n : 16; }
+function lectureUnitsPerCreditHour() { const n = Number((db().settings || {}).lectureUnitsPerCreditHour); return Number.isInteger(n) && n >= 1 && n <= 52 ? n : 16; }
+const requiredLectureUnits = (creditHours) => (Number.isFinite(Number(creditHours)) && Number(creditHours) > 0 ? Math.round(Number(creditHours) * lectureUnitsPerCreditHour()) : null);
+function entryLectureUnits(e) {
+  const explicit = Number(e && e.lectureUnits);
+  if (Number.isInteger(explicit) && explicit >= 1 && explicit <= 8) return explicit;
+  const mins = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const a = mins(e && e.startTime); const b = mins(e && e.endTime);
+  if (a === null || b === null || b <= a) return 1;
+  return Math.max(1, Math.min(8, Math.round((b - a) / 50)));
+}
+const lectureUnitsOf = (l) => entryLectureUnits(l);
+async function creditHourPlan(q = {}) {
+  const weeks = teachingWeeks();
+  let entries = timetableList().filter((e) => e.active !== false && e.status !== 'archived');
+  for (const f of ['session', 'semester', 'shift', 'department', 'programme', 'teacherId']) {
+    if (q[f]) entries = entries.filter((e) => ttSame(e[f], q[f]));
+  }
+  const lectures = await records.listLectures({});
+  const groups = new Map();
+  for (const e of entries) {
+    const k = [e.department, e.programme, e.session, e.semester, e.shift, e.groupId || '', e.subjectId || e.subject].join('|');
+    if (!groups.has(k)) {
+      const subj = (e.subjectId && (db().subjects || []).find((x) => x.id === e.subjectId))
+        || (db().subjects || []).find((x) => x.name === e.subject) || {};
+      groups.set(k, { department: e.department, programme: e.programme, session: e.session, semester: e.semester,
+        shift: e.shift, groupId: e.groupId || null, groupName: e.groupName || '', subjectId: e.subjectId || subj.id || null,
+        subject: e.subject, subjectCode: e.subjectCode || subj.code || '', creditHours: subj.creditHours ?? null,
+        lectureType: e.lectureType || 'Theory', teachers: new Set(), rooms: new Set(), entryIds: [],
+        weeklyUnits: 0, publishedWeeklyUnits: 0, draftWeeklyUnits: 0, completedUnits: 0, cancelledUnits: 0 });
+    }
+    const g = groups.get(k); const u = entryLectureUnits(e);
+    g.weeklyUnits += u; if (entryPublished(e)) g.publishedWeeklyUnits += u; else g.draftWeeklyUnits += u;
+    g.teachers.add(e.teacherName || e.teacherId); if (e.room) g.rooms.add(e.room); g.entryIds.push(e.id);
+  }
+  for (const l of lectures || []) {
+    for (const g of groups.values()) {
+      if (!(ttSame(l.department, g.department) && ttSame(l.programme, g.programme) && ttSame(l.session, g.session)
+        && ttSame(l.semester, g.semester) && ttSame(l.shift, g.shift) && (l.groupId || null) === g.groupId
+        && (g.subjectId ? l.subjectId === g.subjectId : ttSame(l.subject, g.subject)))) continue;
+      if (lectureStatus(l) === 'Closed' || l.status === 'Completed') g.completedUnits += lectureUnitsOf(l);
+      else if (lectureStatus(l) === 'Cancelled') g.cancelledUnits += lectureUnitsOf(l);
+    }
+  }
+  const rows = [...groups.values()].map((g) => {
+    const required = requiredLectureUnits(g.creditHours);
+    const scheduled = g.weeklyUnits * weeks;
+    const weeklyTarget = required === null ? null : Math.round((required / weeks) * 100) / 100;
+    const warning = required === null ? 'Credit hours not recorded for this subject — set them in Subject Catalogue.'
+      : scheduled < required ? `Scheduled lecture units are below the required semester target (${scheduled} of ${required}).`
+      : scheduled > required ? `Scheduled lecture units exceed the required semester target (${scheduled} of ${required}).` : null;
+    return { ...g, teachers: [...g.teachers], rooms: [...g.rooms], requiredUnits: required,
+      scheduledUnits: scheduled, weeklyTarget, remainingUnits: required === null ? null : Math.max(0, required - g.completedUnits),
+      progressPercent: required ? Math.round((g.completedUnits / required) * 1000) / 10 : null,
+      shortfallUnits: required === null ? null : Math.max(0, required - scheduled),
+      excessUnits: required === null ? null : Math.max(0, scheduled - required), warning };
+  }).sort((a, b) => `${a.programme}|${a.semester}|${a.subject}`.localeCompare(`${b.programme}|${b.semester}|${b.subject}`));
+  const workloadMap = new Map(); const roomMap = new Map();
+  for (const e of entries) {
+    const u = entryLectureUnits(e);
+    const w = workloadMap.get(e.teacherId) || { teacherId: e.teacherId, teacherName: e.teacherName || e.teacherId, weeklyUnits: 0, entries: 0, classes: new Set(), subjects: new Set() };
+    w.weeklyUnits += u; w.entries++; w.classes.add(`${e.programme} Sem ${e.semester} ${e.shift}`); w.subjects.add(e.subject); workloadMap.set(e.teacherId, w);
+    if (e.room) { const r = roomMap.get(e.room) || { room: e.room, weeklyUnits: 0, entries: 0 }; r.weeklyUnits += u; r.entries++; roomMap.set(e.room, r); }
+  }
+  return { teachingWeeks: weeks, lectureUnitsPerCreditHour: lectureUnitsPerCreditHour(), rows,
+    shortfall: rows.filter((r) => r.shortfallUnits > 0), excess: rows.filter((r) => r.excessUnits > 0),
+    workload: [...workloadMap.values()].map((w) => ({ ...w, classes: [...w.classes], subjects: [...w.subjects] })).sort((a, b) => b.weeklyUnits - a.weeklyUnits),
+    roomUtilization: [...roomMap.values()].sort((a, b) => b.weeklyUnits - a.weeklyUnits) };
+}
 
 /* ================= Phase 4: timetable & lecture lifecycle ================= */
 /* GAP-009 + GAP-010. A TIMETABLE entry is the recurring weekly rule
@@ -5026,6 +5120,7 @@ async function validateTimetable(b, selfId, opts = {}) {
     effectiveTo: String(b.effectiveTo || '').trim(),
     period: b.period === '' || b.period == null ? null : Number(b.period),
     lectureType: String(b.lectureType || 'Theory').trim(),
+    lectureUnits: b.lectureUnits === '' || b.lectureUnits == null ? null : Number(b.lectureUnits),
     status: String(b.status || '').trim().toLowerCase(),
   };
   const dayRaw = String(b.day || '').trim().toLowerCase();
@@ -5063,8 +5158,11 @@ async function validateTimetable(b, selfId, opts = {}) {
   if (entry.period !== null && (!Number.isInteger(entry.period) || entry.period < 1 || entry.period > 20)) {
     return { status: 400, error: 'Period must be a whole number between 1 and 20.' };
   }
-  if (!['Theory', 'Practical'].includes(entry.lectureType)) {
-    return { status: 400, error: 'Lecture type must be Theory or Practical.' };
+  if (!['Theory', 'Practical', 'Lab', 'Tutorial'].includes(entry.lectureType)) {
+    return { status: 400, error: 'Lecture type must be Theory, Practical, Lab or Tutorial.' };
+  }
+  if (entry.lectureUnits !== null && (!Number.isInteger(entry.lectureUnits) || entry.lectureUnits < 1 || entry.lectureUnits > 8)) {
+    return { status: 400, error: 'Lecture units must be a whole number between 1 and 8.' };
   }
   if (entry.status && !['draft', 'published', 'archived'].includes(entry.status)) {
     return { status: 400, error: 'Status must be draft, published or archived.' };
@@ -5240,7 +5338,7 @@ async function generateLecturesForEntry(entry, shared = null) {
           subjectId: entry.subjectId || null, subjectCode: entry.subjectCode || '',
           groupId: entry.groupId || null, groupName: entry.groupName || '',
           offeringId: entry.offeringId || null, teachingAssignmentId: entry.teachingAssignmentId || null,
-          period: entry.period ?? null, lectureType: entry.lectureType || 'Theory',
+          period: entry.period ?? null, lectureType: entry.lectureType || 'Theory', lectureUnits: entryLectureUnits(entry),
           teacherId: entry.teacherId, teacherName: entry.teacherName,
           startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null, roomId: entry.roomId || null,
           ...(entry.demoData ? { demoData: true, demoSource: entry.demoSource || 'college-timetable-2026' } : {}),
@@ -5266,7 +5364,7 @@ async function generateLecturesForEntry(entry, shared = null) {
         subjectId: entry.subjectId || null, subjectCode: entry.subjectCode || '',
         groupId: entry.groupId || null, groupName: entry.groupName || '',
         offeringId: entry.offeringId || null, teachingAssignmentId: entry.teachingAssignmentId || null,
-        period: entry.period ?? null, lectureType: entry.lectureType || 'Theory',
+        period: entry.period ?? null, lectureType: entry.lectureType || 'Theory', lectureUnits: entryLectureUnits(entry),
         ...(entry.demoData ? { demoData: true, demoSource: entry.demoSource || 'college-timetable-2026' } : {}),
         timetableId: entry.id, startTime: entry.startTime, endTime: entry.endTime, room: entry.room || null, roomId: entry.roomId || null,
         status: 'Scheduled',
@@ -5443,7 +5541,9 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
     return { ...e, period: null };
   });
   const sorted = withPeriod.slice().sort((a, b) => (order[a.day] - order[b.day]) || String(a.startTime).localeCompare(String(b.startTime)));
-  res.json({ ok: true, timetable: sorted });
+  const enriched = sorted.map((e) => ({ ...e, lectureUnits: entryLectureUnits(e) }));
+  res.json({ ok: true, timetable: enriched, periodTemplates: templates,
+    teachingWeeks: teachingWeeks(), lectureUnitsPerCreditHour: lectureUnitsPerCreditHour() });
 }));
 
 /* Phase 10D draft → publish. Publishes the named draft entries (or
@@ -5670,7 +5770,11 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
     }
   }
   store.persist();
-  res.json({ ok: true, publication, published: drafts.length, generation: gen, notifiedStudents: notifiedStudents.size, skippedApproval });
+  const plan = await creditHourPlan({});
+  const creditWarnings = plan.rows.filter((r) => r.warning && drafts.some((d) => r.entryIds.includes(d.id)))
+    .map((r) => ({ severity: 'warning', type: r.shortfallUnits > 0 ? 'credit-hour-shortage' : 'credit-hour-excess',
+      message: `Credit-hour ${r.shortfallUnits > 0 ? 'shortage' : 'excess'}: ${r.subjectCode || r.subject} requires ${r.requiredUnits} lecture units but ${r.scheduledUnits} are scheduled (${r.weeklyUnits}/week × ${plan.teachingWeeks} weeks).` }));
+  res.json({ ok: true, publication, published: drafts.length, generation: gen, notifiedStudents: notifiedStudents.size, skippedApproval, creditWarnings });
 }));
 
 app.post('/api/timetable', ah(async (req, res) => {
@@ -5900,6 +6004,49 @@ function ttFilterEntries(q, { publishedOnly = false } = {}) {
   return list;
 }
 
+
+/* Semester Lecture Planning (Admin/HOD, college-wide): credit-hour
+   targets vs scheduled/completed units + workload/utilization. */
+app.get('/api/timetable/credit-plan', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, ...(await creditHourPlan(req.query || {})) });
+}));
+app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const plan = await creditHourPlan(req.query || {});
+  const report = String(req.query.report || 'allocation');
+  const format = String(req.query.format || 'csv').toLowerCase();
+  let head; let lines; let title;
+  if (report === 'workload') { title = 'Teacher Workload Report'; head = ['Teacher ID', 'Teacher', 'Weekly Lecture Units', 'Entries', 'Classes', 'Subjects'];
+    lines = plan.workload.map((w) => [w.teacherId, w.teacherName, w.weeklyUnits, w.entries, w.classes.join('; '), w.subjects.join('; ')]); }
+  else if (report === 'utilization') { title = 'Classroom Utilization Report'; head = ['Room', 'Weekly Lecture Units', 'Entries'];
+    lines = plan.roomUtilization.map((r) => [r.room, r.weeklyUnits, r.entries]); }
+  else { title = report === 'shortfall' ? 'Semester Lecture Shortfall Report' : report === 'completion' ? 'Credit-Hour Completion Report' : 'Subject-wise Lecture Allocation Report';
+    head = ['Department', 'Programme', 'Session', 'Semester', 'Shift', 'Group', 'Subject Code', 'Subject', 'Credit Hours', 'Required Units', 'Weekly Units', 'Scheduled Units', 'Completed Units', 'Remaining Units', 'Progress %', 'Teachers', 'Rooms', 'Warning'];
+    const rows = report === 'shortfall' ? plan.shortfall : plan.rows;
+    lines = rows.map((r) => [r.department, r.programme, r.session, r.semester, r.shift, r.groupName || 'Whole class', r.subjectCode, r.subject, r.creditHours ?? '', r.requiredUnits ?? '', r.weeklyUnits, r.scheduledUnits, r.completedUnits, r.remainingUnits ?? '', r.progressPercent ?? '', r.teachers.join('; '), r.rooms.join('; '), r.warning || '']); }
+  const fname = `RollSync-${title.replace(/[^A-Za-z0-9]+/g, '-')}`;
+  if (format === 'pdf') {
+    const PDFDocument = require('pdfkit');
+    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+    doc.pipe(res);
+    doc.fontSize(15).font('Helvetica-Bold').text(title, { align: 'center' });
+    doc.fontSize(10).font('Helvetica').text(`Teaching weeks: ${plan.teachingWeeks} · 1 credit hour = ${plan.lectureUnitsPerCreditHour} lecture units`, { align: 'center' });
+    doc.moveDown(0.6).fontSize(8.5);
+    doc.font('Helvetica-Bold').text(head.join(' | '));
+    doc.font('Helvetica');
+    for (const l of lines) doc.text(l.join(' | '));
+    if (!lines.length) doc.text('No records.');
+    doc.end(); return;
+  }
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${fname}.csv"`);
+  res.send('\ufeff' + [[title], [`Teaching weeks ${plan.teachingWeeks}; 1 credit hour = ${plan.lectureUnitsPerCreditHour} lecture units`], head, ...lines].map((l) => l.map(esc).join(',')).join('\r\n'));
+}));
+
 /* Admin/HOD Timetable Management dashboard. */
 app.get('/api/timetable/management', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
@@ -5948,6 +6095,7 @@ app.get('/api/timetable/management', ah(async (req, res) => {
     documents, conflicts: conflicts.slice(0, 100),
     unassignedOfferings: unassigned.slice(0, 50).map((o) => ({ id: o.id, subject: o.subjectName, programme: o.programme, semester: o.semester, session: o.session, shift: o.shift })),
     recentPublications: timetablePublications().slice(-10).reverse(),
+    creditPlan: await creditHourPlan(q),
   });
 }));
 
@@ -5965,7 +6113,12 @@ app.post('/api/timetable/validate', ah(async (req, res) => {
   const focusIds = new Set(entries.map((e) => e.id));
   const conflicts = ttConflictScan(timetableList())
     .filter((c) => (c.entryId && focusIds.has(c.entryId)) || (c.entryIds || []).some((id) => focusIds.has(id)));
-  res.json({ ok: true, checked: entries.length, conflicts,
+  const plan = await creditHourPlan(scope);
+  const focusEntryIds = new Set(entries.map((e) => e.id));
+  const creditWarnings = plan.rows.filter((r) => r.warning && (!focusEntryIds.size || r.entryIds.some((id) => focusEntryIds.has(id))))
+    .map((r) => ({ severity: 'warning', type: r.shortfallUnits > 0 ? 'credit-hour-shortage' : 'credit-hour-excess',
+      message: `Credit-hour ${r.shortfallUnits > 0 ? 'shortage' : 'excess'}: ${r.subjectCode || r.subject} requires ${r.requiredUnits} lecture units but ${r.scheduledUnits} are scheduled (${r.weeklyUnits}/week × ${plan.teachingWeeks} weeks).` }));
+  res.json({ ok: true, checked: entries.length, conflicts: [...conflicts, ...creditWarnings], creditWarnings,
     critical: conflicts.filter((c) => c.severity === 'critical').length,
     canPublish: !conflicts.some((c) => c.severity === 'critical') });
 }));

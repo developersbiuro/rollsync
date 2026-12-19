@@ -26,6 +26,7 @@ export function TimetableBuilder({ data }) {
   const teachers = (data.teachers || []).filter((t) => t.active !== false);
   const subjectRecords = (data.subjects || []).filter((s) => s && typeof s === 'object' && s.active !== false);
   const [entries, setEntries] = useState(null);
+  const [templates, setTemplates] = useState([]);
   const [publications, setPublications] = useState([]);
   const [offerings, setOfferings] = useState([]);
   const [err, setErr] = useState('');
@@ -403,8 +404,9 @@ export function TimetableBuilder({ data }) {
               </select></div>
             <div><label>Lecture Type</label>
               <select value={form.lectureType || 'Theory'} onChange={(e) => set({ lectureType: e.target.value })}>
-                <option>Theory</option><option>Practical</option>
-              </select></div>
+                <option>Theory</option><option>Practical</option><option>Lab</option><option>Tutorial</option></select></div>
+            <div><label>Lecture Units</label>
+              <input type="number" min="1" max="8" value={form.lectureUnits || ''} placeholder="Auto by duration" onChange={(e) => set({ lectureUnits: e.target.value })} /></div>
           </div>
           <div className="row" style={{ alignItems: 'end' }}>
             {editing === 'new' ? (
@@ -501,7 +503,7 @@ export function MyTimetable({ role }) {
   const [dayIdx, setDayIdx] = useState(() => Math.min((new Date().getDay() + 6) % 7, 5));
   const [weekly, setWeekly] = useState(false);
   useEffect(() => {
-    api.get('/api/timetable/mine').then((r) => setEntries(r.timetable || [])).catch((ex) => setErr(ex.message));
+    api.get('/api/timetable/mine').then((r) => { setEntries(r.timetable || []); setTemplates(r.periodTemplates || []); }).catch((ex) => setErr(ex.message));
   }, []);
   async function showSheet() {
     try {
@@ -515,10 +517,10 @@ export function MyTimetable({ role }) {
   const byDay = DAYS.map((d) => [d, (entries || []).filter((e) => e.day === d)]).filter(([, l]) => l.length);
   return (
     <div className="card">
-      <h3>My Timetable <HelpButton guide="myTimetable" /></h3>
+      <h3>{role === 'teacher' ? 'My Weekly Teaching Schedule' : 'My Weekly Timetable'} <HelpButton guide="myTimetable" /></h3>
       <p className="muted">{role === 'teacher'
-        ? 'Your published lectures, in period order by day. Draft timetables are not shown here.'
-        : 'The published timetable for your class, by day. Only the published timetable is shown.'}</p>
+        ? 'Your published teaching schedule from Monday to Saturday. Draft timetables are not shown here.'
+        : 'The published timetable for your class, Monday to Saturday. Only the published timetable is shown.'}</p>
       {err && <div className="error">{err}</div>}
       {byDay.length === 0 && !err && <p className="muted">There is no published timetable yet. It will appear here once the Admin/HOD publishes one.</p>}
       {(() => {
@@ -571,29 +573,45 @@ export function MyTimetable({ role }) {
       )}
 
       <div className={`tt-weekly ${weekly ? 'show' : ''}`}>
-      {byDay.map(([day, list]) => (
-        <div key={day} style={{ marginTop: 14 }}>
-          <b>{day}</b>
-          <div className="tbl-wrap" style={{ marginTop: 6 }}>
-            <table>
-              <thead><tr><th>Period</th><th>Time</th><th>Subject</th><th>{role === 'teacher' ? 'Class' : 'Teacher'}</th><th>Group</th><th>Room</th><th>Type</th></tr></thead>
+      {(entries || []).length > 0 && (() => {
+        const shift = (entries || [])[0]?.shift;
+        const std = templates.find((t) => t.shift === shift && t.dayType === 'standard') || templates.find((t) => t.shift === shift);
+        const fri = templates.find((t) => t.shift === shift && t.dayType === 'friday');
+        const periodNums = [...new Set([...(std?.periods || []), ...(fri?.periods || [])].map((x) => Number(x.number))
+          .concat((entries || []).map((e) => Number(e.period)).filter(Boolean)))].sort((a, b) => a - b);
+        const cols = periodNums.length ? periodNums : [1];
+        const timeFor = (day, n) => {
+          const t = day === 'Friday' && fri ? fri : std;
+          const hit = (t?.periods || []).find((x) => Number(x.number) === n);
+          return hit ? `${hit.start}–${hit.end}` : '';
+        };
+        return (
+          <div className="tbl-wrap" style={{ marginTop: 14 }}>
+            <table className="tt-week-grid">
+              <thead><tr><th>Day</th>{cols.map((n) => <th key={n}>Period {n}<br /><span className="muted" style={{ fontWeight: 400 }}>{timeFor('Monday', n)}</span></th>)}</tr></thead>
               <tbody>
-                {list.map((e) => (
-                  <tr key={e.id}>
-                    <td>{e.period ? `Period ${e.period}` : <span className="muted" title="Period number is not recorded for this entry — ask Admin/HOD to set it in Timetable Management.">Not recorded</span>}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{e.startTime}–{e.endTime}</td>
-                    <td>{subjectLabel(e)}{e.subjectCode && !String(subjectLabel(e)).includes(e.subjectCode) ? <span className="muted"> ({e.subjectCode})</span> : null}</td>
-                    <td>{role === 'teacher' ? `${e.programme} · Sem ${e.semester} · ${e.shift}` : e.teacherName}</td>
-                    <td>{e.groupName ? `Group ${e.groupName}` : 'Whole class'}</td>
-                    <td>{e.room || '—'}</td>
-                    <td>{e.lectureType || 'Theory'}</td>
+                {DAYS.map((day) => (
+                  <tr key={day}>
+                    <td><b>{day}</b>{day === 'Friday' && fri ? <><br /><span className="muted">Friday timing</span></> : null}</td>
+                    {cols.map((n) => {
+                      const cell = (entries || []).filter((e) => e.day === day && Number(e.period) === n);
+                      return <td key={n} style={{ verticalAlign: 'top', minWidth: 130 }}>
+                        {cell.length ? cell.map((e) => (
+                          <div key={e.id} style={{ borderLeft: '3px solid var(--teal,#159b79)', paddingLeft: 6, marginBottom: 6 }}>
+                            <b>{e.subjectCode || e.subject}</b><br />{e.subject}<br />
+                            <span className="muted">{role === 'teacher' ? `${e.programme} · Sem ${e.semester}` : e.teacherName}
+                            {e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}{e.groupName ? ` · Group ${e.groupName}` : ''}
+                            <br />{e.startTime}–{e.endTime}{e.lectureUnits ? ` · ${e.lectureUnits} unit${e.lectureUnits > 1 ? 's' : ''}` : ''}</span>
+                          </div>)) : <span className="muted">Free Period{timeFor(day, n) ? <><br />{timeFor(day, n)}</> : null}</span>}
+                      </td>;
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-      ))}
+        );
+      })()}
       </div>
     </div>
   );
@@ -789,6 +807,62 @@ export function TimetableManagement({ data }) {
               <button disabled={busy} onClick={() => setCopyForm(null)}>Cancel</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {mgmt?.creditPlan && (
+        <div style={{ marginTop: 18 }}>
+          <b>Semester Lecture Planning — Credit Hours</b>
+          <p className="muted" style={{ margin: '4px 0' }}>
+            1 credit hour = {mgmt.creditPlan.lectureUnitsPerCreditHour} lecture units · Teaching weeks: {mgmt.creditPlan.teachingWeeks}.{' '}
+            <button className="btn small ghost no-print" disabled={busy} onClick={async () => {
+              const v = window.prompt('Teaching weeks in the semester (1-52):', String(mgmt.creditPlan.teachingWeeks));
+              if (v === null) return;
+              try { setBusy(true); await api.post('/api/settings', { teachingWeeks: Number(v) }); setMsg('Teaching weeks updated.'); await load(); }
+              catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+            }}>Change Teaching Weeks</button>
+            Completed units count only closed lectures; cancelled lectures never count.
+          </p>
+          <p className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {[['allocation', 'Allocation CSV'], ['completion', 'Completion CSV'], ['shortfall', 'Shortfall CSV'], ['workload', 'Workload CSV'], ['utilization', 'Room Utilization CSV']].map(([r, label]) => (
+              <button key={r} className="btn small secondary" disabled={busy} onClick={async () => {
+                try { const { blob, filename } = await api.download(`/api/timetable/credit-plan/export?report=${r}&format=csv`);
+                  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 4000); } catch (ex) { setErr(ex.message); }
+              }}>{label}</button>
+            ))}
+            <button className="btn small secondary" disabled={busy} onClick={async () => {
+              try { const { blob, filename } = await api.download('/api/timetable/credit-plan/export?report=completion&format=pdf');
+                const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 4000); } catch (ex) { setErr(ex.message); }
+            }}>Completion PDF</button>
+          </p>
+          <div className="tbl-wrap">
+            <table>
+              <thead><tr><th>Subject</th><th>Class</th><th>Cr Hr</th><th>Required</th><th>Weekly</th><th>Scheduled</th><th>Completed</th><th>Remaining</th><th>Progress</th><th>Teacher / Room</th><th>Status</th></tr></thead>
+              <tbody>
+                {(mgmt.creditPlan.rows || []).map((r, i) => (
+                  <tr key={i}>
+                    <td><b>{r.subjectCode || r.subject}</b><br /><span className="muted">{r.subject} · {r.lectureType}</span></td>
+                    <td>{r.programme} · Sem {r.semester}<br /><span className="muted">{r.session} · {r.shift}{r.groupName ? ` · Group ${r.groupName}` : ''}</span></td>
+                    <td>{r.creditHours ?? '—'}</td><td>{r.requiredUnits ?? '—'}</td>
+                    <td>{r.weeklyUnits}{r.weeklyTarget !== null ? <span className="muted"> / {r.weeklyTarget}</span> : null}</td>
+                    <td>{r.scheduledUnits}</td><td>{r.completedUnits}</td><td>{r.remainingUnits ?? '—'}</td>
+                    <td>{r.progressPercent === null ? '—' : `${r.progressPercent}%`}</td>
+                    <td>{r.teachers.join(', ')}<br /><span className="muted">{r.rooms.length ? `Room ${r.rooms.join(', ')}` : 'No room'}</span></td>
+                    <td>{r.warning ? <span className="chip leave">{r.warning}</span> : <span className="chip present">On target</span>}</td>
+                  </tr>
+                ))}
+                {(mgmt.creditPlan.rows || []).length === 0 && <tr><td colSpan={11}>No timetable entries yet — add entries in the builder to see credit-hour planning.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {(mgmt.creditPlan.workload || []).length > 0 && (
+            <p className="muted" style={{ marginTop: 8 }}>Teacher workload (weekly units): {mgmt.creditPlan.workload.map((w) => `${w.teacherName} ${w.weeklyUnits}`).join(' · ')}</p>
+          )}
+          {(mgmt.creditPlan.roomUtilization || []).length > 0 && (
+            <p className="muted">Room utilization (weekly units): {mgmt.creditPlan.roomUtilization.map((r) => `Room ${r.room} ${r.weeklyUnits}`).join(' · ')}</p>
+          )}
         </div>
       )}
 
