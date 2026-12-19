@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { COLLEGE_BUILDING } from '../assets/collegeBuilding.js';
-import { ROLLSYNC_EMBLEM } from '../assets/rollsyncMarkLight.js';
 
 /* ------------------------------------------------------------------ */
 /* Small inline SVG icon set (stroke style, no emoji in the new UI).  */
@@ -113,26 +111,12 @@ export const pillKind = (status) => (status === 'Completed' || status === 'Prese
 /* ------------------------------ Hero ------------------------------ */
 export function Hero({ heading, showReports, goTo }) {
   return (
-    <div className="hero">
-      <div className="hero-txt">
-        <div className="hero-college">Govt. Graduate College Samanabad Faisalabad</div>
+    <div className="page-head">
+      <div>
+        <div className="page-head-college">Govt. Graduate College Samanabad, Faisalabad</div>
         <h1>{heading}</h1>
-        <p>Smart Attendance. Better Management.</p>
-        {showReports && (
-          <button className="btn gold-btn" onClick={() => goTo && goTo('reports')}>
-            View Reports <span aria-hidden="true">→</span>
-          </button>
-        )}
       </div>
-      <div className="hero-media" aria-hidden="true">
-        <img src={COLLEGE_BUILDING} alt="" />
-        <svg className="hero-swoosh" viewBox="0 0 120 300" preserveAspectRatio="none">
-          <path d="M120,0 C40,80 30,190 120,300 L0,300 L0,0 Z" fill="#0d2f52" />
-          <path d="M120,0 C52,78 44,182 120,282" fill="none" stroke="#F0B23E" strokeWidth="7" />
-          <path d="M120,18 C64,88 58,178 120,262" fill="none" stroke="#17A398" strokeWidth="13" />
-        </svg>
-      </div>
-      <div className="hero-cap" aria-hidden="true">{I.cap(120)}</div>
+      {showReports && <button className="btn ghost" onClick={() => goTo && goTo('reports')}>View reports</button>}
     </div>
   );
 }
@@ -150,16 +134,12 @@ export function ClockCard() {
   const time = now.toLocaleTimeString('en', { ...tz, hour: '2-digit', minute: '2-digit', hour12: true });
   return (
     <div className="clockcard">
-      {/* Owner 2026-12-12: emblem watermark behind the time (moved
-          from the hero) — full emblem, faint, clipped by card radius. */}
-      <img className="clock-watermark" src={ROLLSYNC_EMBLEM} alt="" aria-hidden="true" />
       <div className="clock-top">
         <span className="clock-ic">{I.calendar(22)}</span>
         <div>
           <div className="clock-day">Today, {weekday}</div>
           <div className="muted">{dateLine}</div>
         </div>
-        <span className="clock-ghost" aria-hidden="true">{I.clock(64)}</span>
       </div>
       <div className="clock-time">{time}</div>
       <div className="clock-lbl"><span className="dot-live" /> College Time</div>
@@ -265,7 +245,7 @@ export function QuickActions({ items }) {
   return (
     <div className="qa-panel">
       <h3><span className="dash-ic light">{I.cap(20)}</span> Quick Actions</h3>
-      <p>Manage your college activities easily</p>
+      
       <div className="qa-tiles">
         {items.map((it) => (
           <button key={it.label} className="qa-tile" onClick={it.onClick}>

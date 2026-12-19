@@ -1964,3 +1964,84 @@ img, video, canvas, svg { max-width: 100%; }
   .tt-lc-subject{font-size:16px;font-weight:600;color:#243746;margin:2px 0}
 }
 @media print{.bottom-nav,.offline-bar,.tt-mobile{display:none!important}.tt-weekly{display:block!important}}
+
+/* ==================================================================
+   HUMAN-MADE REDESIGN 2026-12-19 — owner: "Color wahi rahe, bas AI
+   template na ho." Same navy/teal/gold palette and logo. What changed
+   is the shape of the work: flat colour instead of gradients, tables
+   and registers first, one plain page heading instead of a welcome
+   banner, figures in a ruled strip instead of identical icon cards,
+   no watermark, no breadcrumb, no floating chips. ID card untouched.
+   ================================================================== */
+:root{--shadow:none;--border:#D8E1EA;--light:#EEF2F6}
+body{font-variant-numeric:tabular-nums}
+h1{font-size:24px;letter-spacing:-.01em} h2{font-size:19px} h3{font-size:15.5px}
+.card,.dash-card,.reports-center .rc-card,.news-card{border-radius:8px;box-shadow:none;border:1px solid var(--border);background:#fff;padding:16px 18px}
+.btn{border-radius:6px;background:var(--navy);box-shadow:none;border:1px solid var(--navy);min-height:40px}
+.btn:hover{background:var(--navy2);transform:none;box-shadow:none}
+.btn.amber,.reports-center .btn.amber{background:var(--teal-dark);border-color:var(--teal-dark);box-shadow:none}
+.btn.amber:hover{background:#0a6a63;box-shadow:none}
+.btn.ghost{background:#fff;border:1px solid #B9C9D8;box-shadow:none}
+.btn.ghost:hover{border-color:var(--teal-dark);box-shadow:none}
+.btn.green{background:var(--green);box-shadow:none}.btn.red{background:var(--red);box-shadow:none}
+.btn.gold-btn{background:var(--gold);border-color:var(--gold);border-radius:6px}
+input,select,textarea{border-radius:6px;border:1px solid #B9C9D8;background:#fff;box-shadow:none;min-height:42px}
+input:hover,select:hover,textarea:hover{box-shadow:none;border-color:#8FB3AD}
+input:focus,select:focus,textarea:focus{background:#fff;box-shadow:0 0 0 3px rgba(23,163,152,.18);border-color:var(--teal-dark);transform:none}
+select{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%230E7C74' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center/14px,#fff}
+.sidebar{background:#0B2239}
+.side-item{border-radius:6px;padding:9px 12px;font-size:14px}
+.side-item.active{background:#16324F;box-shadow:inset 3px 0 0 var(--gold)}
+.side-photo{display:none}
+.topbar2{background:#fff;border-bottom:1px solid var(--border);backdrop-filter:none}
+.searchbox{border:1px solid #B9C9D8;border-radius:6px;background:#fff;box-shadow:none;height:42px;padding:0 12px}
+.searchbox:hover,.searchbox:focus-within{box-shadow:0 0 0 3px rgba(23,163,152,.15);transform:none}
+.searchbox svg{width:20px;height:20px;padding:0;background:none;color:var(--muted);box-shadow:none;border-radius:0}
+.iconbtn{border-radius:6px;box-shadow:none;width:40px;height:40px}
+.userchip .avatar{border-radius:6px;border:none}
+.page{padding-top:18px}
+.breadcrumb{display:none!important}
+/* Plain page heading replaces the gradient welcome banner */
+.hero-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;border-bottom:2px solid var(--navy);padding-bottom:12px;margin-bottom:18px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex:1;min-width:0}
+.page-head-college{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--teal-dark)}
+.page-head h1{margin:3px 0 0;font-size:26px;color:var(--navy)} .page-head h1 span{color:var(--teal-dark)}
+.clockcard{border:none;background:none;box-shadow:none;padding:0;text-align:right;min-height:0}
+.clock-top{justify-content:flex-end}.clock-ic,.clock-watermark,.clock-ghost{display:none}
+.clock-day{font-size:14px}.clock-time{font-size:20px;margin-top:2px}.clock-lbl{justify-content:flex-end;margin-top:0}
+/* Figures as a ruled register strip, not identical icon cards */
+.stat-row{gap:0;background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:18px}
+.statcard{border:none;border-radius:0;box-shadow:none;padding:14px 18px;border-left:1px solid var(--border)}
+.statcard:first-child{border-left:none}
+.stat-ic{display:none}.stat-lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.stat-val{font-size:26px}
+.grid.stats{gap:0;background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.grid.stats .stat{border:none;border-left:1px solid var(--border);border-radius:0;box-shadow:none;text-align:left;padding:14px 18px}
+.grid.stats .stat:first-child{border-left:none}
+/* Quick actions: plain list of office tasks */
+.qa-panel{background:#fff;color:var(--text);border:1px solid var(--border);border-radius:8px;box-shadow:none;padding:16px 18px}
+.qa-panel h3{color:var(--navy)} .qa-panel .dash-ic{color:var(--teal-dark)}
+.qa-tiles{display:flex;flex-direction:column;gap:0}
+.qa-tile{flex-direction:row;justify-content:flex-start;gap:10px;text-align:left;border:none;border-bottom:1px solid var(--light);border-radius:0;padding:11px 2px;font-size:14px;min-height:44px}
+.qa-tile:last-child{border-bottom:none}.qa-tile:hover{transform:none;box-shadow:none;color:var(--teal-dark)}
+/* Tables first: ruled, sticky header, quiet rows */
+table{font-size:13.5px} th{background:#F4F7FA;color:#41546E;font-size:11.5px;letter-spacing:.05em;padding:9px 10px;border-bottom:1px solid #CBD8E4;position:sticky;top:0;z-index:1}
+td{padding:9px 10px;border-bottom:1px solid #E6EDF3} tbody tr:hover{background:#F7FAFC}
+.chip,.pill{border-radius:4px}
+.tabs button,.reports-center .rc-tabs button,.seg,.seg button{border-radius:6px}
+.seg{background:#fff}.seg button.active{background:var(--navy)}
+.act-ic{border-radius:6px;width:28px;height:28px}.act-item::before{display:none}
+.dash-head{border-bottom:1px solid var(--light);padding-bottom:9px}
+.dash-ic{display:none}
+/* Login + public + download: flat navy, no glow/chips */
+.login-wrap{background:#0B2239}.login-card{border-radius:8px;box-shadow:none}
+.login-card .logo{background:#fff;border:none;border-radius:0;padding:6px 0}
+.dl-hero{background:#0B2239}.dl-hero::before,.dl-hero-glow{display:none}
+.public-hero-chip{display:none!important}
+.public-page-hero,.public-hero{background:#0B2239}
+.bottom-nav{box-shadow:none;border-top:1px solid var(--border)}
+/* Student Check In: one big unmistakable action */
+.checkin-big{width:100%;min-height:58px;font-size:18px;font-weight:800;background:var(--teal-dark);border-color:var(--teal-dark);margin-top:10px}
+@media(max-width:760px){.hero-row{align-items:flex-start}.clockcard{display:none}.page-head h1{font-size:22px}
+.stat-row{grid-template-columns:repeat(2,1fr)}.statcard{border-top:1px solid var(--border)}.statcard:nth-child(-n+2){border-top:none}.statcard:nth-child(odd){border-left:none}}
+@media(max-width:430px){.stat-row{grid-template-columns:repeat(2,1fr)}}

@@ -428,8 +428,6 @@ function Home({ link }) {
           <div className="public-hero-media">
             <img src={COLLEGE_BUILDING} alt={`${COLLEGE} entrance`} />
             <span className="public-hero-caption">{COLLEGE}</span>
-            <span className="public-hero-chip public-hero-chip-a">{Ic.pin(18)} GPS Check In · teacher’s device</span>
-            <span className="public-hero-chip public-hero-chip-b">{Ic.users(18)} Student · Teacher · HOD · Admin</span>
           </div>
         </div>
       </section>

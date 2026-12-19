@@ -396,7 +396,7 @@ export function StudentDigitalCheckIn() {
               <button type="button" className="btn secondary" disabled={busy === l.sessionId} onClick={() => requestReview(l)}>Request Review</button>
             )}
             {l.checkInAvailable && device && (
-              <button type="button" className="btn" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
+              <button type="button" className="btn checkin-big" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
                 {busy === l.sessionId ? (stage || 'Verifying…') : 'Check In'}
               </button>
             )}

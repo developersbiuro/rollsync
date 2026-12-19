@@ -659,12 +659,6 @@ export default function App() {
         )}
 
         <div className="page">
-          {(() => { const cur = items.find((i) => isActive(i)); return cur ? (
-            <nav className="breadcrumb no-print" aria-label="Breadcrumb">
-              <button type="button" onClick={() => goTo('dashboard')}>Home</button>
-              <span aria-hidden="true">/</span><span>{cur.group}</span>
-              <span aria-hidden="true">/</span><b aria-current="page">{cur.label}</b>
-            </nav>) : null; })()}
           <Suspense fallback={<div className="card">Loading…</div>}>
           {session.type === 'teacher' && (
             <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
