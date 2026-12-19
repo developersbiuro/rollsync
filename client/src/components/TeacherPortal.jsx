@@ -20,6 +20,7 @@ const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
 const TeacherDigitalAttendance = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.TeacherDigitalAttendance })));
 const TeacherLeaveSelfService = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.TeacherLeaveSelfService })));
+const AttendanceRegister = lazy(() => import('./AttendanceRegister.jsx'));
 import {
   I, HeroRow, StatCard, AttendanceChart, QuickActions, TodayLectures, RecentActivity,
   todayLocal, lectureProgress, relDay, dayLabel,
@@ -502,6 +503,8 @@ function LifecycleLectures({ teacher = null, data = null }) {
   const [lecSort, setLecSort] = useState('date');
   const [lecOrder, setLecOrder] = useState('asc');
   const [lecTotal, setLecTotal] = useState(0);
+  const [lecSummary, setLecSummary] = useState(null);
+  const [lecTab, setLecTab] = useState('Default');
   useEffect(() => { setLecPage(1); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPageSize, lecSort, lecOrder]);
   /* Phase 7 (G-02): per-lecture reassign target (Admin only). */
   const [reassignTo, setReassignTo] = useState({});
@@ -523,7 +526,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
       p.set('sort', lecSort); p.set('order', lecOrder);
       const qs = p.toString();
       const r = await api.get(`/api/lectures/mine${qs ? `?${qs}` : ''}`);
-      setRows(r.lectures);
+      setRows(r.lectures); if (r.summary) setLecSummary(r.summary);
       setLecTotal(r.total != null ? r.total : (r.lectures || []).length);
     } catch (ex) { setErr(ex.message); setRows([]); }
   }
@@ -660,10 +663,21 @@ function LifecycleLectures({ teacher = null, data = null }) {
   const subjectLabel = (l) => (l.subjectCode && l.subjectCode !== l.subject ? `${l.subjectCode} — ${l.subject}` : l.subject);
   return (
     <div className="card" style={{ marginBottom: 16 }}>
-      <h3>{teacher ? 'My Lectures — Lecture-wise (Morning / Evening)' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
+      <h3>{teacher ? 'My Teaching Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
       <p className="muted">Your lectures in order — <b>1st Lecture, 2nd Lecture, 3rd Lecture…</b> within Morning and Evening, with period number and time. Open a lecture when the class starts — attendance can only be marked while it is Open — and Close it when the class ends.</p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
+      {teacher && lecSummary && (
+        <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open sessions {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Pending requests {lecSummary.pendingRequests}</p>
+      )}
+      {teacher && (
+        <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>
+          {[['Default', '', false], ['Today', '', false], ['Upcoming', 'Scheduled', false], ['Completed', 'Closed', true], ['Cancelled', 'Cancelled', true]].map(([label, st, all]) => (
+            <button key={label} type="button" className={`btn small ${lecTab === label ? '' : 'ghost'}`}
+              onClick={() => { setLecTab(label); setFStatus(st); setShowAll(all); setFDate(label === 'Today' ? todayLocal() : ''); }}>{label}</button>
+          ))}
+        </div>
+      )}
       <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', margin: '6px 0' }}>
         <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show closed &amp; cancelled lectures too
       </label>
@@ -779,6 +793,9 @@ export function LecturesView({ teacher = null, data = null }) {
           <TeacherDigitalAttendance />
         </Suspense>
       )}
+      <Suspense fallback={<div className="card">Loading register…</div>}>
+        <AttendanceRegister teacher={teacher} />
+      </Suspense>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>{teacher ? 'Lecture Register' : 'Lecture Register'}</h3>
         <div className="row">

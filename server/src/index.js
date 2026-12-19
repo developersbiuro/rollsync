@@ -269,6 +269,17 @@ function academicView(role) {
    dates go through this helper. 'en-CA' yields YYYY-MM-DD. */
 const pktDateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' });
 const todayStr = () => pktDateFmt.format(new Date());
+/* Owner spec 2026-12-19: same-day attendance editing. Deadline is
+   23:59:59 Asia/Karachi on the PKT date the lecture was OPENED
+   (owner rule: Open = live now, any lecture date). Server time only. */
+const pktDateOf = (iso) => (iso ? pktDateFmt.format(new Date(iso)) : null);
+function attendanceEditDeadline(lecture) {
+  const openedDate = pktDateOf(lecture && lecture.openedAt) || (lecture && lecture.date) || todayStr();
+  return { openedDate, deadline: `${openedDate} 23:59:59 Asia/Karachi`, editableToday: openedDate >= todayStr() };
+}
+function teacherEditLocked(req, lecture) {
+  return req.actor.role === 'teacher' && !attendanceEditDeadline(lecture).editableToday;
+}
 const inScope = (x, f) =>
   (!f.department || x.department === f.department) &&
   (!f.session || x.session === f.session) &&
@@ -6435,10 +6446,22 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
   const out = [];
   for (const l of lectures) {
     const recs = await records.attendanceForLecture(l.id);
-    const total = db().students.filter((s) => stats.sameScope(l, s)).length;
-    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total });
+    const total = db().students.filter((x) => stats.sameScope(l, x)).length;
+    const counts = { present: 0, late: 0, absent: 0, leave: 0 };
+    recs.forEach((r) => { const k = String(r.status || '').toLowerCase(); if (k in counts) counts[k]++; });
+    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l) });
   }
-  res.json({ ok: true, lectures: out, total: lecPg.total, page: lecPg.page, pageSize: lecPg.pageSize, totalPages: lecPg.totalPages });
+  const allMine = (await records.listLectures()).filter((l) => !teacherId || l.teacherId === teacherId);
+  const summary = {
+    today: allMine.filter((l) => l.date === today && lectureStatus(l) !== 'Cancelled').length,
+    upcoming: allMine.filter((l) => l.date > today && lectureStatus(l) === 'Scheduled').length,
+    openSessions: allMine.filter((l) => lectureStatus(l) === 'Open').length,
+    completed: allMine.filter((l) => lectureStatus(l) === 'Closed').length,
+    cancelled: allMine.filter((l) => lectureStatus(l) === 'Cancelled').length,
+    pendingRequests: (db().attendanceCorrectionRequests || []).filter((r) => r.status === 'Pending' && (!teacherId || r.teacherId === teacherId)).length
+      + (db().lectureRescheduleRequests || []).filter((r) => r.status === 'Pending' && (!teacherId || r.teacherId === teacherId)).length,
+  };
+  res.json({ ok: true, lectures: out, summary, total: lecPg.total, page: lecPg.page, pageSize: lecPg.pageSize, totalPages: lecPg.totalPages });
 }));
 
 /* Load a lecture for a lifecycle action and authorise the actor: the
@@ -7342,8 +7365,10 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
     return res.status(409).json({ ok: false, error: 'Lecture is not open — open the lecture before marking attendance.' });
   if (status === 'Cancelled')
     return res.status(409).json({ ok: false, error: 'Lecture cancelled — attendance cannot be marked.' });
-  if (status === 'Closed' && !existing)
+  if (status === 'Closed' && !existing && !attendanceEditDeadline(lecture).editableToday)
     return res.status(409).json({ ok: false, error: 'Lecture closed — attendance can no longer be marked.' });
+  if (teacherEditLocked(req, lecture) && (!existing || existing.status !== newStatus))
+    return res.status(403).json({ ok: false, code: 'SAME_DAY_DEADLINE_PASSED', error: `Same-day editing ended at ${attendanceEditDeadline(lecture).deadline}. Submit an Attendance Correction Request for Admin/HOD approval.` });
   if (existing) {
     if (existing.status === newStatus) {
       // Same status again — no second record, no change.
@@ -7530,6 +7555,254 @@ app.post('/api/attendance/mark-all-absent', ah(async (req, res) => {
   store.persist();
   for (const sid of newlyAbsent) await maybeWarnLowAttendance(sid);
   res.json({ ok: true, lecture, marked });
+}));
+
+
+
+/* ===== Owner spec 2026-12-19: daily attendance register, same-day
+   editing, after-date correction approval, monthly register =====
+   One central published timetable already drives student/teacher/
+   HOD/Admin views (timetable/mine, timetable, semester sheet with
+   Friday timings). Settled overrides preserved: HOD college-wide,
+   radius centres on opener teacher device, QR alongside in lecture. */
+function correctionRequestsList() {
+  if (!Array.isArray(db().attendanceCorrectionRequests)) db().attendanceCorrectionRequests = [];
+  return db().attendanceCorrectionRequests;
+}
+async function registerPayload(req, lecture) {
+  const recs = await records.attendanceForLecture(lecture.id);
+  const byStudent = new Map(recs.map((r) => [r.studentId, r]));
+  const decisions = (db().attendanceDecisions || []);
+  const roster = db().students
+    .filter((x) => stats.sameScope(lecture, x) || byStudent.has(x.id))
+    .sort((a, b) => String(a.collegeRoll).localeCompare(String(b.collegeRoll), undefined, { numeric: true }));
+  const rows = roster.map((x, i) => {
+    const rec = byStudent.get(x.id) || null;
+    const dec = decisions.filter((d) => d.lectureId === lecture.id && d.studentId === x.id).slice(-1)[0] || null;
+    const safe = safeStudent(x, req.actor.role === 'teacher' ? { gcRoll: false, qr: false } : {});
+    return {
+      no: i + 1, studentId: x.id, collegeRoll: x.collegeRoll, name: x.name,
+      group: x.groupName || lecture.groupName || 'Whole class', active: isActive(x),
+      status: rec ? rec.status : 'Unmarked',
+      checkInTime: rec ? (rec.markedAt || null) : null,
+      source: rec ? (rec.attendanceSource || rec.method || 'Manual') : null,
+      verification: rec
+        ? (rec.attendanceSource === 'Verified Digital Attendance' || rec.method === 'Digital Check-in' ? 'Digitally Verified'
+          : rec.correctedByApproval ? 'Approved Correction' : 'Manual Teacher Entry')
+        : (dec ? dec.status || dec.decision || 'Pending Verification' : 'Not Attempted'),
+      remarks: rec ? (rec.remarks || '') : '',
+      attendanceId: rec ? rec.id : null,
+      student: safe,
+    };
+  });
+  const summary = { total: rows.length, present: 0, late: 0, absent: 0, leave: 0, excused: 0, pending: 0, notMarked: 0 };
+  rows.forEach((r) => {
+    if (r.status === 'Present') summary.present++;
+    else if (r.status === 'Late') summary.late++;
+    else if (r.status === 'Absent') summary.absent++;
+    else if (r.status === 'Leave') summary.leave++;
+    else if (r.status === 'Excused') summary.excused++;
+    else summary.notMarked++;
+    if (/Pending|Uncertain|Exception/.test(r.verification)) summary.pending++;
+  });
+  const audit = await records.listAudit().catch(() => []);
+  const history = audit
+    .filter((a) => a.lectureId === lecture.id && /attendance|mark/.test(String(a.type || '')))
+    .slice(-100).reverse()
+    .map((a) => ({ type: a.type, at: a.at || a.createdAt || null, by: a.actorName || a.byName || a.actorId || '', studentName: a.studentName || '', oldStatus: a.oldStatus || '', newStatus: a.newStatus || '', reason: a.reason || '' }));
+  const dl = attendanceEditDeadline(lecture);
+  return {
+    lecture: { ...lecture, status: lectureStatus(lecture) },
+    header: {
+      institution: (db().settings && db().settings.institutionName) || 'Govt. Graduate College Samanabad, Faisalabad',
+      department: lecture.department, programme: lecture.programme || '', semester: lecture.semester || '',
+      session: lecture.session, shift: lecture.shift, subject: lecture.subject, subjectCode: lecture.subjectCode || '',
+      teacher: lecture.teacherName || lecture.teacherId, date: lecture.date,
+      day: new Date(`${lecture.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Asia/Karachi' }),
+      period: lecture.period || null, startTime: lecture.startTime || '', endTime: lecture.endTime || '',
+      room: lecture.room || '', group: lecture.groupName || 'Whole class', status: lectureStatus(lecture),
+    },
+    summary, rows, history,
+    editDeadline: dl,
+    canEdit: req.actor.role === 'admin' || (req.actor.role === 'teacher' && lecture.teacherId === req.actor.id && dl.editableToday && lectureStatus(lecture) !== 'Cancelled' && lectureStatus(lecture) !== 'Scheduled'),
+  };
+}
+async function loadRegisterLecture(req, res) {
+  if (!requireStaff(req, res)) return null;
+  const lecture = await records.getLectureById(req.params.id);
+  if (!lecture) { res.status(404).json({ ok: false, error: 'Lecture not found' }); return null; }
+  if (req.actor.role === 'teacher' && lecture.teacherId !== req.actor.id) {
+    res.status(403).json({ ok: false, error: 'This lecture belongs to another teacher.' }); return null;
+  }
+  return lecture;
+}
+app.get('/api/lectures/:id/register', ah(async (req, res) => {
+  const lecture = await loadRegisterLecture(req, res); if (!lecture) return;
+  res.json({ ok: true, ...(await registerPayload(req, lecture)) });
+}));
+app.post('/api/lectures/:id/register/edit', ah(async (req, res) => {
+  invalidateDataView();
+  const lecture = await loadRegisterLecture(req, res); if (!lecture) return;
+  const b = req.body || {};
+  const student = studentById(String(b.studentId || ''));
+  if (!student) return res.status(404).json({ ok: false, error: 'Student not found' });
+  if (!stats.sameScope(lecture, student)) return res.status(400).json({ ok: false, error: 'This student is not in this lecture class.' });
+  const newStatus = String(b.status || '').trim();
+  if (![...MARK_STATUSES, 'Leave', 'Excused'].includes(newStatus)) return res.status(400).json({ ok: false, error: 'Status must be Present, Late, Absent, Leave or Excused.' });
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for every register change.' });
+  if (lectureStatus(lecture) === 'Cancelled') return res.status(409).json({ ok: false, error: 'Cancelled lecture register is read-only.' });
+  if (lectureStatus(lecture) === 'Scheduled') return res.status(409).json({ ok: false, error: 'Open the lecture before editing its register.' });
+  if (teacherEditLocked(req, lecture))
+    return res.status(403).json({ ok: false, code: 'SAME_DAY_DEADLINE_PASSED', error: `Same-day editing ended at ${attendanceEditDeadline(lecture).deadline}. Submit an Attendance Correction Request.` });
+  const existing = await records.findAttendance(lecture.id, student.id);
+  const oldStatus = existing ? existing.status : 'Unmarked';
+  let record;
+  if (existing) record = await records.updateAttendance(existing.id, { status: newStatus, remarks: reason });
+  else {
+    const ins = await records.insertAttendance({
+      id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: newStatus,
+      ...markingFields(req, lecture.teacherId), method: 'Manual', attendanceSource: 'Manual', markedAt: new Date().toISOString(), remarks: reason,
+    });
+    record = ins.record;
+  }
+  await addAudit({
+    type: 'attendance-correction', ...auditActor(req), attendanceId: record.id,
+    studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+    lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus, newStatus, reason,
+    source: 'Daily Register same-day edit',
+  });
+  notifyStudent(student, { type: 'attendance-corrected', title: 'Attendance corrected', message: `Your attendance for ${lecture.subject} (${lecture.date}) was changed from ${oldStatus} to ${newStatus}.`, relatedId: lecture.id });
+  store.persist();
+  res.json({ ok: true, record, oldStatus, newStatus, ...(await registerPayload(req, lecture)) });
+}));
+app.post('/api/attendance-correction-requests', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const b = req.body || {};
+  const lecture = await records.getLectureById(String(b.lectureId || ''));
+  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found' });
+  if (req.actor.role === 'teacher' && lecture.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This lecture belongs to another teacher.' });
+  const student = studentById(String(b.studentId || ''));
+  if (!student || !stats.sameScope(lecture, student)) return res.status(400).json({ ok: false, error: 'Student is not in this lecture class.' });
+  const requestedStatus = String(b.requestedStatus || '').trim();
+  if (![...MARK_STATUSES, 'Leave', 'Excused'].includes(requestedStatus)) return res.status(400).json({ ok: false, error: 'Requested status must be Present, Late, Absent, Leave or Excused.' });
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required.' });
+  const existing = await records.findAttendance(lecture.id, student.id);
+  const currentStatus = existing ? existing.status : 'Unmarked';
+  if (requestedStatus === currentStatus) return res.status(400).json({ ok: false, error: `Record already shows ${currentStatus}.` });
+  if (correctionRequestsList().some((r) => r.lectureId === lecture.id && r.studentId === student.id && r.status === 'Pending'))
+    return res.status(409).json({ ok: false, error: 'A pending correction request already exists for this record.' });
+  if (!db().counters) db().counters = {};
+  db().counters.attendanceCorrection = (db().counters.attendanceCorrection || 0) + 1;
+  const request = {
+    id: `ACR-${db().counters.attendanceCorrection}`, lectureId: lecture.id, studentId: student.id,
+    studentName: student.name, collegeRoll: student.collegeRoll, subject: lecture.subject, date: lecture.date,
+    teacherId: lecture.teacherId, teacherName: lecture.teacherName || '', department: lecture.department,
+    session: lecture.session, shift: lecture.shift, currentStatus, requestedStatus, reason,
+    evidence: String(b.evidence || '').slice(0, 500), status: 'Pending',
+    requestedBy: req.actor.id, requestedByName: req.actor.name, requestedByRole: req.actor.role,
+    createdAt: new Date().toISOString(), decidedBy: '', decidedAt: null, decisionRemarks: '',
+  };
+  correctionRequestsList().push(request);
+  await addAudit({ type: 'attendance-correction-requested', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), studentId: student.id, studentName: student.name, oldStatus: currentStatus, newStatus: requestedStatus, reason });
+  notifyAdmins({ type: 'attendance-correction-request', title: 'Attendance correction request', message: `${req.actor.name} requested ${student.name} (${lecture.subject}, ${lecture.date}): ${currentStatus} → ${requestedStatus}.`, relatedId: request.id });
+  store.persist();
+  res.json({ ok: true, request });
+}));
+app.get('/api/attendance-correction-requests', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  let list = correctionRequestsList();
+  if (req.actor.role === 'teacher') list = list.filter((r) => r.teacherId === req.actor.id || r.requestedBy === req.actor.id);
+  res.json({ ok: true, requests: [...list].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)) });
+}));
+app.post('/api/attendance-correction-requests/:id/decision', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireAdmin(req, res)) return; // Admin/HOD college-wide (owner settled)
+  const request = correctionRequestsList().find((r) => r.id === req.params.id);
+  if (!request) return res.status(404).json({ ok: false, error: 'Correction request not found' });
+  if (request.status !== 'Pending') return res.status(409).json({ ok: false, error: `Already ${request.status.toLowerCase()}.` });
+  if (request.requestedBy === req.actor.id && req.actor.record && req.actor.record.role === 'hod')
+    return res.status(403).json({ ok: false, error: 'You requested this correction — the Super Admin must decide it.' });
+  const decision = String((req.body || {}).decision || '');
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
+  const remarks = String((req.body || {}).remarks || '').trim();
+  if (decision === 'Rejected' && !remarks) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting.' });
+  const lecture = await records.getLectureById(request.lectureId);
+  const student = studentById(request.studentId);
+  if (decision === 'Approved') {
+    if (!lecture || !student) return res.status(409).json({ ok: false, error: 'Lecture or student no longer exists.' });
+    const existing = await records.findAttendance(lecture.id, student.id);
+    const oldStatus = existing ? existing.status : 'Unmarked';
+    let record;
+    if (existing) record = await records.updateAttendance(existing.id, { status: request.requestedStatus, correctedByApproval: request.id, remarks: request.reason });
+    else {
+      const ins = await records.insertAttendance({
+        id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id, status: request.requestedStatus,
+        markedBy: req.actor.id, markedByName: req.actor.name, method: 'Manual', attendanceSource: 'Approved Correction',
+        markedAt: new Date().toISOString(), correctedByApproval: request.id, remarks: request.reason,
+      });
+      record = ins.record;
+    }
+    request.originalStatus = oldStatus; request.appliedAttendanceId = record.id;
+    await addAudit({
+      type: 'attendance-correction', ...auditActor(req), attendanceId: record.id,
+      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus, newStatus: request.requestedStatus,
+      reason: `Correction request ${request.id} approved: ${request.reason}${remarks ? ` — ${remarks}` : ''}`,
+      source: 'Approved Correction',
+    });
+    notifyStudent(student, { type: 'attendance-corrected', title: 'Attendance corrected', message: `Your attendance for ${lecture.subject} (${lecture.date}) was changed from ${oldStatus} to ${request.requestedStatus}.`, relatedId: lecture.id });
+    await maybeWarnLowAttendance(student.id);
+  }
+  request.status = decision; request.decidedBy = req.actor.name; request.decidedById = req.actor.id;
+  request.decidedAt = new Date().toISOString(); request.decisionRemarks = remarks;
+  store.persist();
+  res.json({ ok: true, request });
+}));
+app.get('/api/reports/monthly-register', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const month = String(req.query.month || todayStr().slice(0, 7));
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ ok: false, error: 'Month must be YYYY-MM.' });
+  const teacherId = req.actor.role === 'teacher' ? req.actor.id : String(req.query.teacherId || '');
+  const lectures = (await records.listLectures())
+    .filter((l) => l.date.startsWith(month) && ['Open', 'Closed'].includes(lectureStatus(l))
+      && (!teacherId || l.teacherId === teacherId)
+      && (!req.query.subject || l.subject === String(req.query.subject))
+      && (!req.query.department || l.department === String(req.query.department))
+      && (!req.query.session || l.session === String(req.query.session))
+      && (!req.query.shift || l.shift === String(req.query.shift))
+      && (!req.query.semester || String(l.semester || '') === String(req.query.semester)))
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || '').localeCompare(String(b.startTime || '')));
+  const recsByLecture = new Map();
+  for (const l of lectures) recsByLecture.set(l.id, new Map((await records.attendanceForLecture(l.id)).map((r) => [r.studentId, r.status])));
+  const studentIds = new Set();
+  lectures.forEach((l) => db().students.filter((x) => stats.sameScope(l, x)).forEach((x) => studentIds.add(x.id)));
+  const policy = stats.policyOf(db());
+  const rows = db().students.filter((x) => studentIds.has(x.id))
+    .sort((a, b) => String(a.collegeRoll).localeCompare(String(b.collegeRoll), undefined, { numeric: true }))
+    .map((x) => {
+      const cells = lectures.map((l) => (stats.sameScope(l, x) ? (recsByLecture.get(l.id).get(x.id) || 'Unmarked') : null));
+      const held = cells.filter(Boolean);
+      const present = held.filter((c) => c === 'Present').length;
+      const late = held.filter((c) => c === 'Late').length;
+      const absent = held.filter((c) => c === 'Absent').length;
+      const leave = held.filter((c) => c === 'Leave' || c === 'Excused').length;
+      const eligible = held.length - (policy && policy.leaveCountsInDenominator ? 0 : leave);
+      const pct = eligible > 0 ? Math.round(((present + late) / eligible) * 1000) / 10 : null;
+      return { studentId: x.id, collegeRoll: x.collegeRoll, name: x.name, cells, present, late, absent, leave, held: held.length, percentage: pct };
+    });
+  const columns = lectures.map((l) => ({ lectureId: l.id, date: l.date, subject: l.subject, subjectCode: l.subjectCode || '', period: l.period || null, startTime: l.startTime || '', status: lectureStatus(l) }));
+  if (String(req.query.format || '') === 'csv') {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Roll No', 'Student Name', ...columns.map((c) => `${c.date} ${c.subject}`), 'Present', 'Late', 'Absent', 'Leave', 'Percentage'].map(esc).join(',')];
+    rows.forEach((r) => lines.push([r.collegeRoll, r.name, ...r.cells.map((c) => c || '—'), r.present, r.late, r.absent, r.leave, r.percentage == null ? '' : `${r.percentage}%`].map(esc).join(',')));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="monthly-register-${month}.csv"`);
+    return res.send(`\ufeff${lines.join('\n')}`);
+  }
+  res.json({ ok: true, month, columns, rows });
 }));
 
 

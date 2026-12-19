@@ -1535,7 +1535,21 @@ function AttendanceCorrections() {
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [status, setStatus] = useState('Pending'); const [q, setQ] = useState('');
   const [remarks, setRemarks] = useState({}); const [busy, setBusy] = useState('');
-  const load = () => api.get('/api/disputes').then((r) => setRows(r.disputes || [])).catch((ex) => { setErr(ex.message); setRows([]); });
+  const [teacherReqs, setTeacherReqs] = useState([]);
+  const load = () => {
+    api.get('/api/disputes').then((r) => setRows(r.disputes || [])).catch((ex) => { setErr(ex.message); setRows([]); });
+    api.get('/api/attendance-correction-requests').then((r) => setTeacherReqs(r.requests || [])).catch(() => {});
+  };
+  async function decideTeacher(r, decision) {
+    const rem = (remarks[r.id] || '').trim();
+    if (decision === 'Rejected' && !rem) { setErr('Remarks are required when rejecting.'); return; }
+    setBusy(r.id); setErr(''); setMsg('');
+    try {
+      await api.post(`/api/attendance-correction-requests/${r.id}/decision`, { decision, remarks: rem });
+      setMsg(`Teacher correction request ${decision.toLowerCase()} for ${r.studentName}.`);
+      load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
   useEffect(() => { load(); }, []);
   async function decide(d, decision) {
     const rem = (remarks[d.id] || '').trim();
@@ -1552,7 +1566,7 @@ function AttendanceCorrections() {
   return (
     <div className="card">
       <h3>Attendance Corrections</h3>
-      <p className="muted">Correction requests from students. Accepting updates the record with a full audit entry (original status, new status, reason, who decided); rejecting needs remarks for the student.</p>
+      <p className="muted">Correction requests from students and teachers (after the same-day editing deadline). Accepting updates the record with a full audit entry (original status, new status, reason, who decided); rejecting needs remarks for the student.</p>
       {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ maxWidth: 200 }}><label>Status</label>
@@ -1584,6 +1598,27 @@ function AttendanceCorrections() {
                   </div>) : <span className="muted">{d.decisionRemarks || '—'}</span>}</td>
               </tr>))}
             </tbody></table></div>)}
+      <h4 style={{ marginTop: 18 }}>Teacher correction requests (after same-day deadline)</h4>
+      {teacherReqs.length === 0 ? <p className="muted">No teacher correction requests.</p> : (
+        <div className="tbl-wrap"><table>
+          <thead><tr><th>Student</th><th>Lecture</th><th>Change</th><th>Reason</th><th>Requested by</th><th>Status</th><th>Decision</th></tr></thead>
+          <tbody>{teacherReqs.map((r) => (
+            <tr key={r.id}>
+              <td><b>{r.studentName}</b><br /><span className="muted">Roll {r.collegeRoll}</span></td>
+              <td>{r.subject}<br /><span className="muted">{r.date} • {r.department}</span></td>
+              <td>{r.currentStatus} → <b>{r.requestedStatus}</b></td>
+              <td>{r.reason}</td><td>{r.requestedByName}</td>
+              <td><span className={`chip ${r.status === 'Approved' ? 'present' : r.status === 'Rejected' ? 'absent' : 'none'}`}>{r.status}</span>
+                {r.decidedBy && <><br /><span className="muted">by {r.decidedBy}</span></>}</td>
+              <td>{r.status === 'Pending' ? (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 220 }}>
+                  <input placeholder="Remarks (required to reject)" value={remarks[r.id] || ''}
+                    onChange={(e) => setRemarks((m) => ({ ...m, [r.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
+                  <button type="button" className="btn small green" disabled={busy === r.id} onClick={() => decideTeacher(r, 'Approved')}>Approve</button>
+                  <button type="button" className="btn small red" disabled={busy === r.id} onClick={() => decideTeacher(r, 'Rejected')}>Reject</button>
+                </div>) : <span className="muted">{r.decisionRemarks || '—'}</span>}</td>
+            </tr>))}
+          </tbody></table></div>)}
     </div>
   );
 }
