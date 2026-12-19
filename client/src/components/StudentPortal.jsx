@@ -37,7 +37,7 @@ function StudentNotifications() {
     <div className="card">
       <h3>Notifications</h3>
       {err && <div className="error">{err}</div>}
-      {list && list.length === 0 && <p className="muted">No notifications yet. Timetable changes, attendance decisions and announcements will appear here.</p>}
+      {list && list.length === 0 && <p className="muted">No notifications yet. Lecture, attendance, leave and device updates will appear here. College announcements are in the Announcements tab.</p>}
       {list && list.some((n) => !n.read) && <p><button className="btn small ghost" onClick={markAll}>Mark all read</button></p>}
       <div className="row" style={{ marginBottom: 8 }}>
         {['All', 'Attendance', 'Timetable', 'Leave', 'Security', 'Announcements'].map((c) => (
@@ -677,8 +677,8 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
         </div>
       )}
       {tab === 'fingerprint' && <FingerprintStudent />}
-      {tab === 'news' && <NewsSection />}
-      {tab === 'notifications' && (<div><StudentNotifications /><NewsSection /></div>)}
+      {(tab === 'announcements' || tab === 'news') && <NewsSection />}
+      {tab === 'notifications' && <StudentNotifications />}
       {(tab === 'academics' || tab === 'subjects' || tab === 'semester') && (<div><StudentAcademics /><Suspense fallback={<div className="card">Loading…</div>}><StudentExamSlips /></Suspense></div>)}
       {tab === 'security' && <StudentSecurity />}
       {tab === 'timetable' && <MyTimetable role="student" />}
@@ -943,6 +943,11 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                 )}
               </div>
             </div>
+          </div>
+          <div className="card">
+            <h3>Notifications</h3>
+            <p className="muted">Lecture, attendance, leave, device and exam updates for your account.</p>
+            <button type="button" className="btn amber" onClick={() => goTo && goTo('notifications')}>Open Notifications</button>
           </div>
           <div className="card">
             <h3>My QR ID Card</h3>

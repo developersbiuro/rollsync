@@ -96,14 +96,17 @@ const NAV = {
   /* Student app redesign (owner 2026-12-19): exact sidebar.
      Check In is the bottom-nav primary action; QR scan/card stay
      accessible inside Check In / Profile (owner fallback rule),
-     not as duplicate sidebar items. Announcements live inside
-     Notifications. */
+     not as duplicate sidebar items. Owner 2026-12-19 (later):
+     Announcements have their OWN page + bottom tab; Notifications
+     is a separate page opened from the top bell icon (unread
+     badge) and from Profile — sidebar keeps both. */
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
     { id: 'academics', tab: 'academics', label: 'My Academics', icon: 'book', group: 'My Academics' },
     { id: 'timetable', tab: 'timetable', label: 'Weekly Timetable', icon: 'calendar', group: 'My Academics' },
     { id: 'attendance', tab: 'attendance', label: 'Attendance & Reports', icon: 'list', group: 'My Academics' },
     { id: 'leave', tab: 'leave', label: 'Leave & Requests', icon: 'send', group: 'Student Services' },
+    { id: 'announcements', tab: 'announcements', label: 'Announcements', icon: 'news', group: 'Student Services' },
     { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Student Services' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'Account' },
     { id: 'security', tab: 'security', label: 'Security & Devices', icon: 'key', group: 'Account' },
@@ -367,7 +370,7 @@ export default function App() {
       const items = (NAV[session.type] || []).filter((item) => item.id !== 'hods'
         || (session.type === 'admin' && session.admin && session.admin.role === 'superadmin'));
       const alias = session.type === 'student'
-        ? { subjects: 'academics', semester: 'academics', apply: 'leave', myleaves: 'leave', leaves: 'leave', news: 'notifications', 'digital-checkin': 'checkin', 'scan-qr': 'checkin', card: 'profile' } : {};
+        ? { subjects: 'academics', semester: 'academics', apply: 'leave', myleaves: 'leave', leaves: 'leave', news: 'announcements', 'digital-checkin': 'checkin', 'scan-qr': 'checkin', card: 'profile' } : {};
       const routeId = route ? (alias[route.id] || route.id) : null;
       const item = route && route.role === session.type
         ? (routeId === 'checkin' ? { id: 'checkin', tab: 'digital-checkin' } : items.find((i) => i.id === routeId)) : null;
@@ -404,7 +407,7 @@ export default function App() {
     if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo(session.type === 'student' ? 'leave' : 'leaves');
     else if (t.startsWith('leave') || t === 'attendance-dispute' || t === 'proxy-alert') goTo('lectures');
     else if (t === 'lecture-generated') goTo('lectures');
-    else if (t === 'news') goTo(session.type === 'admin' ? 'news' : 'notifications');
+    else if (t === 'news') goTo(session.type === 'admin' ? 'news' : session.type === 'student' ? 'announcements' : 'notifications');
     else if ((t === 'attendance-corrected' || t === 'dispute-decided' || t === 'low-attendance') && session.type === 'student') goTo('attendance');
   }
 
@@ -507,7 +510,7 @@ export default function App() {
       dashboard: session.type === 'student' ? null : '/api/dashboard/home',
       teachers: '/api/admin/teachers', hods: '/api/admins',
       offerings: '/api/offerings', teaching: '/api/teaching-assignments',
-      timetable: '/api/timetable', news: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', faculty: '/api/faculties',
+      timetable: '/api/timetable', news: '/api/news', announcements: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', faculty: '/api/faculties',
       'teacher-attendance': '/api/teacher-attendance', settings: '/api/settings',
       lectures: '/api/lectures/mine',
       academics: '/api/student/academics', security: session.type === 'student' ? '/api/digital-attendance/my-device' : '/api/auth/security',
@@ -517,7 +520,12 @@ export default function App() {
     if (path) api.get(path).catch(() => {});
   };
 
-  const goTo = (tab, preset = null) => {
+  const goTo = (tabIn, preset = null) => {
+    /* Legacy 'news' target (dashboard Latest Announcements):
+       students land on their Announcements page, teachers on
+       Notifications (announcements live there), admin unchanged. */
+    const tab = tabIn === 'news' && session.type === 'student' ? 'announcements'
+      : tabIn === 'news' && session.type === 'teacher' ? 'notifications' : tabIn;
     setNav({ tab, preset });
     setDrawer(false);
     window.scrollTo({ top: 0 });
@@ -614,7 +622,7 @@ export default function App() {
           ) : <div className="searchbox-spacer" aria-hidden="true" />}
           <div className="top-actions">
             <button className="iconbtn" aria-label="Notifications"
-              onClick={toggleNotifs}>
+              onClick={session.type === 'student' ? () => goTo('notifications') : toggleNotifs}>
               {I.bell(19)}
               {unread > 0 && <span className="n-badge">{unread}</span>}
             </button>
@@ -675,9 +683,9 @@ export default function App() {
       {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
       {session.type === 'student' && (
         <nav className="bottom-nav no-print" aria-label="Student">
-          {[['dashboard','Home','home'],['digital-checkin','Check In','checkCircle'],['timetable','Timetable','calendar'],['notifications','Notifications','bell'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+          {[['dashboard','Home','home'],['digital-checkin','Check In','checkCircle'],['timetable','Timetable','calendar'],['announcements','Announcements','news'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
             <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
-              <span className="bn-ic">{I[icon](20)}{tab === 'notifications' && unread > 0 && <span className="n-badge">{unread}</span>}</span>
+              <span className="bn-ic">{I[icon](20)}</span>
               <span>{label}</span>
             </button>
           ))}
