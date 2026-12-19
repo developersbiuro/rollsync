@@ -536,13 +536,13 @@ export function MyTimetable({ role }) {
       })()}
       {(entries || []).length > 0 && (
         <p className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          {!sheet && <button onClick={showSheet}>View Semester Timetable Sheet</button>}
+          {!sheet && <button type="button" className="btn" onClick={showSheet}>View Full Semester Timetable</button>}
           {sheet && <>
-            <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
-            <button onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
-            <button onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
-            <button onClick={() => downloadSheet(sheetParams, 'xlsx').catch((ex) => setErr(ex.message))}>Download Excel</button>
-            <button onClick={() => setSheet(null)}>Close Sheet</button>
+            <button type="button" className="btn" onClick={() => window.print()}>Print Timetable (A4 Landscape)</button>
+            <button type="button" className="btn secondary" onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
+            <button type="button" className="btn secondary" onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
+            <button type="button" className="btn secondary" onClick={() => downloadSheet(sheetParams, 'xlsx').catch((ex) => setErr(ex.message))}>Download Excel</button>
+            <button type="button" className="btn ghost" onClick={() => setSheet(null)}>Close Timetable</button>
           </>}
         </p>
       )}
@@ -580,9 +580,9 @@ export function MyTimetable({ role }) {
               <tbody>
                 {list.map((e) => (
                   <tr key={e.id}>
-                    <td>{e.period ? `Period ${e.period}` : '—'}</td>
+                    <td>{e.period ? `Period ${e.period}` : <span className="muted" title="Period number is not recorded for this entry — ask Admin/HOD to set it in Timetable Management.">Not recorded</span>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{e.startTime}–{e.endTime}</td>
-                    <td>{subjectLabel(e)}</td>
+                    <td>{subjectLabel(e)}{e.subjectCode && !String(subjectLabel(e)).includes(e.subjectCode) ? <span className="muted"> ({e.subjectCode})</span> : null}</td>
                     <td>{role === 'teacher' ? `${e.programme} · Sem ${e.semester} · ${e.shift}` : e.teacherName}</td>
                     <td>{e.groupName ? `Group ${e.groupName}` : 'Whole class'}</td>
                     <td>{e.room || '—'}</td>
@@ -816,7 +816,7 @@ export function TimetableManagement({ data }) {
       {sheet && (
         <div style={{ marginTop: 16 }}>
           <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <button className="primary" onClick={() => window.print()}>Print (A4 Landscape)</button>
+            <button type="button" className="btn" onClick={() => window.print()}>Print Timetable (A4 Landscape)</button>
             <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'pdf').catch((ex) => setErr(ex.message))}>Download PDF</button>
             <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'csv').catch((ex) => setErr(ex.message))}>Download CSV</button>
             <button disabled={busy} onClick={() => downloadSheet(sheetParams, 'xlsx').catch((ex) => setErr(ex.message))}>Download Excel</button>

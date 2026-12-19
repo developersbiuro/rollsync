@@ -75,22 +75,21 @@ const NAV = {
     { id: 'roles', tab: 'roles', label: 'User Roles & Permissions', icon: 'key', group: 'System' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'System' },
   ],
+  /* Teacher Portal cleanup (owner 2026-12-19): exact sidebar.
+     Digital Check-in + Dynamic QR live INSIDE My Lectures (QR
+     alongside open check-in, 10s refresh — owner rule); My
+     Subjects/My Semesters data shows inside Lectures/Timetable/
+     Classes; Student Registration is Admin Portal only. Removed
+     nav only — routes/data/history preserved, old hash links
+     fall back to Dashboard via the role guard below. */
   teacher: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
     { id: 'lectures', tab: 'lectures', label: 'My Lectures', icon: 'clock', group: 'My Teaching' },
-    { id: 'subjects', tab: 'subjects', label: 'My Subjects', icon: 'book', group: 'My Teaching' },
-    { id: 'classes', tab: 'classes', label: 'My Classes', icon: 'users', group: 'My Teaching' },
-    { id: 'semesters', tab: 'semesters', label: 'My Semesters', icon: 'calendar', group: 'My Teaching' },
     { id: 'timetable', tab: 'timetable', label: 'My Timetable', icon: 'calendar', group: 'My Teaching' },
-    { id: 'digital-attendance', tab: 'digital-attendance', label: 'Digital Check-in', icon: 'checkCircle', group: 'My Teaching' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Attendance (Fallback)', icon: 'qr', group: 'My Teaching' },
-    { id: 'register', tab: 'register', label: 'Student Registration', icon: 'userPlus', group: 'Students' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Students' },
-    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Students' },
-    { id: 'my-leave', tab: 'my-leave', label: 'My Leave & Reschedule', icon: 'calendar', group: 'Students' },
-    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'More' },
-    { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'More' },
-    { id: 'account', tab: 'account', label: 'My Profile', icon: 'key', group: 'More' },
+    { id: 'classes', tab: 'classes', label: 'My Classes', icon: 'users', group: 'My Teaching' },
+    { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'Account' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Account' },
+    { id: 'security', tab: 'security', label: 'Security', icon: 'key', group: 'Account' },
   ],
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
@@ -396,9 +395,10 @@ export default function App() {
     }
     setNotifOpen(false);
     const t = String(n.type || '');
-    if (t.startsWith('leave') || t === 'attendance-dispute') goTo('leaves');
+    if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo('leaves');
+    else if (t.startsWith('leave') || t === 'attendance-dispute' || t === 'proxy-alert') goTo('lectures');
     else if (t === 'lecture-generated') goTo('lectures');
-    else if (t === 'news') goTo('news');
+    else if (t === 'news') goTo(session.type === 'teacher' ? 'notifications' : 'news');
     else if ((t === 'attendance-corrected' || t === 'dispute-decided' || t === 'low-attendance') && session.type === 'student') goTo('attendance');
   }
 
@@ -532,6 +532,7 @@ export default function App() {
     e.preventDefault();
     const q = query.trim();
     if (!q || session.type === 'student') return;
+    if (session.type === 'teacher') { goTo('classes', { search: q }); return; }
     goTo('register', { kind: 'student', search: q });
   }
 
@@ -562,6 +563,11 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
+          {session.type === 'teacher' && (
+            <button type="button" className="side-item" onClick={logout} style={{ width: '100%' }}>
+              <span className="side-ic">{I.logout(20)}</span><span>Logout</span>
+            </button>
+          )}
           {!isInstalledApp() && (
             <a className="side-download" href="/download">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
@@ -582,15 +588,21 @@ export default function App() {
             {/* Owner 2026-12-11: horizontal lockup in the header
                 LEFT in every portal — his exact artwork; search
                 bar centred. */}
-            <div className="brand topbar-brand" aria-label="RollSync">
-              <img src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" />
-            </div>
+            {session.type === 'teacher' ? (
+              <div className="topbar-title" aria-label="Current page">
+                <b>{(items.find((i) => isActive(i)) || {}).label || 'Teacher Portal'}</b>
+              </div>
+            ) : (
+              <div className="brand topbar-brand" aria-label="RollSync">
+                <img src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" />
+              </div>
+            )}
           </div>
           {session.type !== 'student' ? (
             <form className="searchbox" onSubmit={submitSearch} role="search">
               {I.search(18)}
               <input value={query} onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search students, teachers, or courses…" aria-label="Search students" />
+                placeholder={session.type === 'teacher' ? 'Search my students or classes…' : 'Search students, teachers, or courses…'} aria-label="Search students" />
             </form>
           ) : <div className="searchbox-spacer" aria-hidden="true" />}
           <div className="top-actions">

@@ -18,7 +18,7 @@
  * until a 401 survived the client's retry and the session was dropped.
  *
  * Sessions therefore live in their OWN MongoDB collection (`sessions`,
- * one document per token: { _id: <token>, actorId, role, name,
+ * one document per token: { _id: <sha256(token)>, actorId, role, name,
  * createdAt, expiresAt }), where each create/delete is a small,
  * independent, atomic write that no whole-document save can clobber.
  * Every session operation is awaited, so it is durable BEFORE the
@@ -40,6 +40,16 @@
 
 const crypto = require('crypto');
 
+/* Tokens are hashed at rest (security-complete): only
+   sha256(token) is stored as the session id, so a database leak
+   does not hand out live session tokens. The plaintext token is
+   returned to the caller exactly once (at login) and presented by
+   the client thereafter; every lookup hashes it first. Legacy
+   sessions stored under the plaintext token still validate (one
+   fallback lookup) and are migrated to the hashed id on first use,
+   so nobody is logged out by the change. */
+const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (absolute, all roles)
 
 /* Student sessions additionally expire after 7 days WITHOUT ACTIVITY
@@ -60,8 +70,9 @@ const TOUCH_AFTER_MS = 6 * 60 * 60 * 1000;
 const STAFF_TOUCH_AFTER_MS = 30 * 60 * 1000;
 
 /* ------------------------- memory backend -------------------------- */
-/* token -> canonical session { token, role, id, name, createdAt, expiresAt }
-   (createdAt / expiresAt are ISO strings in the canonical shape). */
+/* sha256(token) -> stored session { token: <sha256(token)>, role, id,
+   name, createdAt, expiresAt } (the API layer below hashes before
+   calling the backend and restores the plaintext on the way out). */
 const memory = new Map();
 
 const memoryBackend = {
@@ -80,6 +91,10 @@ const memoryBackend = {
     const s = memory.get(token);
     if (s) memory.set(token, { ...s, lastSeenAt });
   },
+  async listForUser(role, actorId) {
+    return [...memory.entries()].filter(([, x]) => x.role === role && x.id === actorId)
+      .map(([token, x]) => ({ token, role: x.role, id: x.id, name: x.name, createdAt: x.createdAt, lastSeenAt: x.lastSeenAt || x.createdAt, expiresAt: x.expiresAt }));
+  },
   async clear() { memory.clear(); },
   async prune(nowMs) {
     for (const [token, s] of memory) {
@@ -90,14 +105,14 @@ const memoryBackend = {
 
 /* -------------------------- mongo backend -------------------------- */
 /* Bound by store.init() once mongoose is connected. Documents:
-   { _id: <token>, actorId, role, name, createdAt: Date, expiresAt: Date }
-   in the `sessions` collection. */
+   { _id: <sha256(token)>, actorId, role, name, createdAt: Date,
+   expiresAt: Date } in the `sessions` collection. */
 let SessionModel = null;
 
 function bindMongo(mongoose) {
   if (SessionModel) return;
   const schema = new mongoose.Schema({
-    _id: { type: String }, // the token itself
+    _id: { type: String }, // sha256(token) — never the token itself
     actorId: { type: String, index: true },
     role: String,
     name: String,
@@ -143,6 +158,13 @@ const mongoBackend = {
   },
   async touch(token, lastSeenAt) {
     await SessionModel.updateOne({ _id: token }, { $set: { lastSeenAt: new Date(lastSeenAt) } });
+  },
+  async listForUser(role, actorId) {
+    const docs = await SessionModel.find({ role, actorId }).lean();
+    return docs.map((d) => ({ token: d._id, role: d.role, id: d.actorId, name: d.name,
+      createdAt: new Date(d.createdAt).toISOString(),
+      lastSeenAt: new Date(d.lastSeenAt || d.createdAt).toISOString(),
+      expiresAt: new Date(d.expiresAt).toISOString() }));
   },
   async clear() { await SessionModel.deleteMany({}); },
   async prune(nowMs) { await SessionModel.deleteMany({ expiresAt: { $lte: new Date(nowMs) } }); },
@@ -199,7 +221,8 @@ async function create({ role, id, name }) {
     lastSeenAt: new Date(now).toISOString(),
     expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
   };
-  await run('create', sess);
+  /* Only the hash reaches storage. */
+  await run('create', { ...sess, token: hashToken(sess.token) });
   // Opportunistic cleanup of expired sessions (not awaited). A prune
   // failure must not fail the login that just succeeded — but it is
   // logged, and the catch keeps the floating promise from becoming an
@@ -214,11 +237,28 @@ async function create({ role, id, name }) {
    stale). Returns the canonical session, or null when the token is
    unknown or expired (expired sessions are removed lazily). */
 async function get(token) {
-  if (!token) return null;
-  const sess = await run('get', token);
-  if (!sess) return null;
+  if (!token || typeof token !== 'string') return null;
+  const hashed = hashToken(token);
+  let storedKey = hashed;
+  let sess = await run('get', hashed);
+  if (!sess) {
+    /* Legacy fallback: a session created before hashing-at-rest is
+       stored under its plaintext token. Accept it once and migrate
+       it to the hashed id (best-effort — a migration failure must
+       not log the user out; the legacy copy then simply remains
+       and is retried on the next request). */
+    sess = await run('get', token);
+    if (!sess) return null;
+    storedKey = token;
+    try {
+      await run('create', { ...sess, token: hashed });
+      await run('remove', token);
+      storedKey = hashed;
+    } catch { /* keep validating against the legacy copy */ }
+  }
+  sess = { ...sess, token };
   if (new Date(sess.expiresAt).getTime() <= Date.now()) {
-    await run('remove', token);
+    await run('remove', storedKey);
     return null;
   }
   /* Idle timeouts: student 7 days (DP-5), staff 12 hours (Phase 9A).
@@ -233,23 +273,36 @@ async function get(token) {
     const now = Date.now();
     const last = new Date(sess.lastSeenAt || sess.createdAt).getTime();
     if (now - last > idleLimit) {
-      await run('remove', token);
+      await run('remove', storedKey);
       return null;
     }
     if (now - last > touchAfter) {
       sess.lastSeenAt = new Date(now).toISOString();
       const b = backend();
       if (typeof b.touch === 'function') {
-        try { await run('touch', token, sess.lastSeenAt); } catch { /* best-effort */ }
+        try { await run('touch', storedKey, sess.lastSeenAt); } catch { /* best-effort */ }
       }
     }
   }
   return sess;
 }
 
-const remove = (token) => run('remove', token);
-const removeForUser = (role, actorId, exceptToken) => run('removeForUser', role, actorId, exceptToken || null);
+/* Remove by presented (plaintext) token: delete both the hashed id
+   and any legacy plaintext copy. */
+async function remove(token) {
+  if (!token || typeof token !== 'string') return;
+  await run('remove', hashToken(token));
+  await run('remove', token);
+}
+/* exceptToken is the caller's presented token; storage holds its
+   hash (the caller's session was migrated on the get() that
+   authenticated this request), so the exception is the hash. */
+const removeForUser = (role, actorId, exceptToken) =>
+  run('removeForUser', role, actorId, exceptToken ? hashToken(exceptToken) : null);
 const clear = () => run('clear');
+/* Active sessions for one actor (Security page). Stored token ids
+   are hashes; callers must never return them to clients. */
+const listForUser = (role, actorId) => run('listForUser', role, actorId);
 
 module.exports = {
   SESSION_TTL_MS,
@@ -261,10 +314,12 @@ module.exports = {
   get,
   remove,
   removeForUser,
+  listForUser,
   clear,
   /* Test seam: inject a fake sessions backend (deep-clone snapshot
      semantics) or restore the default with null. Production code never
      calls this. */
   _setBackendForTest: (b) => { testBackend = b || null; },
   _memorySizeForTest: () => memory.size,
+  _hashTokenForTest: hashToken,
 };

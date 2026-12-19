@@ -2652,6 +2652,35 @@ app.post('/api/auth/logout', async (req, res) => {
   res.json({ ok: true });
 });
 
+/* Teacher/Account Security page (owner 2026-12-19): active
+   sessions + login history for the signed-in actor only, and
+   logout-other-sessions. Session token hashes never leave server. */
+app.get('/api/auth/security', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Not signed in.' });
+  const a = req.actor;
+  const actorId = a.role === 'teacher' ? a.record.teacherId : a.role === 'student' ? a.record.id : (a.record.loginId || a.record.id);
+  const list = (await sessions.listForUser(a.role, actorId)) || [];
+  const currentHash = sessions._hashTokenForTest(a.token);
+  const now = Date.now();
+  const active = list.filter((x) => new Date(x.expiresAt).getTime() > now)
+    .sort((x, y) => String(y.lastSeenAt).localeCompare(String(x.lastSeenAt)))
+    .map((x) => ({ current: x.token === currentHash || x.token === a.token, createdAt: x.createdAt, lastSeenAt: x.lastSeenAt, expiresAt: x.expiresAt }));
+  const auditAll = await records.listAudit().catch(() => []);
+  const history = auditAll
+    .filter((x) => (x.type === 'login-success' || x.type === 'login-failed')
+      && String(x.actorId || '') === String(actorId))
+    .slice(-20).reverse()
+    .map((x) => ({ type: x.type, at: x.at || x.createdAt, reason: x.reason || '' }));
+  res.json({ ok: true, sessions: active, loginHistory: history });
+}));
+app.post('/api/auth/logout-others', ah(async (req, res) => {
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Not signed in.' });
+  const a = req.actor;
+  const actorId = a.role === 'teacher' ? a.record.teacherId : a.role === 'student' ? a.record.id : (a.record.loginId || a.record.id);
+  await sessions.removeForUser(a.role, actorId, a.token);
+  res.json({ ok: true, message: 'All other sessions have been signed out. This session stays signed in.' });
+}));
+
 /* Phase A (item 2): session restore for the web client (the token
    lives only in the HttpOnly cookie, so a reload asks the server
    who is signed in). Also used by apps to confirm a Bearer token.
@@ -3037,13 +3066,11 @@ app.post('/api/students', async (req, res) => {
   const b = req.body || {};
   /* GAP-006: a teacher registers students only when his registration
      toggle is on, and only into his assigned class scopes. */
+  /* Owner 2026-12-19: student account creation is Admin Portal
+     only — teachers view authorized rosters, never create/delete
+     student accounts. Enforced server-side, not just hidden UI. */
   if (req.actor.role === 'teacher') {
-    if (!actorCan(req, 'canRegisterStudents')) {
-      return res.status(403).json({ ok: false, error: 'Student registration is disabled for your account — contact the Super Admin.' });
-    }
-    if (!scopeAssigned(req.actor.record, { department: String(b.department || '').trim(), programme: String(b.program || b.programme || '').trim(), session: String(b.session || '').trim(), semester: String(b.semester || '').trim(), shift: String(b.shift || '').trim(), groupId: String(b.groupId || '').trim() || null }, await loadTeachingAssignments())) {
-      return res.status(403).json({ ok: false, error: 'You can only register students in your assigned classes.' });
-    }
+    return res.status(403).json({ ok: false, error: 'Student registration is done by the Admin/HOD office only. Teachers can view their class rosters in My Classes.' });
   }
   const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
   for (const f of required) if (!b[f] || !String(b[f]).trim()) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
@@ -3143,8 +3170,8 @@ app.post('/api/students/bulk', async (req, res) => {
   /* GAP-006: CSV import is a separate teacher toggle, and a teacher
      imports only into his assigned class scopes (other rows are
      reported as skipped, never silently imported). */
-  if (req.actor.role === 'teacher' && !actorCan(req, 'canImportStudents')) {
-    return res.status(403).json({ ok: false, error: 'CSV import is disabled for your account — contact the Super Admin.' });
+  if (req.actor.role === 'teacher') {
+    return res.status(403).json({ ok: false, error: 'Student registration and CSV import are done by the Admin/HOD office only.' });
   }
   const rows = Array.isArray(req.body && req.body.students) ? req.body.students : [];
   /* Bulk cap (security-complete): at most 500 rows per request, so
@@ -3370,8 +3397,8 @@ app.post('/api/classes/promote-semester', ah(async (req, res) => {
    import toggle, exactly like the import itself. */
 app.get('/api/students/import-template', (req, res) => {
   if (!requireStaff(req, res)) return;
-  if (req.actor.role === 'teacher' && !actorCan(req, 'canImportStudents')) {
-    return res.status(403).json({ ok: false, error: 'CSV import is disabled for your account — contact the Super Admin.' });
+  if (req.actor.role === 'teacher') {
+    return res.status(403).json({ ok: false, error: 'Student registration and CSV import are done by the Admin/HOD office only.' });
   }
   const lines = [
     'name,collegeRoll,gcRoll,phone,email,department,program,semester,session,shift,group',
@@ -3391,8 +3418,8 @@ app.get('/api/students/import-template', (req, res) => {
    report exports (UTF-8 BOM, formula-injection guard). */
 app.post('/api/students/import-error-report', (req, res) => {
   if (!requireStaff(req, res)) return;
-  if (req.actor.role === 'teacher' && !actorCan(req, 'canImportStudents')) {
-    return res.status(403).json({ ok: false, error: 'CSV import is disabled for your account — contact the Super Admin.' });
+  if (req.actor.role === 'teacher') {
+    return res.status(403).json({ ok: false, error: 'Student registration and CSV import are done by the Admin/HOD office only.' });
   }
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : [];
   if (!rows.length) return res.status(400).json({ ok: false, error: 'No rejected rows to report.' });
@@ -5390,8 +5417,22 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
     list = published;
   }
   const order = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 7 };
-  list = list.slice().sort((a, b) => (order[a.day] - order[b.day]) || String(a.startTime).localeCompare(String(b.startTime)));
-  res.json({ ok: true, timetable: list });
+  /* Period fix (owner 2026-12-19): entries saved without a period
+     number derive it from the matching period template (same
+     shift + start/end times) — real configured data, never
+     invented. Still missing = period null, UI says Not recorded. */
+  const templates = ((db().academic || {}).periodTemplates || []).filter((t) => t.active !== false);
+  const withPeriod = list.map((e) => {
+    if (e.period) return e;
+    for (const t of templates) {
+      if (t.shift && e.shift && t.shift !== e.shift) continue;
+      const hit = (t.periods || []).find((x) => (x.start || x.startTime) === e.startTime && (x.end || x.endTime) === e.endTime);
+      if (hit) return { ...e, period: hit.number || hit.period || null, periodSource: 'period-template' };
+    }
+    return { ...e, period: null };
+  });
+  const sorted = withPeriod.slice().sort((a, b) => (order[a.day] - order[b.day]) || String(a.startTime).localeCompare(String(b.startTime)));
+  res.json({ ok: true, timetable: sorted });
 }));
 
 /* Phase 10D draft → publish. Publishes the named draft entries (or

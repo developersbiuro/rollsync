@@ -338,18 +338,48 @@ export function Dashboard({ data, teacher = null, goTo }) {
   const seriesMarked = series.reduce((a, d) => a + d.marked, 0);
   const myRate = seriesMarked ? `${Math.round((seriesPresent / seriesMarked) * 1000) / 10}%` : '–';
 
-  const quick = [
+  /* Teacher dashboard real counts (owner 2026-12-19): upcoming /
+     completed / active sessions / assigned classes from backend. */
+  const [tStats, setTStats] = useState(null);
+  useEffect(() => {
+    if (!teacher) return undefined;
+    let cancelled = false;
+    Promise.all([
+      api.get('/api/lectures/mine?all=1&pageSize=200').catch(() => ({ lectures: [] })),
+      api.get('/api/teaching-assignments/mine').catch(() => ({ assignments: [] })),
+    ]).then(([lr, ar]) => {
+      if (cancelled) return;
+      const lecs = lr.lectures || []; const todayStr = todayLocal();
+      const classKeys = new Set((ar.assignments || []).map((a) => [a.department, a.programme, a.session, a.semester, a.shift, a.groupId || ''].join('|')));
+      (teacher.assignments || []).forEach((a) => classKeys.add([a.department, a.programme || '', a.session, a.semester || '', a.shift, a.groupId || ''].join('|')));
+      setTStats({
+        upcoming: lecs.filter((l) => l.status === 'Scheduled' && l.date >= todayStr).length,
+        completed: lecs.filter((l) => l.status === 'Closed' && l.date === todayStr).length,
+        active: lecs.filter((l) => l.status === 'Open').length,
+        classes: classKeys.size,
+        next: lecs.filter((l) => (l.status === 'Scheduled' || l.status === 'Open') && l.date >= todayStr)
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.startTime || '').localeCompare(String(b.startTime || '')))[0] || null,
+      });
+    });
+    return () => { cancelled = true; };
+  }, [teacher]);
+  const quick = isAdmin ? [
     { label: 'Scan Student Card', icon: I.qr(26), onClick: () => goTo && goTo('scanner') },
-    { label: 'Add Student', icon: I.userPlus(26), onClick: () => goTo && goTo('register', isAdmin ? { kind: 'student' } : null) },
+    { label: 'Add Student', icon: I.userPlus(26), onClick: () => goTo && goTo('register', { kind: 'student' }) },
     { label: 'Create Report', icon: I.chart(26), onClick: () => goTo && goTo('reports') },
     { label: 'Leave Requests', icon: I.calendar(26), onClick: () => goTo && goTo('leaves') },
+  ] : [
+    { label: 'My Lectures', icon: I.clock(26), onClick: () => goTo && goTo('lectures') },
+    { label: 'My Timetable', icon: I.calendar(26), onClick: () => goTo && goTo('timetable') },
+    { label: 'My Classes', icon: I.users(26), onClick: () => goTo && goTo('classes') },
+    { label: 'Notifications', icon: I.bell(26), onClick: () => goTo && goTo('notifications') },
   ];
 
   return (
     <div>
       <HeroRow
         heading={isAdmin ? <>Welcome to <span>RollSync</span></> : <>Welcome back, <span>{teacher.name}</span></>}
-        showReports goTo={goTo}
+        showReports={isAdmin} goTo={goTo}
       />
       <div className="stat-row">
         {isAdmin ? (
@@ -361,10 +391,12 @@ export function Dashboard({ data, teacher = null, goTo }) {
           </>
         ) : (
           <>
-            <StatCard color="navy" icon={I.clock(26)} label="My Lectures Today" value={todayLecs.length} />
-            <StatCard color="green" icon={I.users(26)} label="Students in My Classes" value={classStudentCount} />
-            <StatCard color="teal" icon={I.checkCircle(26)} label="Present Today" value={presentToday} />
-            <StatCard color="gold" icon={I.chart(26)} label={`My Attendance Rate (${range === 'week' ? 'This Week' : 'This Month'})`} value={myRate} />
+            <StatCard color="navy" icon={I.clock(26)} label="Today's Lectures" value={todayLecs.length} />
+            <StatCard color="teal" icon={I.calendar(26)} label="Upcoming Lectures" value={tStats ? tStats.upcoming : '–'} />
+            <StatCard color="green" icon={I.checkCircle(26)} label="Completed Today" value={tStats ? tStats.completed : '–'} />
+            <StatCard color="gold" icon={I.users(26)} label="Active Attendance Sessions" value={tStats ? tStats.active : '–'} />
+            <StatCard color="navy" icon={I.users(26)} label="Total Assigned Classes" value={tStats ? tStats.classes : '–'} />
+            <StatCard color="green" icon={I.users(26)} label="Total Assigned Students" value={classStudentCount} />
           </>
         )}
       </div>
@@ -378,13 +410,20 @@ export function Dashboard({ data, teacher = null, goTo }) {
         />
         <QuickActions items={quick} />
       </div>
+      {!isAdmin && tStats && tStats.next && (
+        <div className="card"><h3>Next Assigned Lecture</h3>
+          <p className="muted"><b>{tStats.next.subjectCode ? `${tStats.next.subjectCode} — ` : ''}{tStats.next.subject}</b> · {tStats.next.date} {tStats.next.startTime || ''}–{tStats.next.endTime || ''}{tStats.next.room ? ` · Room ${tStats.next.room}` : ''} · {tStats.next.status}</p>
+          <button type="button" className="btn small" onClick={() => goTo && goTo('lectures')}>Open My Lectures</button>
+        </div>
+      )}
       <div className="dash-low">
         <TodayLectures lectures={lectureRows} onViewAll={() => goTo && goTo('lectures')} />
-        <RecentActivity items={activity} onViewAll={() => goTo && goTo(isAdmin ? 'settings' : 'leaves')} />
+        <RecentActivity items={activity} onViewAll={() => goTo && goTo(isAdmin ? 'settings' : 'notifications')} />
       </div>
       <LatestNews goTo={goTo} items={home ? home.news : null} />
       <ClassWiseAttendance goTo={goTo} data={home ? home.classAttendance : null} />
 
+      {isAdmin && (<>
       <div className="card">
         <h3>College Overview</h3>
         <ScopeFilters data={data} scope={scope} setScope={setScope} includeSubject allowAll />
@@ -432,6 +471,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
           </div>
         </>
       )}
+      </>)}
     </div>
   );
 }
@@ -730,6 +770,15 @@ export function LecturesView({ teacher = null, data = null }) {
   return (
     <div>
       <LifecycleLectures teacher={teacher} data={data} />
+      {teacher && (
+        <Suspense fallback={<div className="card">Loading attendance…</div>}>
+          {/* Owner 2026-12-19: Digital Check-in + Dynamic QR merged
+              INTO My Lectures — open lecture shows live attendance,
+              student list, pending exceptions and the 10-second
+              refreshing QR alongside check-in. No separate nav. */}
+          <TeacherDigitalAttendance />
+        </Suspense>
+      )}
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>{teacher ? 'Lecture Register' : 'Lecture Register'}</h3>
         <div className="row">
@@ -2429,7 +2478,8 @@ export function MyAccount({ teacher, onPasswordChanged = null }) {
           <tr><td style={{ width: 180 }}><b>Name</b></td><td>{teacher.name}</td></tr>
           <tr><td><b>Teacher ID</b></td><td>{teacher.teacherId}</td></tr>
           <tr><td><b>Email</b></td><td>{teacher.email || 'Not added yet'}</td></tr>
-          <tr><td><b>Home Department</b></td><td>{teacher.department}</td></tr>
+          <tr><td><b>Department</b></td><td>{teacher.department}</td></tr>
+          <tr><td><b>Designation</b></td><td>{teacher.designation || 'Teacher'}</td></tr>
           <tr><td><b>Shift</b></td><td>{teacher.shift}</td></tr>
         </tbody></table>
         <form onSubmit={saveEmail}>
@@ -2534,7 +2584,7 @@ export function MySubjects({ teacher, data }) {
    by exact class scope: teaching assignments (subject + programme /
    semester / group) plus legacy checkbox scopes (labelled). Student
    counts come from the teacher-scoped bootstrap students. */
-export function MyClasses({ teacher, data }) {
+export function MyClasses({ teacher, data, preset = null }) {
   const [teaching, setTeaching] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -2542,7 +2592,17 @@ export function MyClasses({ teacher, data }) {
       .then((r) => setTeaching(r.assignments || []))
       .catch((ex) => { setErr(ex.message); setTeaching([]); });
   }, []);
+  const [openClass, setOpenClass] = useState(null);
+  const searchQ = String((preset && preset.search) || '').trim().toLowerCase();
   const students = data.students || [];
+  const rosterOf = (scope) => students.filter((s) => s.active !== false
+    && s.department === scope.department
+    && (!scope.programme || s.program === scope.programme)
+    && (!scope.session || s.session === scope.session)
+    && (!scope.semester || s.semester === scope.semester)
+    && (!scope.shift || s.shift === scope.shift)
+    && (!scope.groupId || s.groupId === scope.groupId))
+    .sort((a, b) => String(a.collegeRoll).localeCompare(String(b.collegeRoll), undefined, { numeric: true }));
   const countStudents = (scope) => students.filter((s) => s.active !== false
     && s.department === scope.department
     && (!scope.programme || s.program === scope.programme)
@@ -2586,8 +2646,26 @@ export function MyClasses({ teacher, data }) {
           {c.groupName ? <span className="muted"> • Group {c.groupName}</span> : null}
           {c.legacy && <span className="chip warn" style={{ marginLeft: 8 }}>Legacy scope</span>}
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            {countStudents(c)} student(s) · Subjects: {c.subjects.join(', ') || '—'}
+            {countStudents(c)} enrolled student(s) · Assigned subjects: {c.subjects.join(', ') || '—'}
           </div>
+          <button type="button" className="btn small ghost" style={{ marginTop: 6 }}
+            onClick={() => setOpenClass(openClass === i ? null : i)}>
+            {openClass === i ? 'Hide Student Roster' : 'View Student Roster'}
+          </button>
+          {(openClass === i || searchQ) && (() => {
+            const roster = rosterOf(c).filter((st) => !searchQ
+              || st.name.toLowerCase().includes(searchQ) || String(st.collegeRoll).includes(searchQ));
+            if (searchQ && roster.length === 0) return null;
+            return (
+              <div className="tbl-wrap" style={{ marginTop: 8 }}>
+                <table><thead><tr><th>College Roll</th><th>Student Name</th><th>Semester</th><th>Shift</th></tr></thead>
+                  <tbody>{roster.map((st) => (
+                    <tr key={st.id}><td>{st.collegeRoll}</td><td>{st.name}</td><td>{st.semester || '—'}</td><td>{st.shift || '—'}</td></tr>
+                  ))}</tbody></table>
+                {roster.length === 0 && <p className="muted">No enrolled students in this class yet.</p>}
+              </div>
+            );
+          })()}
         </div>
       ))}
     </div>
@@ -2666,6 +2744,105 @@ export function MySemesters({ teacher, data }) {
   );
 }
 
+
+/* Teacher Notifications (owner 2026-12-19): real notification list
+   (lecture reminders, timetable changes, attendance/proxy alerts,
+   announcements) + announcements + leave decisions merged here —
+   no separate nav items. */
+export function TeacherNotifications({ teacher, data }) {
+  const [items, setItems] = useState(null);
+  const [err, setErr] = useState('');
+  const load = () => api.get('/api/notifications?limit=100')
+    .then((r) => setItems(r.notifications || []))
+    .catch((ex) => { setErr(ex.message); setItems([]); });
+  useEffect(load, []);
+  async function markAll() {
+    try { await api.post('/api/notifications/read-all', {}); } catch { /* list refresh below */ }
+    load();
+  }
+  return (
+    <div>
+      <div className="card">
+        <h3>Notifications</h3>
+        <p className="muted">Lecture reminders, timetable changes, attendance session updates, proxy alerts and administrative announcements.</p>
+        {err && <div className="error">{err}</div>}
+        {items === null && <p className="muted">Loading…</p>}
+        {items && items.length === 0 && <p className="muted">No notifications yet.</p>}
+        {items && items.some((n) => !n.read) && (
+          <button type="button" className="btn small ghost" onClick={markAll}>Mark all read</button>
+        )}
+        {(items || []).map((n) => (
+          <div key={n.id} className="roster-item">
+            <div><b>{n.title}</b>{!n.read && <span className="chip present" style={{ marginLeft: 8 }}>New</span>}
+              <br /><span className="muted">{n.message}</span>
+              <br /><span className="muted" style={{ fontSize: 12 }}>{String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</span></div>
+          </div>
+        ))}
+      </div>
+      <Suspense fallback={<div className="card">Loading…</div>}>
+        <NewsSection />
+        <Leaves approverName={teacher.name} data={data} />
+      </Suspense>
+    </div>
+  );
+}
+
+/* Teacher Security (owner 2026-12-19): change password, active
+   sessions, logout other sessions, login history — all real API. */
+export function TeacherSecurity() {
+  const [sec, setSec] = useState(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const load = () => api.get('/api/auth/security')
+    .then(setSec).catch((ex) => setErr(ex.message));
+  useEffect(load, []);
+  async function logoutOthers() {
+    setErr(''); setMsg('');
+    try {
+      const r = await api.post('/api/auth/logout-others', {});
+      setMsg(r.message || 'Other sessions signed out.');
+      load();
+    } catch (ex) { setErr(ex.message); }
+  }
+  return (
+    <div>
+      <div className="card">
+        <h3>Security</h3>
+        <p className="muted">Your signed-in sessions and recent login activity. Sessions sign out automatically after 12 hours without activity.</p>
+        {err && <div className="error">{err}</div>}
+        {msg && <div className="success">{msg}</div>}
+        {!sec && !err && <p className="muted">Loading…</p>}
+        {sec && (
+          <>
+            <h4>Active Sessions ({sec.sessions.length})</h4>
+            {sec.sessions.map((x, i) => (
+              <div key={i} className="roster-item">
+                <div><b>{x.current ? 'This session' : 'Signed-in session'}</b>
+                  <br /><span className="muted">Signed in {String(x.createdAt || '').slice(0, 16).replace('T', ' ')} · Last active {String(x.lastSeenAt || '').slice(0, 16).replace('T', ' ')}</span></div>
+                {x.current && <span className="chip present">Current</span>}
+              </div>
+            ))}
+            {sec.sessions.length > 1 && (
+              <button type="button" className="btn small red" onClick={logoutOthers} style={{ marginTop: 8 }}>
+                Logout Other Sessions
+              </button>
+            )}
+            <h4 style={{ marginTop: 16 }}>Login History</h4>
+            {sec.loginHistory.length === 0 && <p className="muted">No login activity recorded yet.</p>}
+            {sec.loginHistory.map((h, i) => (
+              <div key={i} className="roster-item">
+                <div><b>{h.type === 'login-success' ? 'Signed in' : 'Failed sign-in attempt'}</b>
+                  <br /><span className="muted">{String(h.at || '').slice(0, 16).replace('T', ' ')}{h.reason ? ` · ${h.reason}` : ''}</span></div>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+      <ChangePassword />
+    </div>
+  );
+}
+
 /* ------------------------------- Portal -------------------------------- */
 /* Tab state lives in the app shell (sidebar navigation); this component
    simply renders the view the shell selected. */
@@ -2690,24 +2867,27 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
   return (
     <div>
       <Suspense fallback={<div className="card">Loading…</div>}>
-      {tab === 'dashboard' && <Dashboard data={data} teacher={teacher} goTo={goTo} />}
-      {tab === 'register' && <Register data={data} refresh={refresh} role="teacher" preset={preset} teacher={teacher} />}
-      {tab === 'cards' && <QrCards data={data} refresh={refresh} teacher={teacher} />}
-      {tab === 'scanner' && <Scanner data={data} teacher={teacher} />}
-      {tab === 'dynamic-qr' && <TeacherDynamicQr teacher={teacher} goTo={goTo} />}
-      {tab === 'digital-attendance' && <TeacherDigitalAttendance />}
-      {tab === 'fingerprint' && <FingerprintTeacher />}
+      {/* Exact Teacher Portal sections (owner 2026-12-19). Legacy
+          tabs (subjects/semesters/register/cards/dynamic-qr/
+          digital-attendance/leaves/news/reports) no longer render
+          here — their data/workflows live inside the sections
+          below or the Admin Portal; unknown tabs show Dashboard. */}
+      {(tab === 'dashboard' || !['lectures', 'timetable', 'classes', 'profile', 'notifications', 'security'].includes(tab))
+        && <Dashboard data={data} teacher={teacher} goTo={goTo} />}
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
-      {tab === 'subjects' && <MySubjects teacher={teacher} data={data} />}
-      {tab === 'classes' && <MyClasses teacher={teacher} data={data} />}
-      {tab === 'semesters' && <MySemesters teacher={teacher} data={data} />}
       {tab === 'timetable' && <MyTimetable role="teacher" />}
-      {tab === 'teacher-attendance' && <MyTeacherAttendance />}
-      {tab === 'news' && <NewsSection />}
-      {tab === 'reports' && <ReportsCenter data={data} />}
-      {tab === 'leaves' && <Leaves approverName={teacher.name} data={data} />}
-      {tab === 'my-leave' && <TeacherLeaveSelfService teacher={teacher} data={data} />}
-      {tab === 'account' && <MyAccount teacher={teacher} />}
+      {tab === 'classes' && <MyClasses teacher={teacher} data={data} preset={preset} />}
+      {tab === 'profile' && (
+        <div>
+          <MyAccount teacher={teacher} />
+          <MySemesters teacher={teacher} data={data} />
+          <Suspense fallback={<div className="card">Loading…</div>}>
+            <TeacherLeaveSelfService teacher={teacher} data={data} />
+          </Suspense>
+        </div>
+      )}
+      {tab === 'notifications' && <TeacherNotifications teacher={teacher} data={data} />}
+      {tab === 'security' && <TeacherSecurity />}
       </Suspense>
     </div>
   );
