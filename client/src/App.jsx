@@ -54,27 +54,28 @@ const NAV = {
      navigation only — their routes/data are preserved. */
   admin: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'faculty', tab: 'faculty', label: 'Faculty & Department Management', icon: 'cap', group: 'People' },
-    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'People' },
-    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'People' },
-    { id: 'students', tab: 'register', kind: 'student', label: 'Student Registration', icon: 'userPlus', group: 'People' },
-    { id: 'academic', tab: 'academic', label: 'Academic Setup', icon: 'sliders', group: 'Academics' },
-    { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
-    { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
-    { id: 'examination', tab: 'examination', label: 'Examination', icon: 'file', group: 'Academics' },
-    { id: 'digital-devices', tab: 'digital-devices', label: 'Digital Check-in & Devices', icon: 'checkCircle', group: 'Attendance' },
-    { id: 'corrections', tab: 'corrections', label: 'Attendance Corrections', icon: 'checkCircle', group: 'Attendance' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions (Fallback)', icon: 'qr', group: 'Attendance' },
-    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance' },
-    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance' },
-    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance' },
+    { id: 'faculty', tab: 'faculty', label: 'Departments & Programs', icon: 'cap', group: 'People Management' },
+    { id: 'students', tab: 'students', label: 'Student Management', icon: 'userPlus', group: 'People Management' },
+    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'People Management' },
+    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'People Management' },
+    { id: 'subjects', tab: 'subjects', label: 'Subject Catalogue', icon: 'book', group: 'Academic Management' },
+    { id: 'academic', tab: 'academic', label: 'Academic Sessions & Semesters', icon: 'sliders', group: 'Academic Management' },
+    { id: 'timetable', tab: 'timetable', label: 'Timetable & Classrooms', icon: 'calendar', group: 'Academic Management' },
+    { id: 'promotion', tab: 'promotion', label: 'Student Promotion', icon: 'cap', group: 'Academic Management' },
+    { id: 'examination', tab: 'examination', label: 'Examination Management', icon: 'file', group: 'Academic Management' },
+    { id: 'digital-devices', tab: 'digital-devices', label: 'Live Attendance & Devices', icon: 'checkCircle', group: 'Attendance Management' },
+    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance Management' },
+    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance Management' },
+    { id: 'corrections', tab: 'corrections', label: 'Corrections & Exceptions', icon: 'checkCircle', group: 'Attendance Management' },
+    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance Management' },
+    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions (Fallback)', icon: 'qr', group: 'Attendance Management' },
+    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance Management' },
     { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'Reports & Communication' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports & Communication' },
     { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Reports & Communication' },
-    { id: 'audit', tab: 'audit', label: 'Audit Logs', icon: 'file', group: 'Reports & Communication' },
+    { id: 'roles', tab: 'roles', label: 'Roles & Permissions', icon: 'key', group: 'System' },
+    { id: 'audit', tab: 'audit', label: 'Audit Logs', icon: 'file', group: 'System' },
     { id: 'settings', tab: 'settings', label: 'Settings', icon: 'sliders', group: 'System' },
-    { id: 'roles', tab: 'roles', label: 'User Roles & Permissions', icon: 'key', group: 'System' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'System' },
   ],
   /* Teacher Portal cleanup (owner 2026-12-19): exact sidebar.
@@ -548,7 +549,7 @@ export default function App() {
     const q = query.trim();
     if (!q || session.type === 'student') return;
     if (session.type === 'teacher') { goTo('classes', { search: q }); return; }
-    goTo('register', { kind: 'student', search: q });
+    goTo('students', { search: q });
   }
 
   return (

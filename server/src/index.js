@@ -295,7 +295,11 @@ const inScope = (x, f) =>
   (!f.shift || x.shift === f.shift);
 const studentById = (id) => db().students.find((s) => s.id === id);
 const lectureById = (id) => db().lectures.find((l) => l.id === id);
-const studentByRoll = (roll) => db().students.find((s) => s.collegeRoll === roll);
+/* Owner 2026-12-19: case-insensitive everywhere EXCEPT passwords.
+   Login IDs, rolls, codes, emails and uniqueness all compare
+   case-insensitively; password verification stays exact-case. */
+const eqCI = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+const studentByRoll = (roll) => db().students.find((s) => eqCI(s.collegeRoll, roll));
 const isActive = (s) => s && s.active !== false;
 const SEMESTER_VALUES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
 const MARK_STATUSES = ['Present', 'Late', 'Absent'];
@@ -536,6 +540,8 @@ function catalogueFields(b, base, department) {
     fields: {
       creditHours: credit.value, theoryHours: theory.value, practicalHours: practical.value,
       subjectType, programmes, shared,
+      description: b.description !== undefined ? String(b.description || '').trim().slice(0, 500) : (cur.description || ''),
+      updatedAt: new Date().toISOString(),
       /* Legacy mirrors kept in sync for older screens/clients. */
       programme: programmes[0] || '', typicalSemester, semester: typicalSemester,
     },
@@ -1058,7 +1064,7 @@ function safeAdmin(a) {
   return rest;
 }
 function adminByLoginId(id) {
-  return (db().admins || []).find((x) => (x.loginId || x.id) === id) || null;
+  return (db().admins || []).find((x) => eqCI(x.loginId || x.id, id)) || null;
 }
 function adminById(id) {
   return (db().admins || []).find((x) => x.id === id) || null;
@@ -1872,7 +1878,7 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
   const id = String(teacherId || '').trim();
   const acctKey = `acct:teacher:${id}`;
   if (!(await throttleGate(req, res, acctKey, THROTTLE_ACCOUNT))) return;
-  const t = db().teachers.find((x) => x.teacherId === id);
+  const t = db().teachers.find((x) => eqCI(x.teacherId, id));
   if (!t || !verifyPassword(password, t.password)) {
     await Promise.all([throttleFailure(req, acctKey, THROTTLE_ACCOUNT),
       auditAuth('login-failed', 'teacher', id, t ? t.name : '', 'Failed teacher login — invalid Teacher ID or password')]);
@@ -2071,7 +2077,7 @@ app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (re
     await throttleFailure(req, acctKey, THROTTLE_STUDENT);
     return res.status(400).json({ ok: false, error: 'Your GC Roll No. has not been added yet — ask your teacher or the Super Admin for a reset code, or use Forgot Password with your registered email to set your password.' });
   }
-  if (!s || gcRollValue(s.gcRoll) !== gcRollValue(gcRoll) || !gcRollValue(gcRoll)) {
+  if (!s || !eqCI(gcRollValue(s.gcRoll), gcRollValue(gcRoll)) || !gcRollValue(gcRoll)) {
     await throttleFailure(req, acctKey, THROTTLE_STUDENT);
     return res.status(401).json({ ok: false, error: 'Student not found — check both roll numbers' });
   }
@@ -2464,7 +2470,7 @@ function gcRollError(v) {
   return null;
 }
 function gcRollTaken(v, exceptId = null) {
-  return !!v && db().students.some((x) => x.id !== exceptId && gcRollValue(x.gcRoll) === v);
+  return !!v && db().students.some((x) => x.id !== exceptId && eqCI(gcRollValue(x.gcRoll), v));
 }
 function emailTakenByAnother(email, except = {}) {
   const norm = String(email || '').trim().toLowerCase();
@@ -3111,7 +3117,7 @@ app.post('/api/students', async (req, res) => {
   /* BUG-03 (2026-12-11): duplicate College Roll is a conflict (409),
      matching duplicate offerings/assignments/timetable entries and
      the student-edit roll clash below. No record is created. */
-  if (db().students.some((s) => s.collegeRoll === String(b.collegeRoll).trim()))
+  if (db().students.some((s) => eqCI(s.collegeRoll, b.collegeRoll)))
     return res.status(409).json({ ok: false, error: `A student with College Roll No. ${String(b.collegeRoll).trim()} already exists` });
   const studentPhone = canonicalPkPhone(b.phone);
   if (!studentPhone) return res.status(400).json({ ok: false, error: PHONE_ERROR });
@@ -3200,8 +3206,8 @@ app.post('/api/students/bulk', async (req, res) => {
     return res.status(400).json({ ok: false, error: `Too many rows — import at most 500 students per request (you sent ${rows.length}). Split the file and import in batches.` });
   }
   const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
-  const seen = new Set(db().students.map((s) => s.collegeRoll));
-  const seenGc = new Set(db().students.map((s) => gcRollValue(s.gcRoll)).filter(Boolean));
+  const seen = new Set(db().students.map((s) => String(s.collegeRoll || '').trim().toLowerCase()));
+  const seenGc = new Set(db().students.map((s) => gcRollValue(s.gcRoll).toLowerCase()).filter(Boolean));
   const bulkTeachingAssignments = req.actor.role === 'teacher' ? await loadTeachingAssignments() : [];
   const results = [];
   let imported = 0;
@@ -3213,7 +3219,7 @@ app.post('/api/students/bulk', async (req, res) => {
       return;
     }
     const roll = String(b.collegeRoll).trim();
-    if (seen.has(roll)) {
+    if (seen.has(roll.toLowerCase())) {
       /* BUG-03: per-row semantics stay — the import as a whole still
          answers 200 with counts; the duplicate row carries the same
          409 a single create would return. */
@@ -3243,12 +3249,12 @@ app.post('/api/students/bulk', async (req, res) => {
       results.push({ row, collegeRoll: roll, ok: false, error: gcRollError(rowGcRoll) });
       return;
     }
-    if (rowGcRoll && seenGc.has(rowGcRoll)) {
+    if (rowGcRoll && seenGc.has(rowGcRoll.toLowerCase())) {
       results.push({ row, collegeRoll: roll, ok: false, status: 409, error: `Duplicate GC Roll No. ${rowGcRoll} — already registered or repeated in this file` });
       return;
     }
-    seen.add(roll);
-    if (rowGcRoll) seenGc.add(rowGcRoll);
+    seen.add(roll.toLowerCase());
+    if (rowGcRoll) seenGc.add(rowGcRoll.toLowerCase());
     const st = {
       id: `ST-${++db().counters.student}`,
       name: String(b.name).trim(),
@@ -4164,7 +4170,7 @@ app.post('/api/teachers', ah(async (req, res) => {
      previously had no password check at all). */
   const teacherPwErr = staffPasswordError(b.password);
   if (teacherPwErr) return res.status(400).json({ ok: false, error: teacherPwErr });
-  if (db().teachers.some((t) => t.teacherId === String(b.teacherId).trim()))
+  if (db().teachers.some((t) => eqCI(t.teacherId, b.teacherId)))
     return res.status(400).json({ ok: false, error: 'A teacher with this Teacher ID already exists' });
   const assignments = validAssignments(b.assignments);
   if (assignments === null) return res.status(400).json({ ok: false, error: 'Invalid assignments — each assignment needs a department, session and shift.' });
@@ -4496,6 +4502,62 @@ app.post('/api/subjects', ah(async (req, res) => {
   await addAudit({ type: 'subject-create', ...auditActor(req), reason: `Subject created: ${name} (${department})${sub && sub.shared ? ' — shared/common subject' : ''}` });
   store.persist();
   res.json({ ok: true, subject: sub });
+}));
+
+/* Admin/HOD redesign (2026-12-19): dedicated Subject Catalogue API.
+   The catalogue page reads ONLY subject records from here — never
+   students. Server-side search/filter/sort/pagination + summary.
+   HOD is college-wide full admin (owner rule), so requireAdmin
+   covers HOD; teachers/students are refused server-side. */
+app.get('/api/subjects', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const all = db().subjects || [];
+  const q = String(req.query.search || '').trim().toLowerCase();
+  const type = String(req.query.type || '').trim();
+  const status = String(req.query.status || '').trim();
+  let rows = all.filter((x) =>
+    (!q || `${x.name || ''} ${x.code || ''}`.toLowerCase().includes(q)) &&
+    (!type || (x.subjectType || 'Theory') === type) &&
+    (!status || (status === 'active' ? x.active !== false : x.active === false)));
+  const sort = ['name', 'code', 'creditHours'].includes(req.query.sort) ? req.query.sort : 'name';
+  const dir = req.query.order === 'desc' ? -1 : 1;
+  rows = [...rows].sort((a, b) => dir * (sort === 'creditHours'
+    ? (Number(a.creditHours) || 0) - (Number(b.creditHours) || 0)
+    : String(a[sort] || '').localeCompare(String(b[sort] || ''))));
+  const pageSize = Math.min(100, Math.max(5, parseInt(req.query.pageSize, 10) || 25));
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const total = rows.length;
+  res.json({ ok: true, total, page, pageSize,
+    summary: { total: all.length, active: all.filter((x) => x.active !== false).length,
+      inactive: all.filter((x) => x.active === false).length,
+      theory: all.filter((x) => (x.subjectType || 'Theory') === 'Theory').length,
+      practicalLab: all.filter((x) => ['Practical', 'Lab', 'Both'].includes(x.subjectType)).length },
+    subjects: rows.slice((page - 1) * pageSize, page * pageSize) });
+}));
+
+/* Archive/restore: referenced subjects are never hard-deleted here;
+   archiving keeps history/timetable references intact. */
+app.post('/api/subjects/:id/archive', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const sub = (db().subjects || []).find((x) => x.id === req.params.id);
+  if (!sub) return res.status(404).json({ ok: false, error: 'Subject not found.' });
+  const archive = !(req.body && req.body.restore === true);
+  sub.active = !archive;
+  sub.archivedAt = archive ? new Date().toISOString() : null;
+  sub.updatedAt = new Date().toISOString();
+  await addAudit({ type: archive ? 'subject-archive' : 'subject-restore', ...auditActor(req),
+    reason: `Subject ${archive ? 'archived' : 'restored'}: ${sub.name}${sub.code ? ` (${sub.code})` : ''}` });
+  store.persist();
+  res.json({ ok: true, subject: sub });
+}));
+
+/* Promotion history for the dedicated Student Promotion page —
+   read from the append-only audit trail. */
+app.get('/api/classes/promotion-history', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const all = await records.listAudit().catch(() => []);
+  const rows = (all || []).filter((r) => r.type === 'class-semester-promotion').slice(-50).reverse();
+  res.json({ ok: true, history: (rows || []).map((r) => ({ id: r.id, at: r.at, actorName: r.actorName || '', count: r.count ?? null, reason: r.reason || '' })) });
 }));
 
 /* ----------------------------- Settings ----------------------------- */
@@ -12173,7 +12235,7 @@ app.put('/api/students/:id', ah(async (req, res) => {
     if (field === 'semester' && !SEMESTER_VALUES.includes(v)) {
       return res.status(400).json({ ok: false, error: `Invalid semester "${v}" — use one of ${SEMESTER_VALUES.join(', ')}.` });
     }
-    if (field === 'collegeRoll' && v !== st.collegeRoll && db().students.some((x) => x.id !== st.id && x.collegeRoll === v)) {
+    if (field === 'collegeRoll' && v !== st.collegeRoll && db().students.some((x) => x.id !== st.id && eqCI(x.collegeRoll, v))) {
       return res.status(409).json({ ok: false, error: `College Roll No. ${v} is already registered to another student.` });
     }
     if (v !== String(st[field] ?? '')) { changes.push({ field, from: st[field] ?? '', to: v }); st[field] = v; }
@@ -13199,7 +13261,7 @@ app.post('/api/admin/demo-data/seed', ah(async (req, res) => {
       for (let i = 0; i < 2; i++) {
         seq++;
         const roll = String(990000 + seq);
-        if ((db().students || []).some((x) => x.collegeRoll === roll)) { bump(existing, 'students'); continue; }
+        if ((db().students || []).some((x) => eqCI(x.collegeRoll, roll))) { bump(existing, 'students'); continue; }
         db().counters.student = (db().counters.student || 0) + 1;
         db().students.push({
           id: `ST-${db().counters.student}`, name: `Demo Student ${String(seq).padStart(3, '0')}`,

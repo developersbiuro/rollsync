@@ -112,16 +112,16 @@ test('ID cards PDF: admin bulk+single, teacher refused, audit logged', async () 
 test('sidebar source: exact groups, removed items absent, Announcements label', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../client/src/App.jsx'), 'utf8');
   for (const label of [
-    'Faculty & Department Management', 'HOD Management', 'Teacher Management', 'Student Registration',
-    'Academic Setup', 'Subject Catalogue', 'Timetable Management',
-    'Attendance Corrections', 'Dynamic QR Sessions', 'Lectures', 'Attendance Records', 'QR Cards', 'Leave Requests',
+    'Departments & Programs', 'HOD Management', 'Teacher Management', 'Student Management',
+    'Academic Sessions & Semesters', 'Subject Catalogue', 'Timetable & Classrooms', 'Student Promotion', 'Examination Management',
+    'Corrections & Exceptions', 'Dynamic QR Sessions (Fallback)', 'Lectures', 'Attendance Records', 'QR Cards (Fallback)', 'Leave Requests',
     'Reports & Exports', 'Announcements', 'Notifications', 'Audit Logs',
-    'Settings', 'User Roles & Permissions', 'My Profile',
+    'Settings', 'Roles & Permissions', 'My Profile',
   ]) assert.ok(src.includes(`label: '${label}'`), `missing nav label ${label}`);
   for (const gone of ["label: 'Fingerprint", "label: 'Mark Attendance'", "label: 'Teacher Attendance'", "label: 'News'", "label: 'Subject Offerings'", "label: 'Teaching Assignments'"]) {
     assert.ok(!src.includes(gone), `nav should not contain ${gone}`);
   }
-  for (const group of ["group: 'People'", "group: 'Academics'", "group: 'Attendance'", "group: 'Reports & Communication'", "group: 'System'"]) {
+  for (const group of ["group: 'People Management'", "group: 'Academic Management'", "group: 'Attendance Management'", "group: 'Reports & Communication'", "group: 'System'"]) {
     assert.ok(src.includes(group), `missing group ${group}`);
   }
 });

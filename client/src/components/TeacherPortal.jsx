@@ -1261,7 +1261,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
   useEffect(() => {
     if (!preset) return;
     /* Phase 9A: never preset a teacher into the subject/teacher forms. */
-    if (preset.kind && (role === 'admin' || preset.kind === 'student')) setKind(preset.kind);
+    setKind('student'); /* dedicated Student Management page — never subject/teacher forms */
     if (preset.search !== undefined) setFilter(preset.search || '');
   }, [preset]);
 
@@ -1398,16 +1398,8 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
 
   return (
     <div className="card">
-      <h3>Register <HelpButton guide="register" /></h3>
-      <div className="tabs">
-        {/* Teacher accounts AND subjects are created by the Admin only
-            (Phase 9A — server-enforced too). Teachers register students
-            (when permitted) and see their assigned subjects under
-            My Subjects. */}
-        {(isAdmin ? ['student', 'teacher', 'subject'] : ['student']).map((k) => (
-          <button key={k} className={kind === k ? 'active' : ''} onClick={() => setKind(k)}>{k[0].toUpperCase() + k.slice(1)}</button>
-        ))}
-      </div>
+      <h3>Student Management <HelpButton guide="register" /></h3>
+      <p className="muted">Register and manage students only. Teachers are managed under Teacher Management, subjects under Subject Catalogue, and semester promotion under Student Promotion.</p>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       {kind === 'student' && !canRegister ? (
@@ -1517,7 +1509,6 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             />
         </Modal>
       )}
-      <PromoteClassPanel data={data} refresh={refresh} isAdmin={isAdmin} teacher={teacher} />
       {isSuperAdmin && deleteRequests.some((r) => r.status === 'Pending') && (
         <div style={{ background: '#fff7e6', border: '1px solid #f0d9a0', borderRadius: 10, padding: 12, margin: '14px 0' }}>
           <b>Student Delete Requests — Approval Needed ({deleteRequests.filter((r) => r.status === 'Pending').length})</b>

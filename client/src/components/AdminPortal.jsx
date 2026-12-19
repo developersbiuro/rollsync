@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { HelpButton } from './Help.jsx';
 import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
-import { Dashboard, Register, QrCards, Leaves, Scanner, LecturesView, ChangePassword } from './TeacherPortal.jsx';
+import { Dashboard, Register, QrCards, Leaves, Scanner, LecturesView, ChangePassword, PromoteClassPanel } from './TeacherPortal.jsx';
+const SubjectCatalogue = lazy(() => import('./SubjectCatalogue.jsx').then((m) => ({ default: m.SubjectCatalogue })));
 import { todayLocal } from './Dashboard.jsx';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 const AdminTeacherLeaveQueue = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.AdminTeacherLeaveQueue })));
@@ -946,7 +947,7 @@ const ACADEMIC_KIND_META = [
   { kind: 'sessions', label: 'Sessions' },
   { kind: 'semesters', label: 'Semesters' },
   { kind: 'shifts', label: 'Shifts' },
-  { kind: 'subjects', label: 'Subjects' },
+  /* Subjects have their own dedicated Subject Catalogue page — no duplicate tab here. */
   { kind: 'groups', label: 'Class Groups' },
   { kind: 'rooms', label: 'Rooms' },
   { kind: 'periodTemplates', label: 'Period Templates' },
@@ -2343,6 +2344,33 @@ function ResponsibilitiesCard({ data, refresh }) {
   );
 }
 
+
+/* Dedicated Student Promotion page (Academic Management) — moved out
+   of the old mixed Register/Subject screen. Cycle guidance + the
+   existing preview/confirm workflow + promotion history (audit). */
+function StudentPromotionPage({ data, refresh }) {
+  const [history, setHistory] = useState([]);
+  useEffect(() => { api.get('/api/classes/promotion-history').then((r) => setHistory(r.history || [])).catch(() => {}); }, []);
+  return (
+    <div>
+      <div className="card">
+        <h3 style={{ marginBottom: 4 }}>Student Semester Promotion</h3>
+        <p className="muted" style={{ marginTop: 0 }}>Promote eligible enrolled students to their next semester while preserving previous academic and attendance history. The college runs four semesters at a time — Odd cycle: 1st, 3rd, 5th, 7th · Even cycle: 2nd, 4th, 6th, 8th. Preview first, review exceptions, then confirm. Deactivated students are never promoted automatically.</p>
+        <PromoteClassPanel data={data} refresh={refresh} isAdmin />
+      </div>
+      <div className="card">
+        <h3>Promotion History</h3>
+        {history.length === 0 ? <p className="muted">No class promotion has been recorded yet.</p> : (
+          <div className="table-wrap"><table><thead><tr><th>Date</th><th>Promoted By</th><th>Students</th><th>Detail</th></tr></thead>
+            <tbody>{history.map((h) => (
+              <tr key={h.id}><td>{h.at ? new Date(h.at).toLocaleString() : '—'}</td><td>{h.actorName || '—'}</td><td>{h.count ?? '—'}</td><td>{h.reason}</td></tr>
+            ))}</tbody></table></div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPortal({ data, refresh, tab = 'dashboard', preset = null, goTo, admin }) {
   const [epoch, setEpoch] = useState(0);
   const [msg, setMsg] = useState('');
@@ -2395,7 +2423,9 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'digital-devices' && <AdminDigitalDevices />}
       {tab === 'teachers' && (<><TeacherManagement data={data} refresh={refresh} goTo={goTo} /><ResponsibilitiesCard data={data} refresh={refresh} /></>)}
       {tab === 'hods' && <HodManagement data={data} />}
-      {tab === 'register' && <Register data={data} refresh={refresh} role="admin" preset={preset} />}
+      {(tab === 'students' || tab === 'register') && <Register data={data} refresh={refresh} role="admin" preset={preset} />}
+      {tab === 'subjects' && <SubjectCatalogue refresh={refresh} />}
+      {tab === 'promotion' && <StudentPromotionPage data={data} refresh={refresh} />}
       {tab === 'lectures' && <LecturesView data={data} />}
       {tab === 'timetable' && (<><TimetableManagement data={data} /><TimetableBuilder data={data} /><HolidaysCard /></>)}
       {tab === 'examination' && <AdminExamination data={data} />}
