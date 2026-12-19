@@ -1641,13 +1641,27 @@ test('phase4 lifecycle: Scheduled → Open → Closed → correction → reopen,
   assert.equal(corrEntry.closedLectureCorrection, true, 'flagged as a closed-lecture correction');
   assert.ok(audit.json.audit.some((a) => a.type === 'lecture-open' && a.lectureId === lec.id));
   assert.ok(audit.json.audit.some((a) => a.type === 'lecture-close' && a.lectureId === lec.id));
-  // Reopen: teacher cannot (admin only), admin without reason → 400, with reason → 200 Open again
-  assert.equal((await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.t101, body: { reason: 'please' } })).status, 403);
+  // Reopen (owner 2026-12-19): assigned teacher CAN reopen the same
+  // day until 23:59 PKT; another teacher cannot; reason required.
+  assert.equal((await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.t102, body: { reason: 'please' } })).status, 403);
+  // After 23:59 PKT on the close day the teacher cannot reopen.
+  const records = require('../src/records');
+  await records.updateLecture(lec.id, { closedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() });
+  const tooLate = await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.t101, body: { reason: 'please' } });
+  assert.equal(tooLate.status, 403, JSON.stringify(tooLate.json));
+  assert.equal(tooLate.json.code, 'REOPEN_DEADLINE_PASSED');
+  await records.updateLecture(lec.id, { closedAt: new Date().toISOString() });
+  assert.equal((await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.t101, body: {} })).status, 400);
+  const teacherReopened = await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.t101, body: { reason: 'Closed by mistake, students still checking in' } });
+  assert.equal(teacherReopened.status, 200, JSON.stringify(teacherReopened.json));
+  assert.equal(teacherReopened.json.lecture.status, 'Open');
+  // Close again, then Admin/HOD path still works with a reason.
+  assert.equal((await req('POST', `/api/lectures/${lec.id}/close`, { token: tokens.t101, body: { confirm: true } })).status, 200);
   assert.equal((await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.admin, body: {} })).status, 400);
   const reopened = await req('POST', `/api/lectures/${lec.id}/reopen`, { token: tokens.admin, body: { reason: 'Register was closed early by mistake' } });
   assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
   assert.equal(reopened.json.lecture.status, 'Open');
-  assert.equal(reopened.json.lecture.reopenHistory.length, 1);
+  assert.equal(reopened.json.lecture.reopenHistory.length, 2);
   // Marking works again after reopen (ST-3 corrects the Absent recorded at close)
   const m3 = await req('POST', '/api/attendance/mark', { token: tokens.t101, body: markBody({ studentId: 'ST-3', status: 'Present', reason: 'Was marked Absent at close; actually present' }) });
   assert.equal(m3.status, 200, JSON.stringify(m3.json));

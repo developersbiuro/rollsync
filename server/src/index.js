@@ -280,6 +280,15 @@ function attendanceEditDeadline(lecture) {
 function teacherEditLocked(req, lecture) {
   return req.actor.role === 'teacher' && !attendanceEditDeadline(lecture).editableToday;
 }
+/* Owner 2026-12-19: teacher opens attendance, closes it, may REOPEN
+   the same day until 23:59:59 Asia/Karachi; after that teacher
+   reopen is refused server-side (Admin/HOD correction path). */
+function lectureReopenDeadline(lecture) {
+  const closedDate = pktDateOf(lecture && lecture.closedAt);
+  const openedDate = pktDateOf(lecture && lecture.openedAt);
+  const day = closedDate || openedDate || (lecture && lecture.date) || todayStr();
+  return { reopenDate: day, deadline: `${day} 23:59:59 Asia/Karachi`, canReopenToday: day >= todayStr() };
+}
 const inScope = (x, f) =>
   (!f.department || x.department === f.department) &&
   (!f.session || x.session === f.session) &&
@@ -4931,7 +4940,8 @@ async function creditHourPlan(q = {}) {
    ad hoc by the marking flow. Lecture lifecycle:
      Scheduled → Open → Closed        (+ Cancelled from Scheduled/Open)
    Attendance is accepted only while a lecture is Open. A Closed
-   lecture reopens only by the Super Admin, with a reason. Cancelled
+   lecture reopens by its teacher the same day until 23:59 PKT
+   (Admin/HOD anytime), with a reason. Cancelled
    and not-yet-held Scheduled lectures never count in attendance
    percentages (see stats.js). */
 
@@ -6602,7 +6612,7 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
     const total = db().students.filter((x) => stats.sameScope(l, x)).length;
     const counts = { present: 0, late: 0, absent: 0, leave: 0 };
     recs.forEach((r) => { const k = String(r.status || '').toLowerCase(); if (k in counts) counts[k]++; });
-    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l) });
+    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l), reopenDeadline: lectureReopenDeadline(l) });
   }
   const allMine = (await records.listLectures()).filter((l) => !teacherId || l.teacherId === teacherId);
   const summary = {
@@ -6646,7 +6656,7 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
     const automaticAttendance = await daEnsureAutomaticSession(req, lecture, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: daParseRadius((req.body || {}).radiusM).radiusM });
     return res.json({ ok: true, lecture, alreadyOpen: true, automaticAttendance });
   }
-  if (status === 'Closed') return res.status(409).json({ ok: false, error: 'Lecture closed — only the Super Admin can reopen it.' });
+  if (status === 'Closed') return res.status(409).json({ ok: false, code: 'LECTURE_CLOSED', error: 'Lecture is closed — use Reopen (same day until 11:59 PM) or submit an Attendance Correction Request for Admin/HOD approval.' });
   if (status === 'Cancelled') return res.status(409).json({ ok: false, error: 'Lecture cancelled — it cannot be opened.' });
   const updated = await records.updateLecture(lecture.id, {
     status: 'Open', openedBy: req.actor.id, openedByName: req.actor.name, openedAt: new Date().toISOString(),
@@ -6754,9 +6764,12 @@ app.post('/api/lectures/:id/cancel', ah(async (req, res) => {
 
 app.post('/api/lectures/:id/reopen', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
-  const lecture = await records.getLectureById(req.params.id);
-  if (!lecture) return res.status(404).json({ ok: false, error: 'Lecture not found' });
+  if (!requireStaff(req, res)) return;
+  const lecture = await loadLectureForAction(req, res);
+  if (!lecture) return;
+  if (req.actor.role === 'teacher' && !lectureReopenDeadline(lecture).canReopenToday) {
+    return res.status(403).json({ ok: false, code: 'REOPEN_DEADLINE_PASSED', error: `Reopen time ended at ${lectureReopenDeadline(lecture).deadline}. A closed lecture can only be reopened the same day until 11:59 PM — submit an Attendance Correction Request for Admin/HOD approval.` });
+  }
   const reason = String((req.body || {}).reason || '').trim();
   if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required to reopen a closed lecture.' });
   const status = lectureStatus(lecture);

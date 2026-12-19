@@ -129,7 +129,7 @@ export default function AttendanceRegister({ teacher = null }) {
           <p className="muted" style={{ marginTop: 10 }}>
             <b>{h.institution}</b><br />
             {h.subjectCode ? `${h.subjectCode} — ` : ''}{h.subject} · {h.department}{h.programme ? ` · ${h.programme}` : ''}{h.semester ? ` · ${h.semester} Semester` : ''} · Session {h.session} · {h.shift}<br />
-            {h.day}, {h.date}{h.period ? ` · Period ${h.period}` : ''}{h.startTime ? ` · ${h.startTime}–${h.endTime}` : ''}{h.room ? ` · Room ${h.room}` : ''} · {h.group} · Teacher: {h.teacher} · <span className={`chip ${chip(h.status === 'Open' ? 'Present' : h.status === 'Closed' ? 'Late' : 'none')}`}>{h.status}</span>
+            {h.day}, {h.date}{h.period ? ` · Period ${h.period}` : ''}{h.startTime ? ` · ${h.startTime}–${h.endTime}` : ''}{h.room ? ` · Room ${h.room}` : ''}{h.group && h.group !== 'Whole class' ? ` · Group ${h.group}` : ''} · Teacher: {h.teacher} · <span className={`chip ${chip(h.status === 'Open' ? 'Present' : h.status === 'Closed' ? 'Late' : 'none')}`}>{h.status}</span>
             <br />Editing deadline: {reg.editDeadline.deadline} — {reg.canEdit ? 'you can edit today with a reason.' : 'direct editing is locked; use a correction request.'}
           </p>
         )}
@@ -137,11 +137,10 @@ export default function AttendanceRegister({ teacher = null }) {
         {s && <p><b>Total {s.total}</b> · Present {s.present} · Late {s.late} · Absent {s.absent} · Leave {s.leave + s.excused} · Pending verification {s.pending} · Not marked {s.notMarked}</p>}
         {reg && (rows.length === 0 ? <p className="muted">No students match.</p> : (
           <div className="tbl-wrap"><table>
-            <thead><tr><th>No.</th><th>Roll No.</th><th>Student</th><th>Group</th><th>Check-in</th><th>Status</th><th>Verification</th><th className="no-print">Change (reason required)</th></tr></thead>
+            <thead><tr><th>No.</th><th>Roll No.</th><th>Student</th><th>Check-in</th><th>Status</th><th>Verification</th><th className="no-print">Change (reason required)</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.studentId}>
                 <td>{r.no}</td><td>{r.collegeRoll}</td><td><b>{r.name}</b>{!r.active && <span className="muted"> (deactivated)</span>}</td>
-                <td>{r.group}</td>
                 <td>{r.checkInTime ? new Date(r.checkInTime).toLocaleTimeString('en-GB', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                 <td><span className={`chip ${chip(r.status)}`}>{r.status}</span>{r.source && <><br /><span className="muted">{r.source}</span></>}</td>
                 <td>{r.verification}{r.remarks && <><br /><span className="muted">{r.remarks}</span></>}</td>
@@ -220,7 +219,7 @@ export default function AttendanceRegister({ teacher = null }) {
       {detail && (
         <Modal title={`${detail.name} (${detail.collegeRoll})`} onClose={() => setDetail(null)}>
           <p><b>Status:</b> {detail.status} · <b>Verification:</b> {detail.verification}</p>
-          <p className="muted">Group: {detail.group}{detail.checkInTime ? ` · Check-in: ${new Date(detail.checkInTime).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' })}` : ''}{detail.source ? ` · Source: ${detail.source}` : ''}</p>
+          <p className="muted">{detail.group && detail.group !== 'Whole class' ? `Group: ${detail.group}` : ''}{detail.checkInTime ? ` · Check-in: ${new Date(detail.checkInTime).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' })}` : ''}{detail.source ? ` · Source: ${detail.source}` : ''}</p>
           {detail.student && <p className="muted">{[detail.student.department, detail.student.program, detail.student.session, detail.student.semester ? `${detail.student.semester} Semester` : '', detail.student.shift].filter(Boolean).join(' · ')}</p>}
           {detail.remarks && <p><b>Remarks:</b> {detail.remarks}</p>}
           <button type="button" className="btn small" onClick={() => setDetail(null)}>Close</button>

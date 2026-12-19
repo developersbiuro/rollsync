@@ -751,14 +751,13 @@ function LifecycleLectures({ teacher = null, data = null }) {
         <div key={`${g.date}|${g.shift}`} style={{ marginTop: 14 }}>
           <h4 style={{ margin: '0 0 6px' }}>{g.shift ? `${g.shift} — ` : ''}{g.date}</h4>
           <div className="tbl-wrap">
-            <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Group</th><th>Room</th>{isAdmin && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
+            <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th>{isAdmin && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
               <tbody>{g.lectures.map((l, i) => (
                 <tr key={l.id}>
                   <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
                   <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
-                  <td>{l.department}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : ''].filter(Boolean).join(' · ')}</span></td>
-                  <td>{l.groupName ? `Group ${l.groupName}` : 'Whole class'}</td>
+                  <td>{l.department}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
                   <td>{l.room || '—'}</td>
                   {isAdmin && <td>{l.teacherName}</td>}
                   <td>{l.marked}/{l.total}</td>
@@ -769,7 +768,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
-                    {isAdmin && l.status === 'Closed' && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
+                    {l.status === 'Closed' && (isAdmin || (l.reopenDeadline && l.reopenDeadline.canReopenToday)) && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && (
                       <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6, alignItems: 'center' }}>
                         <select value={reassignTo[l.id] || ''} onChange={(e) => setReassignTo((m) => ({ ...m, [l.id]: e.target.value }))} aria-label="New teacher for this lecture">
@@ -1949,11 +1948,11 @@ export function Scanner({ data, teacher }) {
     const unmarked = roster.filter((s) => !s.status && s.active !== false).length;
     try {
       if (unmarked > 0) {
-        if (!window.confirm(`Close this lecture?\n\n${unmarked} student(s) are not marked yet. They will be marked ABSENT as part of this close.\n\nAfter closing, marking is locked — only corrections with a reason (audit-logged) are possible, and only the Super Admin can reopen the lecture.\n\nContinue?`)) return;
+        if (!window.confirm(`Close this lecture?\n\n${unmarked} student(s) are not marked yet. They will be marked ABSENT as part of this close.\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
         await api.post(`/api/lectures/${lecture.id}/close`, { markRemainingAbsent: true });
         setStatus(`✔ Lecture closed — ${unmarked} unmarked student(s) marked Absent.`);
       } else {
-        if (!window.confirm(`Close this lecture?\n\nAfter closing, marking is locked — only corrections with a reason (audit-logged) are possible, and only the Super Admin can reopen the lecture.\n\nContinue?`)) return;
+        if (!window.confirm(`Close this lecture?\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
         await api.post(`/api/lectures/${lecture.id}/close`, {});
         setStatus('✔ Lecture closed.');
       }
@@ -2105,7 +2104,7 @@ export function Scanner({ data, teacher }) {
               {lecStatus === 'Scheduled' && <button className="btn small green" onClick={openLecture}>Open Lecture</button>}
               {lecStatus === 'Open' && <button className="btn small red" onClick={closeLecture}>Close Lecture</button>}
               {lecStatus === 'Scheduled' && <span className="muted">Open the lecture to start marking — marking is refused while it is Scheduled.</span>}
-              {lecStatus === 'Closed' && <span className="muted">Marking is locked. A marked student's status can still be corrected with a reason (audit-logged); only the Super Admin can reopen this lecture.</span>}
+              {lecStatus === 'Closed' && <span className="muted">Marking is locked. You can reopen this lecture today until 11:59 PM; after that use an Attendance Correction Request for Admin/HOD approval.</span>}
               {lecStatus === 'Cancelled' && <span className="muted">This lecture was cancelled{lecture.cancelReason ? `: ${lecture.cancelReason}` : ''} — it does not count in attendance.</span>}
             </div>
           )}
