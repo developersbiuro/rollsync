@@ -14,6 +14,7 @@ import { MyTimetable } from './TimetableBuilder.jsx';
 import PhoneInput from './PhoneInput.jsx';
 import { PhotoPicker, useStudentPhoto } from './StudentPhoto.jsx';
 import { formatPkPhone } from '../phone.js';
+const StudentExamSlips = lazyWithRetry(() => import('./Examination.jsx').then((m) => ({ default: m.StudentExamSlips })));
 
 
 function StudentNotifications() {
@@ -639,6 +640,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
             <RecentActivity items={recentActivity} onViewAll={() => goTo && goTo('attendance')} />
           </div>
           <LatestNews goTo={goTo} />
+          <Suspense fallback={null}><StudentExamSlips compact goTo={goTo} /></Suspense>
           <div className="card">
             <h3>Subject-wise Attendance</h3>
             <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Attended</th><th>%</th></tr></thead>
@@ -677,7 +679,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'fingerprint' && <FingerprintStudent />}
       {tab === 'news' && <NewsSection />}
       {tab === 'notifications' && (<div><StudentNotifications /><NewsSection /></div>)}
-      {(tab === 'academics' || tab === 'subjects' || tab === 'semester') && <StudentAcademics />}
+      {(tab === 'academics' || tab === 'subjects' || tab === 'semester') && (<div><StudentAcademics /><Suspense fallback={<div className="card">Loading…</div>}><StudentExamSlips /></Suspense></div>)}
       {tab === 'security' && <StudentSecurity />}
       {tab === 'timetable' && <MyTimetable role="student" />}
 

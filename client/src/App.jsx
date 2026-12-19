@@ -61,6 +61,7 @@ const NAV = {
     { id: 'academic', tab: 'academic', label: 'Academic Setup', icon: 'sliders', group: 'Academics' },
     { id: 'subjects', tab: 'register', kind: 'subject', label: 'Subject Catalogue', icon: 'book', group: 'Academics' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable Management', icon: 'calendar', group: 'Academics' },
+    { id: 'examination', tab: 'examination', label: 'Examination', icon: 'file', group: 'Academics' },
     { id: 'digital-devices', tab: 'digital-devices', label: 'Digital Check-in & Devices', icon: 'checkCircle', group: 'Attendance' },
     { id: 'corrections', tab: 'corrections', label: 'Attendance Corrections', icon: 'checkCircle', group: 'Attendance' },
     { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions (Fallback)', icon: 'qr', group: 'Attendance' },

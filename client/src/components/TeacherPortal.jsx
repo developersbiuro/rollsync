@@ -15,6 +15,7 @@ import { leaveMessage, senderName } from '../whatsapp.js';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 import { NewsSection, LatestNews } from './News.jsx';
 const MyTimetable = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.MyTimetable })));
+const TeacherExamThresholds = lazy(() => import('./Examination.jsx').then((m) => ({ default: m.TeacherExamThresholds })));
 const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintTeacher })));
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
@@ -2681,6 +2682,7 @@ export function MyClasses({ teacher, data, preset = null }) {
   return (
     <div>
     <DeviceApprovals />
+    <Suspense fallback={<div className="card">Loading…</div>}><TeacherExamThresholds teacher={teacher} data={data} /></Suspense>
     <div className="card">
       <h3>My Classes <HelpButton guide="myClasses" /></h3>
       <p className="muted">Every class you teach — with its exact scope, subjects and student count.</p>

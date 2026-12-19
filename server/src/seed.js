@@ -484,7 +484,8 @@ function buildSeed({ demoAccounts = true } = {}) {
       audit: [], timetable: [], holidays: [], academic: emptyAcademic.academic,
       exports: [], notifications: [], disputes: [], adminResetRequests: [], news: [],
       offerings: [], faculties: [], teachingAssignments: [],
-      settings: { defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
+      examEvents: [], examThresholds: [], examSlips: [],
+      settings: { examCycle: { oddSemesters: [1,3,5,7], evenSemesters: [2,4,6,8], thresholdMin: 60, thresholdMax: 90, defaultThreshold: 75 }, defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
       counters: { student: 0, subject: subjects.length, lecture: 0, attendance: 0, leave: 0, audit: 0, export: 0, academic: emptyTemplates.counter, timetable: 0, notification: 0, dispute: 0, holiday: 0, adminResetRequest: 0, news: 0, offering: 0, teachingAssignment: 0, faculty: 0, responsibility: 0 },
       migrations: { periodTemplatesV10A: new Date().toISOString(), periodTemplatesV10C: new Date().toISOString() },
     };
@@ -534,7 +535,8 @@ function buildSeed({ demoAccounts = true } = {}) {
        EMPTY — legacy checkbox scopes keep working untouched; new
        assignments are added by Admin/HOD or the demo seed. */
     teachingAssignments: [],
-    settings: { defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
+    examEvents: [], examThresholds: [], examSlips: [],
+    settings: { examCycle: { oddSemesters: [1,3,5,7], evenSemesters: [2,4,6,8], thresholdMin: 60, thresholdMax: 90, defaultThreshold: 75 }, defaulterThreshold: 75, lateCountsAsAttended: true, excludeApprovedLeave: true, whatsappAlertsEnabled: false, whatsappShortageTemplate: 'rollsync_attendance_shortage', whatsappWarningTemplate: 'rollsync_attendance_warning', workloadWarningAssignments: 6, designations: [...DEFAULT_DESIGNATIONS] },
     counters: { student: students.length, subject: subjects.length, lecture: lecSeq, attendance: attSeq, leave: leaves.length, audit: 0, export: 0, academic: seededTemplates.counter, timetable: 0, notification: 0, dispute: 0, holiday: 0, adminResetRequest: 0, news: 0, offering: 0, teachingAssignment: 0, faculty: 0, responsibility: 0 },
     /* Phase 10A stamp: the reference period templates were seeded
        with this dataset — migrate() must not re-seed them over an
