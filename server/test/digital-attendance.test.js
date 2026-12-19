@@ -110,8 +110,14 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(reg2.status, 202, JSON.stringify(reg2.json));
   assert.equal(reg2.json.device.status, 'Pending');
   const recoveryId = reg2.json.recoveryRequest.id;
-  assert.equal((await req('POST', `/api/digital-attendance/recovery/${recoveryId}/approve`, { token: teacher, body: {} })).status, 403);
-  const approved = await req('POST', `/api/digital-attendance/recovery/${recoveryId}/approve`, { token: admin, body: {} });
+  // Owner 2026-12-19: assigned teacher may approve own-class student;
+  // another teacher cannot, and only assigned teacher sees the request.
+  assert.equal((await req('POST', `/api/digital-attendance/recovery/${recoveryId}/approve`, { token: otherTeacher, body: {} })).status, 403);
+  const teacherList = await req('GET', '/api/digital-attendance/device-requests', { token: teacher });
+  assert.ok(teacherList.json.pendingDevices.some((d) => d.id === reg2.json.device.id));
+  const otherList = await req('GET', '/api/digital-attendance/device-requests', { token: otherTeacher });
+  assert.ok(!otherList.json.pendingDevices.some((d) => d.id === reg2.json.device.id));
+  const approved = await req('POST', `/api/digital-attendance/recovery/${recoveryId}/approve`, { token: teacher, body: {} });
   assert.equal(approved.status, 200, JSON.stringify(approved.json));
   assert.equal(approved.json.device.status, 'Active');
   const devices = await req('GET', '/api/digital-attendance/devices', { token: admin });
@@ -122,7 +128,7 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   const kDirect = newKey();
   const reg3 = await req('POST', '/api/digital-attendance/devices/register', { token: st1, body: { platform: 'android', publicKey: kDirect.publicPem, reason: 'New mobile' } });
   assert.equal(reg3.status, 202, JSON.stringify(reg3.json));
-  assert.equal((await req('POST', `/api/digital-attendance/devices/${reg3.json.device.id}/replacement/approve`, { token: teacher, body: {} })).status, 403);
+  assert.equal((await req('POST', `/api/digital-attendance/devices/${reg3.json.device.id}/replacement/approve`, { token: otherTeacher, body: {} })).status, 403);
   const direct = await req('POST', `/api/digital-attendance/devices/${reg3.json.device.id}/replacement/approve`, { token: admin, body: {} });
   assert.equal(direct.status, 200, JSON.stringify(direct.json));
   assert.equal(direct.json.device.status, 'Active');

@@ -228,6 +228,39 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
   );
 }
 
+
+/* Owner 2026-12-19: assigned teacher approves new-device replacement
+   for own-class students (Dashboard + My Classes, no new nav item). */
+export function DeviceApprovals() {
+  const [items, setItems] = useState(null);
+  const [msg, setMsg] = useState('');
+  const load = () => api.get('/api/digital-attendance/device-requests')
+    .then((r) => setItems(r.pendingDevices || [])).catch(() => setItems([]));
+  useEffect(() => { load(); }, []);
+  if (!items || items.length === 0) return null;
+  const act = async (dev, action) => {
+    if (!window.confirm(`${action === 'approve' ? 'Approve' : 'Reject'} new device for ${dev.studentName} (${dev.collegeRoll})?${action === 'approve' ? ' The old device will stop working for attendance.' : ''}`)) return;
+    try {
+      await api.post(`/api/digital-attendance/devices/${dev.id}/replacement/${action}`, {});
+      setMsg(`Device ${action}d for ${dev.studentName}.`); load();
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className="card" style={{ borderLeft: '4px solid var(--teal, #159b79)' }}>
+      <h3>New Device Approvals ({items.length})</h3>
+      <p className="muted">Students in your assigned classes who logged in on a new mobile. Approve to make the new mobile their attendance device (old mobile stops working), or Reject to keep the current device.</p>
+      {msg && <p className="muted">{msg}</p>}
+      {items.map((dev) => (
+        <div key={dev.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', borderTop: '1px dashed var(--line, #dde3ec)', padding: '10px 0' }}>
+          <span style={{ flex: '1 1 220px' }}><b>{dev.studentName}</b> <span className="muted">({dev.collegeRoll}) · {dev.platform || 'mobile'} · requested {dev.registeredAt ? new Date(dev.registeredAt).toLocaleString() : ''}</span></span>
+          <button type="button" className="btn small" onClick={() => act(dev, 'approve')}>Approve New Device</button>
+          <button type="button" className="btn small ghost" onClick={() => act(dev, 'reject')}>Reject</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ------------------------------ Dashboard ------------------------------ */
 /* Mockup-style home for staff: personalised hero + live clock, real-data
    stat cards, daily present-% chart, quick actions, today's lectures and
@@ -382,6 +415,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
         heading={isAdmin ? <>Welcome to <span>RollSync</span></> : <>Welcome back, <span>{teacher.name}</span></>}
         showReports={isAdmin} goTo={goTo}
       />
+      {!isAdmin && <DeviceApprovals />}
       <div className="stat-row">
         {isAdmin ? (
           <>
@@ -2645,6 +2679,8 @@ export function MyClasses({ teacher, data, preset = null }) {
     || String(a.programme || '').localeCompare(String(b.programme || ''))
     || String(a.session || '').localeCompare(String(b.session || '')));
   return (
+    <div>
+    <DeviceApprovals />
     <div className="card">
       <h3>My Classes <HelpButton guide="myClasses" /></h3>
       <p className="muted">Every class you teach — with its exact scope, subjects and student count.</p>
@@ -2685,6 +2721,7 @@ export function MyClasses({ teacher, data, preset = null }) {
           })()}
         </div>
       ))}
+    </div>
     </div>
   );
 }

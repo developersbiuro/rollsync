@@ -8911,6 +8911,7 @@ app.post('/api/digital-attendance/devices/register', daRegisterLock, ah(async (r
     };
     d.deviceRecoveryRequests.push(recovery);
     await daSecurityEvent(req, 'device-replacement-requested', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, reason: `Device replacement requested for ${student.name} (${student.collegeRoll}) — pending Admin/HOD review; current device stays active.` });
+    await notifyAssignedTeachers(student, { type: 'device-replacement', title: 'Device replacement requested', message: `${student.name} (${student.collegeRoll}) requested a new attendance device. Approve or reject it from your Dashboard / My Classes.`, relatedId: recovery.id });
     notifyStudent(student, { type: 'device-replacement', title: 'Device replacement requested', message: 'A new attendance device was requested for your account. It becomes active only after review; your current device stays active until then.', relatedId: recovery.id });
     store.persist();
     return res.status(202).json({ ok: true, device: daDeviceView(dev), recoveryRequest: recovery, pendingReview: true, message: 'New device recorded as Pending — an Admin/HOD must approve the replacement before it can mark attendance.' });
@@ -9025,18 +9026,40 @@ app.post('/api/digital-attendance/my-device/request', ah(async (req, res) => {
       : 'Replacement request sent. Log in on the new mobile so it is recorded as Pending; it becomes active only after Admin/HOD approval.' });
 }));
 
+
+/* Owner 2026-12-19: assigned teacher may approve/reject new-device
+   replacement for students in own assigned classes only; Admin/HOD all. */
+async function canReviewDeviceRequest(req, student) {
+  if (req.actor && req.actor.role === 'admin') return true;
+  if (!req.actor || req.actor.role !== 'teacher' || !student) return false;
+  return studentScopeAssigned(req.actor.record, student, await loadTeachingAssignments());
+}
+app.get('/api/digital-attendance/device-requests', ah(async (req, res) => {
+  if (!req.actor || !['admin','teacher'].includes(req.actor.role)) return res.status(403).json({ ok:false, error:'Forbidden.' });
+  const d = daData();
+  const tas = req.actor.role === 'teacher' ? await loadTeachingAssignments() : [];
+  const inScope = (studentId) => {
+    if (req.actor.role === 'admin') return true;
+    const st = db().students.find((x) => x.id === studentId);
+    return !!st && studentScopeAssigned(req.actor.record, st, tas);
+  };
+  const pendingDevices = d.studentDevices.filter((x) => x.status === 'Pending' && inScope(x.studentId)).map(daDeviceView);
+  const requests = d.deviceRecoveryRequests.filter((r) => r.status === 'Pending' && inScope(r.studentId));
+  res.json({ ok:true, pendingDevices, requests });
+}));
+
 /* Admin/HOD: approve/reject a Pending replacement device directly
    (covers Pending devices whose recovery request is missing). Atomic:
    old primary revoked + new device Active primary in one save. */
 app.post('/api/digital-attendance/devices/:id/replacement/:action', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
   const action = String(req.params.action || '');
   if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
   const d = daData();
   const newDev = d.studentDevices.find((x) => x.id === String(req.params.id || ''));
   if (!newDev) return res.status(404).json({ ok: false, error: 'Device not found.' });
   if (newDev.status !== 'Pending') return res.status(409).json({ ok: false, error: `This device is ${newDev.status}, not Pending.` });
+  if (!(await canReviewDeviceRequest(req, db().students.find((x) => x.id === newDev.studentId)))) return res.status(403).json({ ok: false, error: 'This student is not in your assigned classes — only the assigned teacher, Admin or HOD can approve this device.' });
   let recovery = d.deviceRecoveryRequests.find((r) => r.newDeviceId === newDev.id && r.status === 'Pending');
   if (!recovery) {
     d.counters.deviceRecovery = (d.counters.deviceRecovery || 0) + 1;
@@ -9058,7 +9081,6 @@ app.post('/api/digital-attendance/devices/:id/replacement/:action', ah(async (re
 }));
 app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
   /* Setup (device registration / geofence configuration) is allowed while the GPS flag is OFF, so the pilot can be prepared; check-in/sessions stay gated. */
   const action = String(req.params.action || '');
   if (!['approve', 'reject'].includes(action)) return res.status(400).json({ ok: false, error: 'Action must be approve or reject.' });
@@ -9066,6 +9088,7 @@ app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => 
   const recovery = d.deviceRecoveryRequests.find((x) => x.id === String(req.params.id || ''));
   if (!recovery) return res.status(404).json({ ok: false, error: 'Recovery request not found.' });
   if (recovery.status !== 'Pending') return res.status(409).json({ ok: false, error: `This request is already ${recovery.status}.` });
+  if (!(await canReviewDeviceRequest(req, db().students.find((x) => x.id === recovery.studentId)))) return res.status(403).json({ ok: false, error: 'This student is not in your assigned classes — only the assigned teacher, Admin or HOD can approve this device.' });
   recovery.status = action === 'approve' ? 'Approved' : 'Rejected';
   recovery.reviewedBy = req.actor.id; recovery.reviewedAt = new Date().toISOString();
   recovery.reviewComment = String((req.body || {}).comment || '').slice(0, 300);
