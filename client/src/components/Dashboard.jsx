@@ -296,7 +296,7 @@ export function TodayLectures({ lectures, onViewAll, title = "Today's Lectures" 
                   <td className="muted">#{i + 1}</td>
                   <td><b>{l.subject}</b></td>
                   <td>{l.teacherName || '—'}</td>
-                  <td className="muted">{l.department} • {l.shift}</td>
+                  <td className="muted">{departmentShort(l.department)} • {l.shift}</td>
                   <td>{l.marked}/{l.total}</td>
                   <td><span className={`pill ${pillKind(l.status)}`}><span className="pill-dot" />{l.status}</span></td>
                 </tr>

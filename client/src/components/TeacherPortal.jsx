@@ -4,7 +4,7 @@ import { Modal, PaginationControls } from './ui.jsx';
 /* Perf: jsQR (~130 KB) loads only when the scanner opens. */
 let jsQRPromise = null;
 const loadJsQR = () => (jsQRPromise ||= import('jsqr').then((m) => m.default));
-import { api, DEPARTMENTS, SESSIONS, SHIFTS, PROGRAMS, DEFAULT_PROGRAM, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, semesterMaxForProgramme, fixSemesterFor } from '../api.js';
+import { api, departmentShort, DEPARTMENTS, SESSIONS, SHIFTS, PROGRAMS, DEFAULT_PROGRAM, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, semesterMaxForProgramme, fixSemesterFor } from '../api.js';
 const QrCard = lazy(() => import('./QrCard.jsx'));
 import LeaveLetter, { LeaveDocumentButton } from './LeaveLetter.jsx';
 import WhatsAppButton from './WhatsAppButton.jsx';
@@ -137,7 +137,7 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
                 {(data.teachers || []).map((t) => (
                   <React.Fragment key={t.teacherId}>
                     <tr onClick={() => setOpen(open === t.teacherId ? '' : t.teacherId)} style={{ cursor: 'pointer' }}>
-                      <td><strong>{t.name}</strong><div className="muted">{t.department}</div></td>
+                      <td><strong>{t.name}</strong><div className="muted" title={t.department}>{departmentShort(t.department)}</div></td>
                       <td>{t.entries.length}</td>
                       <td><strong>{t.eligible ? `${t.percentage}%` : '—'}</strong>{t.eligible ? <div className="muted">{t.attended}/{t.eligible}</div> : null}</td>
                       <td>{open === t.teacherId ? '▾' : '▸'}</td>
@@ -781,7 +781,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                   <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
                   <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
-                  <td>{l.department}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
+                  <td title={l.department}>{departmentShort(l.department)}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
                   <td>{l.room || '—'}</td>
                   {isAdmin && !isHod && <td>{l.teacherName}</td>}
                   <td>{l.marked}/{l.total}</td>
@@ -1047,7 +1047,7 @@ export function CsvImport({ data, refresh, onDone }) {
               <tbody>{preview.map((p) => (
                 <tr key={p.row} style={p.ok ? {} : { background: '#fef2f2' }}>
                   <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll || '—'}</td><td>{p.values.email}</td>
-                  <td>{p.values.department}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td>
+                  <td title={p.values.department}>{departmentShort(p.values.department)}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td>
                   <td>{p.ok ? <span className="chip present">Ready</span> : <span className="chip absent">{p.error}</span>}</td>
                 </tr>))}
               </tbody></table>
@@ -1556,7 +1556,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
         <tbody>{shownStudents.map((s) => (
           <tr key={s.id} style={s.active === false ? { opacity: 0.65 } : {}}>
             <td><StudentAvatar student={s} /><b>{s.name}</b><br /><span className="muted">{formatPkPhone(s.phone)}</span></td>
-            <td>{s.collegeRoll}</td><td>{s.gcRoll || '—'}</td><td>{s.department}</td><td>{s.program || DEFAULT_PROGRAM}</td><td>{s.semester || '7th'}</td><td>{s.session}</td><td>{s.shift}</td><td>{s.groupName || '—'}</td>
+            <td>{s.collegeRoll}</td><td>{s.gcRoll || '—'}</td><td title={s.department}>{departmentShort(s.department)}</td><td>{s.program || DEFAULT_PROGRAM}</td><td>{s.semester || '7th'}</td><td>{s.session}</td><td>{s.shift}</td><td>{s.groupName || '—'}</td>
             <td>{s.active === false ? <span className="chip absent">Inactive</span> : <span className="chip present">Active</span>}</td>
             <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {s.active !== false && <ResetCodeButton student={s} />}
@@ -2479,7 +2479,7 @@ export function MyAssignmentsCard({ teacher }) {
             <tbody>{teaching.map((a) => (
               <tr key={a.id}>
                 <td><b>{a.subjectLabel}</b></td>
-                <td>{a.department} · {a.classLabel}</td>
+                <td title={a.department}>{departmentShort(a.department)} · {a.classLabel}</td>
                 <td>{a.startDate || a.endDate ? `${a.startDate || '…'} → ${a.endDate || '…'}` : '—'}</td>
               </tr>
             ))}</tbody></table>
@@ -2490,7 +2490,7 @@ export function MyAssignmentsCard({ teacher }) {
           <table><thead><tr><th>Department</th><th>Session</th><th>Shift</th><th>Subjects</th></tr></thead>
             <tbody>{assignments.map((a, i) => (
               <tr key={i}>
-                <td>{a.department}</td><td>{a.session}</td><td>{a.shift}</td>
+                <td title={a.department}>{departmentShort(a.department)}</td><td>{a.session}</td><td>{a.shift}</td>
                 <td>{Array.isArray(a.subjects) && a.subjects.length ? a.subjects.join(', ') : 'All subjects'}</td>
               </tr>
             ))}</tbody></table>

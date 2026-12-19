@@ -272,6 +272,41 @@ export const DEPARTMENTS = [
   'Mathematics',
 ];
 
+/* Owner 2026-12-19: compact tables show the department short form
+   (IT / CS / SE); full names stay in profiles, forms and tooltips.
+   Mapping is case-insensitive; unknown departments fall back to
+   their initials so a new department never breaks a table. */
+const DEPARTMENT_SHORT = {
+  'information technology': 'IT',
+  'computer science': 'CS',
+  'software engineering': 'SE',
+  english: 'English',
+  mathematics: 'Maths',
+  maths: 'Maths',
+  commerce: 'Commerce',
+  'business administration': 'BBA',
+  physics: 'Physics',
+  chemistry: 'Chemistry',
+  biology: 'Biology',
+  urdu: 'Urdu',
+  islamiyat: 'Islamiyat',
+  'islamic studies': 'Islamiyat',
+  economics: 'Economics',
+  statistics: 'Stats',
+  psychology: 'Psychology',
+  education: 'Education',
+};
+export function departmentShort(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return '—';
+  const hit = DEPARTMENT_SHORT[raw.toLowerCase()];
+  if (hit) return hit;
+  if (/^[A-Z]{2,5}$/.test(raw)) return raw;
+  const words = raw.split(/\s+/).filter((w) => !/^(of|and|the|&)$/i.test(w));
+  if (words.length >= 2) return words.map((w) => w[0].toUpperCase()).join('');
+  return raw;
+}
+
 export const SESSIONS = ['2020-2024', '2021-2025', '2022-2026', '2023-2027', '2024-2028', '2025-2029', '2026-2030', '2027-2031', '2028-2032'];
 export const SHIFTS = ['Morning', 'Evening'];
 

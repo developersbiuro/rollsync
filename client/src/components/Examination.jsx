@@ -564,7 +564,7 @@ export function AdminExamination({ data }) {
                     <tr key={r.studentId}>
                       <td>{r.collegeRoll}</td>
                       <td><b>{r.studentName}</b></td>
-                      <td>{r.department} · {r.programme} · {r.semester} Sem · {r.shift}</td>
+                      <td title={r.department}>{departmentShort(r.department)} · {r.programme} · {r.semester} Sem · {r.shift}</td>
                       <td>{r.consolidated.attended}/{r.consolidated.held} ({r.consolidated.percentage}%)</td>
                       <td>{r.subjects.map((s) => `${s.subject}: ${s.percentage}%/${s.threshold}% (${s.thresholdSource === 'admin' ? 'HOD/Admin locked' : s.thresholdSource === 'teacher' ? 'teacher' : 'default'})`).join(' · ') || 'No held lectures'}</td>
                       <td><span className={`chip ${r.eligible ? 'present' : 'absent'}`}>{r.eligible ? 'Eligible' : 'Not Eligible'}</span></td>

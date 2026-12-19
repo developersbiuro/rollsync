@@ -98,7 +98,7 @@ export function TeacherAttendanceSection() {
               {rows.map((t) => (
                 <tr key={t.teacherId}>
                   <td><b>{t.name}</b><br /><span className="muted">{t.teacherId}</span></td>
-                  <td>{t.department}</td>
+                  <td title={t.department}>{departmentShort(t.department)}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       {STATUSES.map((s) => (
@@ -137,7 +137,7 @@ export function TeacherAttendanceSection() {
                 {summary.map((r) => (
                   <tr key={r.teacherId}>
                     <td><b>{r.name}</b><br /><span className="muted">{r.teacherId}</span></td>
-                    <td>{r.department}</td><td>{r.Present}</td><td>{r.Absent}</td>
+                    <td title={r.department}>{departmentShort(r.department)}</td><td>{r.Present}</td><td>{r.Absent}</td>
                     <td>{r.Late}</td><td>{r.Leave}</td><td>{r.total}</td>
                     <td>{r.percentage === null ? '—' : `${r.percentage}%`}</td>
                   </tr>

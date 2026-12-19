@@ -4556,7 +4556,7 @@ app.get('/api/admin/teachers', (req, res) => {
   const entries = timetableList().filter((e) => e.active !== false && (!e.status || e.status === 'published') && (!e.effectiveTo || e.effectiveTo >= today));
   const loadOf = (t) => {
     const mine = entries.filter((e) => e.teacherId === t.teacherId);
-    return { entries: mine.length, subjects: [...new Set(mine.map((e) => e.subject).filter(Boolean))], classes: [...new Set(mine.map((e) => [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · ')))] };
+    return { entries: mine.length, weeklyUnits: mine.reduce((sum, e) => sum + entryLectureUnits(e), 0), subjects: [...new Set(mine.map((e) => e.subject).filter(Boolean))], classes: [...new Set(mine.map((e) => [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · ')))] };
   };
   const hodTeacherIds = new Set((db().admins || []).filter((a) => a.role === 'hod' && a.teacherId).map((a) => a.teacherId));
   let list = db().teachers;
@@ -4616,8 +4616,33 @@ app.get('/api/teachers/:id/profile', ah(async (req, res) => {
   const entries = timetableList().filter((e) => e.teacherId === t.teacherId && e.active !== false && (!e.status || e.status === 'published') && (!e.effectiveTo || e.effectiveTo >= today));
   const lectures = (await records.listLectures()).filter((l) => l.teacherId === t.teacherId && l.date >= today && lectureStatus(l) === 'Scheduled').slice(0, 10);
   const { password, passwordResetOtp, passwordReset, passwordResetToken, ...safe } = t;
+  const weeks = teachingWeeks();
+  const workloadGroups = new Map();
+  for (const e of entries) {
+    const subj = (e.subjectId && (db().subjects || []).find((x) => x.id === e.subjectId))
+      || (db().subjects || []).find((x) => eqCI(x.name, e.subject)) || {};
+    const classLabel = [e.programme, e.semester ? `${e.semester} Sem` : '', e.session, e.shift].filter(Boolean).join(' · ');
+    const key = [e.subjectId || e.subject, e.department, e.programme, e.session, e.semester, e.shift].join('|');
+    if (!workloadGroups.has(key)) workloadGroups.set(key, {
+      subject: e.subject, subjectCode: e.subjectCode || subj.code || '', department: e.department,
+      classLabel, creditHours: subj.creditHours ?? null, weeklyLectures: 0, weeklyUnits: 0, rooms: new Set(), days: new Set(),
+    });
+    const g = workloadGroups.get(key);
+    g.weeklyLectures += 1; g.weeklyUnits += entryLectureUnits(e);
+    if (e.room) g.rooms.add(e.room); if (e.day) g.days.add(e.day);
+  }
+  const workloadRows = [...workloadGroups.values()].map((g) => {
+    const requiredUnits = requiredLectureUnits(g.creditHours);
+    const scheduledUnits = g.weeklyUnits * weeks;
+    return { ...g, rooms: [...g.rooms], days: [...g.days], requiredUnits, scheduledUnits,
+      shortfallUnits: requiredUnits === null ? null : Math.max(0, requiredUnits - scheduledUnits),
+      excessUnits: requiredUnits === null ? null : Math.max(0, scheduledUnits - requiredUnits) };
+  }).sort((a, b) => `${a.subject}|${a.classLabel}`.localeCompare(`${b.subject}|${b.classLabel}`));
   res.json({ ok: true, teacher: safe, permissions: teacherPermissions(t),
-    teaching: { subjects: [...new Set(entries.map((e) => e.subject).filter(Boolean))], classes: [...new Set(entries.map((e) => [e.department, e.programme, e.semester, e.session, e.shift].filter(Boolean).join(' · ')))],
+    teaching: { workload: { weeklyLectures: entries.length,
+        weeklyUnits: entries.reduce((sum, e) => sum + entryLectureUnits(e), 0),
+        teachingWeeks: weeks, lectureUnitsPerCreditHour: lectureUnitsPerCreditHour(), rows: workloadRows },
+      subjects: [...new Set(entries.map((e) => e.subject).filter(Boolean))], classes: [...new Set(entries.map((e) => [e.department, e.programme, e.semester, e.session, e.shift].filter(Boolean).join(' · ')))],
       shifts: [...new Set(entries.map((e) => e.shift).filter(Boolean))], weeklyEntries: entries.length,
       schedule: entries.map((e) => ({ day: e.day, startTime: e.startTime, endTime: e.endTime, subject: e.subject, room: e.room || '', classLabel: [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · ') })) },
     upcomingLectures: lectures.map((l) => ({ date: l.date, subject: l.subject, department: l.department, semester: l.semester, shift: l.shift, room: l.room || '' })),

@@ -3,7 +3,7 @@ import { HelpButton } from './Help.jsx';
 import WhatsAppButton from './WhatsAppButton.jsx';
 import { shortageMessage, attendanceMessage, absentMessage, senderName, waMeLink } from '../whatsapp.js';
 import { formatPkPhone } from '../phone.js';
-import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists } from '../api.js';
+import { api, departmentShort, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists } from '../api.js';
 
 /* ------------------------------------------------------------------ */
 /* Reports Center — nine report views over ONE server computation     */
@@ -356,7 +356,7 @@ export default function ReportsCenter({ data }) {
                 {dailyGroups.length === 0 && <p className="muted">No lectures on this date for these filters.</p>}
                 {dailyGroups.map((g) => (
                   <div key={g.id} style={{ marginBottom: 14 }}>
-                    <b>{g.subject}</b> <span className="muted">— {g.department} • {g.session} • {g.shift} • {g.teacherName}</span>
+                    <b>{g.subject}</b> <span className="muted">— {departmentShort(g.department)} • {g.session} • {g.shift} • {g.teacherName}</span>
                     <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {g.rows.map((r) => (
                         <span key={r.studentId} className="rc-chiprow">{r.studentName}: <StatusBadge status={r.status} /></span>
@@ -385,7 +385,7 @@ export default function ReportsCenter({ data }) {
                   { key: 'teacher', label: 'Teacher', sortVal: (r) => r.teacherName, render: (r) => r.teacherName },
                   studentCol,
                   { key: 'sem', label: 'Sem', sortVal: (r) => r.semester, render: (r) => r.semester },
-                  { key: 'class', label: 'Class', sortVal: (r) => r.department, render: (r) => `${r.department} • ${r.shift}` },
+                  { key: 'class', label: 'Class', sortVal: (r) => r.department, render: (r) => `${departmentShort(r.department)} • ${r.shift}` },
                   { key: 'status', label: 'Status', sortVal: (r) => r.status, render: (r) => <StatusBadge status={r.status} /> },
                   waDetailedCol,
                 ]} />

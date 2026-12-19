@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, SHIFTS, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
+import { api, departmentShort, SHIFTS, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
 import { HelpButton } from './Help.jsx';
 import { todayLocal } from './Dashboard.jsx';
 
@@ -317,7 +317,7 @@ export function TimetableBuilder({ data }) {
               <tr key={classKey(row)}>
                 <td className="tt-class">
                   <b>{row.programme}</b><br />
-                  <span className="muted">{row.department}<br />{row.session} · Sem {row.semester} · {row.shift}</span>
+                  <span className="muted" title={row.department}>{departmentShort(row.department)}<br />{row.session} · Sem {row.semester} · {row.shift}</span>
                 </td>
                 {periods.map((p) => {
                   const cell = cellEntries(row, p);
@@ -647,7 +647,7 @@ export function SemesterSheet({ sheet }) {
               <tr key={`${row.subjectCode}|${row.teacherId}|${row.programme}`}>
                 <td>{i + 1}</td>
                 <td><b>{row.subjectCode}</b><br /><span className="muted">{row.subject}{row.creditHours ? ` · ${row.creditHours} Cr Hr` : ''} · {row.lectureType}</span></td>
-                <td>{row.programme}<br /><span className="muted">{row.department} · {row.teacherName}</span></td>
+                <td>{row.programme}<br /><span className="muted" title={row.department}>{departmentShort(row.department)} · {row.teacherName}</span></td>
                 {periods.map((p) => (
                   <td key={p.number}>
                     {(row.cells[String(p.number)] || []).map((c) => (

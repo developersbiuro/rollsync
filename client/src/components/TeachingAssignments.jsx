@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { HelpButton } from './Help.jsx';
-import { api, academicLists } from '../api.js';
+import { api, departmentShort, academicLists } from '../api.js';
 
 /* Phase 10C: Teaching Assignments. Owner's field rule (from his date
    sheet): every column is its OWN labelled field — Department,
@@ -286,7 +286,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
                 <option value="">Select teacher…</option>
                 {teachers.map((t) => (
                   <option key={t.teacherId} value={t.teacherId}>
-                    {t.name} ({t.teacherId}) — {t.department}
+                    {t.name} ({t.teacherId}) — {departmentShort(t.department)}
                   </option>
                 ))}
               </select>
@@ -447,7 +447,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
                   <tr key={a.id} style={a.active === false ? { opacity: 0.55 } : undefined}>
                     <td><b>{a.teacherName}</b><div className="muted" style={{ fontSize: 12 }}>{a.teacherId}{a.demoData ? ' · demo' : ''}</div></td>
                     <td><b>{a.subjectLabel}</b></td>
-                    <td>{a.department}</td>
+                    <td title={a.department}>{departmentShort(a.department)}</td>
                     <td>{a.programme}</td>
                     <td>{a.session}</td>
                     <td>{a.semester}</td>

@@ -92,3 +92,24 @@ test('deactivate/reactivate + delete only unlinked', async () => {
   const del = await req('DELETE', '/api/teachers/T-900', { token: admin, body: { confirmName: 'New Faculty' } });
   assert.equal(del.status, 200, JSON.stringify(del.json));
 });
+
+test('assigned teaching load: workload detail from published timetable + credit hours', async () => {
+  const subj = await req('POST', '/api/subjects', { token: admin, body: { name: 'Workload Subject', code: 'WL-101', subjectType: 'Theory', creditHours: 3 } });
+  assert.ok([200, 201, 409].includes(subj.status), JSON.stringify(subj.json));
+  const entry = { department: 'Information Technology', programme: 'BS-IT', session: '2023-2027', semester: '7th',
+    shift: 'Evening', subject: 'Workload Subject', subjectCode: 'WL-101', teacherId: 'T-102', day: 'Tuesday',
+    startTime: '13:30', endTime: '15:10', room: '26', lectureUnits: 2, effectiveFrom: '2026-12-21', effectiveTo: '2027-03-31' };
+  const create = await req('POST', '/api/timetable', { token: admin, body: entry });
+  assert.equal(create.status, 200, JSON.stringify(create.json));
+  const profile = await req('GET', '/api/teachers/T-102/profile', { token: admin });
+  const w = profile.json.teaching.workload;
+  assert.ok(w.weeklyLectures >= 1 && w.weeklyUnits >= 2, JSON.stringify(w));
+  const row = w.rows.find((r) => r.subject === 'Workload Subject');
+  assert.ok(row, 'workload row present');
+  assert.equal(row.creditHours, 3);
+  assert.equal(row.requiredUnits, 48);
+  assert.equal(row.scheduledUnits, row.weeklyUnits * w.teachingWeeks);
+  const list = await req('GET', '/api/admin/teachers', { token: admin });
+  const t102 = list.json.teachers.find((t) => t.teacherId === 'T-102');
+  assert.ok(t102.teachingLoad.weeklyUnits >= 2, 'list weekly units');
+});

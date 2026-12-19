@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { HelpButton } from './Help.jsx';
-import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
+import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists, departmentShort, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
 import { Dashboard, Register, QrCards, Leaves, Scanner, LecturesView, ChangePassword, PromoteClassPanel } from './TeacherPortal.jsx';
 const SubjectCatalogue = lazy(() => import('./SubjectCatalogue.jsx').then((m) => ({ default: m.SubjectCatalogue })));
 import { todayLocal } from './Dashboard.jsx';
@@ -257,6 +257,7 @@ function TeacherManagement({ data, refresh, goTo }) {
   const [rows, setRows] = useState(null);
   const [stats, setStats] = useState(null);
   const [menuId, setMenuId] = useState('');
+  const [menuPos, setMenuPos] = useState(null);
   const [panel, setPanel] = useState(null); // {kind, teacher, data}
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({ name: '', teacherId: '', email: '', phone: '', department: '', shift: 'Evening', designation: '', employmentStatus: '' });
@@ -294,9 +295,9 @@ function TeacherManagement({ data, refresh, goTo }) {
     if (r) { setAddOpen(false); setForm({ name: '', teacherId: '', email: '', phone: '', department: '', shift: 'Evening', designation: '', employmentStatus: '' }); }
   }
   async function openPanel(kind, t) {
-    setMenuId(''); setMsg(''); setErr('');
+    setMenuId(''); setMenuPos(null); setMsg(''); setErr('');
     try {
-      if (kind === 'profile' || kind === 'schedule') {
+      if (kind === 'profile' || kind === 'schedule' || kind === 'workload') {
         const r = await api.get(`/api/teachers/${t.teacherId}/profile`);
         setPanel({ kind, teacher: t, data: r });
       } else if (kind === 'activity') {
@@ -328,12 +329,12 @@ function TeacherManagement({ data, refresh, goTo }) {
     if (r) setPanel(null);
   }
   async function resetAccess(t) {
-    setMenuId('');
+    setMenuId(''); setMenuPos(null);
     if (!window.confirm(`Reset account access for ${t.name} (${t.teacherId})?\n\nAll sessions will be signed out and a one-time code will be emailed to the registered email. The current password is never shown.`)) return;
     await run(() => api.post(`/api/teachers/${t.teacherId}/reset-access`, {}), (r) => r.message);
   }
   async function deactivate(t) {
-    setMenuId('');
+    setMenuId(''); setMenuPos(null);
     try {
       const c = await api.get(`/api/teachers/${t.teacherId}/future-counts`);
       const future = (c.lectures || 0) + (c.timetableEntries || 0);
@@ -343,7 +344,7 @@ function TeacherManagement({ data, refresh, goTo }) {
     } catch (ex) { setErr(ex.message); }
   }
   async function deleteTeacher(t) {
-    setMenuId('');
+    setMenuId(''); setMenuPos(null);
     const confirmName = confirmDeleteName('teacher', t.name);
     if (!confirmName) return;
     await run(() => api.del(`/api/teachers/${t.teacherId}`, { confirmName }), `Teacher ${t.name} deleted (mistaken account, nothing linked).`);
@@ -362,7 +363,53 @@ function TeacherManagement({ data, refresh, goTo }) {
       (res) => `Legacy migration done — ${res.migrated.length} teacher(s) moved to timetable access, ${res.unmatched.length} unmatched kept for review.`);
     if (r) loadLegacy();
   }
-  const menuItem = 'block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
+  const menuIcons = {
+    profile: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 14a7 7 0 0 0-7 7h14a7 7 0 0 0-7-7Z',
+    edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z',
+    schedule: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+    permissions: 'M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z',
+    transfer: 'M17 3l4 4-4 4M21 7H9M7 21l-4-4 4-4M3 17h12',
+    reset: 'M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6',
+    activity: 'M3 12h4l3-8 4 16 3-8h4',
+    deactivate: 'M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10',
+    reactivate: 'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3',
+    trash: 'M3 6h18M8 6V4h8v2m1 0-1 14H8L7 6m4 4v6m4-6v6',
+  };
+  const MenuIcon = ({ name, danger }) => (
+    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${danger ? 'bg-red-50 text-red-600' : 'bg-teal-50 text-teal-800'}`}>
+      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={menuIcons[name]} /></svg>
+    </span>
+  );
+  const MenuItem = ({ icon, label, hint, danger, onClick }) => (
+    <button type="button" role="menuitem" onClick={onClick}
+      className={`group flex w-full items-center gap-2.5 border-0 bg-transparent px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:bg-teal-50 ${danger ? 'hover:bg-red-50 focus-visible:bg-red-50' : 'hover:bg-slate-50'}`}>
+      <MenuIcon name={icon} danger={danger} />
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-sm font-medium leading-5 ${danger ? 'text-red-700' : 'text-slate-800'}`}>{label}</span>
+        {hint && <span className="block truncate text-xs leading-4 text-slate-500">{hint}</span>}
+      </span>
+      <svg viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 ${danger ? 'text-red-300' : 'text-slate-300'}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+    </button>
+  );
+  function toggleMenu(t, e) {
+    if (menuId === t.teacherId) { setMenuId(''); setMenuPos(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const width = Math.min(288, window.innerWidth - 24);
+    const height = Math.min(446, window.innerHeight - 24);
+    const left = Math.max(12, Math.min(r.right - width, window.innerWidth - width - 12));
+    const top = r.bottom + 8 + height <= window.innerHeight - 12 ? r.bottom + 8 : Math.max(12, r.top - height - 8);
+    setMenuPos({ left, top, width, maxHeight: height });
+    setMenuId(t.teacherId);
+  }
+  useEffect(() => {
+    if (!menuId) return undefined;
+    const close = () => { setMenuId(''); setMenuPos(null); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    document.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('resize', close); window.removeEventListener('scroll', close, true); document.removeEventListener('keydown', onKey); };
+  }, [menuId]);
   const statCards = stats ? [
     ['Total Faculty', stats.total], ['Active Faculty', stats.active],
     ['Inactive Faculty', stats.inactive], ['Pending Invitations', stats.pendingInvitations],
@@ -440,6 +487,7 @@ function TeacherManagement({ data, refresh, goTo }) {
             <b className="text-slate-900">
               {panel.kind === 'profile' && `Profile — ${panel.teacher.name} (${panel.teacher.teacherId})`}
               {panel.kind === 'schedule' && `Teaching Schedule — ${panel.teacher.name}`}
+              {panel.kind === 'workload' && `Assigned Teaching Load — ${panel.teacher.name}`}
               {panel.kind === 'edit' && `Edit Details — ${panel.teacher.name}`}
               {panel.kind === 'transfer' && `Transfer Future Lectures — ${panel.teacher.name}`}
               {panel.kind === 'activity' && `Activity — ${panel.teacher.name}`}
@@ -461,6 +509,48 @@ function TeacherManagement({ data, refresh, goTo }) {
               </div>
             </div>
           )}
+          {panel.kind === 'workload' && panel.data && (() => {
+            const w = panel.data.teaching.workload || { weeklyLectures: 0, weeklyUnits: 0, teachingWeeks: 16, lectureUnitsPerCreditHour: 16, rows: [] };
+            return (
+              <div className="mt-3">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {[['Weekly Lectures', w.weeklyLectures], ['Lecture Units / Week', w.weeklyUnits], ['Subjects', panel.data.teaching.subjects.length], ['Classes', panel.data.teaching.classes.length]].map(([label, value]) => (
+                    <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-teal-700 bg-white px-4 py-3">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+                      <div className="text-2xl font-bold tabular-nums text-slate-900">{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-sm text-slate-500">From the published timetable only. 1 credit hour = {w.lectureUnitsPerCreditHour} lecture units over {w.teachingWeeks} teaching weeks.</p>
+                {w.rows.length === 0
+                  ? <p className="mt-2 text-sm text-slate-500">No published timetable entries for this teacher yet — assign lectures in Timetable &amp; Classrooms.</p>
+                  : <div className="tbl-wrap mt-3 overflow-x-auto"><table className="w-full text-sm">
+                      <thead><tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                        <th className="py-2 pr-3">Subject</th><th className="py-2 pr-3">Class</th><th className="py-2 pr-3">Days</th>
+                        <th className="py-2 pr-3">Lectures / Week</th><th className="py-2 pr-3">Units / Week</th><th className="py-2 pr-3">Credit Hours</th>
+                        <th className="py-2 pr-3">Required Units</th><th className="py-2">Scheduled Units</th></tr></thead>
+                      <tbody>{w.rows.map((r, i) => (
+                        <tr key={i} className="border-b border-slate-100">
+                          <td className="py-2.5 pr-3"><b className="text-slate-900">{r.subjectCode ? `${r.subjectCode} — ` : ''}{r.subject}</b>
+                            <div className="text-xs text-slate-500" title={r.department}>{departmentShort(r.department)}{r.rooms.length ? ` · Room ${r.rooms.join(', ')}` : ''}</div></td>
+                          <td className="py-2.5 pr-3">{r.classLabel}</td>
+                          <td className="py-2.5 pr-3">{r.days.join(', ') || '—'}</td>
+                          <td className="py-2.5 pr-3 tabular-nums">{r.weeklyLectures}</td>
+                          <td className="py-2.5 pr-3 tabular-nums">{r.weeklyUnits}</td>
+                          <td className="py-2.5 pr-3 tabular-nums">{r.creditHours ?? 'Not recorded'}</td>
+                          <td className="py-2.5 pr-3 tabular-nums">{r.requiredUnits ?? '—'}</td>
+                          <td className="py-2.5 tabular-nums">{r.scheduledUnits}
+                            {r.shortfallUnits > 0 && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">{r.shortfallUnits} short</span>}
+                            {r.excessUnits > 0 && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{r.excessUnits} extra</span>}
+                          </td>
+                        </tr>))}</tbody></table></div>}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className={btnCls} onClick={() => goTo && goTo('timetable')}>Open Timetable &amp; Classrooms</button>
+                  <button type="button" className={ghostCls} onClick={() => openPanel('schedule', panel.teacher)}>View Teaching Schedule</button>
+                </div>
+              </div>
+            );
+          })()}
           {panel.kind === 'schedule' && panel.data && (
             panel.data.teaching.schedule.length === 0
               ? <p className="mt-2 text-sm text-slate-500">No published timetable entries for this teacher yet.</p>
@@ -533,38 +623,79 @@ function TeacherManagement({ data, refresh, goTo }) {
                 <td className="py-3 pr-3"><b className="text-slate-900">{t.name}</b>{t.isHod && <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800">HOD</span>}
                   {t.designation && <div className="text-xs text-slate-500">{t.designation}</div>}</td>
                 <td className="py-3 pr-3 tabular-nums">{t.teacherId}</td>
-                <td className="py-3 pr-3">{t.department}</td>
-                <td className="py-3 pr-3">{t.teachingLoad ? `${t.teachingLoad.entries} weekly entr${t.teachingLoad.entries === 1 ? 'y' : 'ies'}${t.teachingLoad.subjects.length ? ` · ${t.teachingLoad.subjects.join(', ')}` : ''}` : '—'}</td>
+                <td className="py-3 pr-3"><span title={t.department} className="inline-flex min-w-9 justify-center rounded-md bg-slate-100 px-2 py-1 text-xs font-bold tracking-wide text-slate-700">{departmentShort(t.department)}</span></td>
+                <td className="py-3 pr-3">
+                  <button type="button" onClick={() => openPanel('workload', t)} title={`View ${t.name}'s teaching load`}
+                    className="group w-full min-w-44 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-left outline-none transition-colors hover:border-teal-100 hover:bg-teal-50/60 focus-visible:border-teal-700">
+                    {t.teachingLoad && t.teachingLoad.entries > 0 ? <>
+                      <span className="block text-sm font-semibold text-slate-800 group-hover:text-teal-900">
+                        {t.teachingLoad.entries} weekly lecture{t.teachingLoad.entries === 1 ? '' : 's'}
+                        <span className="font-normal text-slate-500"> · {t.teachingLoad.weeklyUnits ?? t.teachingLoad.entries} units/week</span>
+                      </span>
+                      {t.teachingLoad.subjects.length > 0 && <span className="block truncate text-xs text-slate-500">{t.teachingLoad.subjects.join(', ')}</span>}
+                    </> : <span className="text-sm text-slate-500">No lectures assigned</span>}
+                  </button>
+                </td>
                 <td className="py-3 pr-3">{t.active === false
                   ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Inactive</span>
                   : (t.activationPending || (!t.lastLogin && t.mustChangePassword))
                     ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Pending Invitation</span>
                     : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Active</span>}</td>
                 <td className="py-3 pr-3 whitespace-nowrap">{t.lastLogin ? new Date(t.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
-                <td className="relative py-3 text-right">
-                  <button type="button" aria-label={`Actions for ${t.name}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
-                    onClick={() => setMenuId(menuId === t.teacherId ? '' : t.teacherId)}>⋯</button>
-                  {menuId === t.teacherId && (
-                    <div className="absolute right-0 z-20 mt-1 w-60 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                      <button type="button" className={menuItem} onClick={() => openPanel('profile', t)}>View Profile</button>
-                      <button type="button" className={menuItem} onClick={() => openPanel('edit', t)}>Edit Details</button>
-                      <button type="button" className={menuItem} onClick={() => openPanel('schedule', t)}>View Teaching Schedule</button>
-                      <button type="button" className={menuItem} onClick={() => openPanel('permissions', t)}>Permissions</button>
-                      <button type="button" className={menuItem} onClick={() => openPanel('transfer', t)}>Transfer Future Lectures</button>
-                      <button type="button" className={menuItem} onClick={() => resetAccess(t)}>Reset Account Access</button>
-                      <button type="button" className={menuItem} onClick={() => openPanel('activity', t)}>View Activity</button>
-                      {t.active === false
-                        ? <button type="button" className={menuItem} onClick={() => { setMenuId(''); run(() => api.put(`/api/teachers/${t.teacherId}`, { active: true }), `${t.name} reactivated.`); }}>Reactivate Account</button>
-                        : <button type="button" className={menuItem} onClick={() => deactivate(t)}>Deactivate Account</button>}
-                      <button type="button" className={`${menuItem} text-red-700`} onClick={() => deleteTeacher(t)}>Delete Mistaken Account</button>
-                    </div>
-                  )}
+                <td className="py-3 text-right">
+                  <button type="button" aria-label={`Actions for ${t.name}`} aria-haspopup="menu" aria-expanded={menuId === t.teacherId}
+                    className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border bg-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-teal-700/30 ${menuId === t.teacherId ? 'border-teal-700 text-teal-800 ring-2 ring-teal-700/15' : 'border-slate-300 text-slate-600 hover:border-teal-700 hover:text-teal-800'}`}
+                    onClick={(e) => toggleMenu(t, e)}>
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {menuId && menuPos && (() => {
+        const t = shown.find((x) => x.teacherId === menuId);
+        if (!t) return null;
+        return (
+          <>
+            <button type="button" aria-label="Close actions menu" className="fixed inset-0 z-40 cursor-default border-0 bg-transparent p-0" onClick={() => { setMenuId(''); setMenuPos(null); }} />
+            <div role="menu" aria-label={`Actions for ${t.name}`}
+              className="fixed z-50 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-[0_18px_45px_rgba(13,35,59,0.18)] ring-1 ring-slate-900/5"
+              style={{ left: menuPos.left, top: menuPos.top, width: menuPos.width, maxHeight: menuPos.maxHeight }}>
+              <div className="flex items-center gap-3 px-3 pb-2 pt-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0D233B] text-xs font-bold tracking-wide text-white">
+                  {t.name.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase()}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-slate-900">{t.name}</span>
+                  <span className="block truncate text-xs text-slate-500">{t.teacherId} · {departmentShort(t.department)}</span>
+                </span>
+              </div>
+              <div className="mx-2 border-t border-slate-100" />
+              <div className="py-1">
+                <MenuItem icon="profile" label="View Profile" onClick={() => openPanel('profile', t)} />
+                <MenuItem icon="edit" label="Edit Details" onClick={() => openPanel('edit', t)} />
+                <MenuItem icon="schedule" label="View Teaching Schedule" onClick={() => openPanel('schedule', t)} />
+                <MenuItem icon="permissions" label="Permissions" onClick={() => openPanel('permissions', t)} />
+                <MenuItem icon="transfer" label="Transfer Future Lectures" onClick={() => openPanel('transfer', t)} />
+                <MenuItem icon="activity" label="View Activity" onClick={() => openPanel('activity', t)} />
+              </div>
+              <div className="mx-2 border-t border-slate-100" />
+              <div className="py-1">
+                <MenuItem icon="reset" label="Reset Account Access" onClick={() => resetAccess(t)} />
+                {t.active === false
+                  ? <MenuItem icon="reactivate" label="Reactivate Account" onClick={() => { setMenuId(''); setMenuPos(null); run(() => api.put(`/api/teachers/${t.teacherId}`, { active: true }), `${t.name} reactivated.`); }} />
+                  : <MenuItem icon="deactivate" label="Deactivate Account" danger onClick={() => deactivate(t)} />}
+              </div>
+              <div className="mx-2 border-t border-red-100" />
+              <div className="py-1">
+                <MenuItem icon="trash" label="Delete Mistaken Account" danger onClick={() => deleteTeacher(t)} />
+              </div>
+            </div>
+          </>
+        );
+      })()}
       {shown.length === 0 && <p className="mt-3 text-sm text-slate-500">No teachers match these filters.</p>}
 
       <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -584,7 +715,7 @@ function TeacherManagement({ data, refresh, goTo }) {
             {legacy.rows.map((r) => (
               <div key={r.teacherId} className="mt-2 border-t border-slate-200 pt-2">
                 <b>{r.name} ({r.teacherId})</b> — {r.legacyScopeDisabled ? 'migrated, timetable access only' : r.fullyCovered ? 'covered by timetable, ready to migrate' : 'unmatched, access kept'}
-                {r.scopes.filter((s) => !s.covered).map((s, i) => <div key={i} className="text-slate-500">{s.department} · {s.session} · {s.shift} — missing timetable cover for: {s.missingSubjects.join(', ') || 'this class'}</div>)}
+                {r.scopes.filter((s) => !s.covered).map((s, i) => <div key={i} className="text-slate-500">{departmentShort(s.department)} · {s.session} · {s.shift} — missing timetable cover for: {s.missingSubjects.join(', ') || 'this class'}</div>)}
               </div>
             ))}
           </div>
@@ -610,7 +741,7 @@ function AdminScanner({ data }) {
           <label>Teacher</label>
           <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
             <option value="">Select a teacher…</option>
-            {data.teachers.map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId}) — {t.department} • {t.shift}</option>)}
+            {data.teachers.map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId}) — {departmentShort(t.department)} • {t.shift}</option>)}
           </select>
         </div>
       </div>
@@ -1607,7 +1738,7 @@ function AttendanceCorrections() {
             <tbody>{shown.map((d) => (
               <tr key={d.id}>
                 <td><b>{d.studentName}</b><br /><span className="muted">Roll {d.collegeRoll}</span></td>
-                <td>{d.subject}<br /><span className="muted">{d.date} • {d.department}</span></td>
+                <td>{d.subject}<br /><span className="muted">{d.date} • {departmentShort(d.department)}</span></td>
                 <td>{d.currentStatus || d.existingStatus || '—'} → <b>{d.requestedStatus}</b></td>
                 <td>{d.reason}</td>
                 <td><span className={`chip ${d.status === 'Accepted' ? 'present' : d.status === 'Rejected' ? 'absent' : 'none'}`}>{d.status}</span>
@@ -1628,7 +1759,7 @@ function AttendanceCorrections() {
           <tbody>{teacherReqs.map((r) => (
             <tr key={r.id}>
               <td><b>{r.studentName}</b><br /><span className="muted">Roll {r.collegeRoll}</span></td>
-              <td>{r.subject}<br /><span className="muted">{r.date} • {r.department}</span></td>
+              <td>{r.subject}<br /><span className="muted">{r.date} • {departmentShort(r.department)}</span></td>
               <td>{r.currentStatus} → <b>{r.requestedStatus}</b></td>
               <td>{r.reason}</td><td>{r.requestedByName}</td>
               <td><span className={`chip ${r.status === 'Approved' ? 'present' : r.status === 'Rejected' ? 'absent' : 'none'}`}>{r.status}</span>
@@ -1700,7 +1831,7 @@ function AttendanceRecords() {
                 <td className="whitespace-nowrap">{r.date}</td>
                 <td><b>{r.studentName}</b><br /><span className="muted">Roll {r.collegeRoll}</span></td>
                 <td>{r.subject}</td><td>{r.teacherName}</td>
-                <td>{r.department} • {r.shift} • Sem {r.semester}</td>
+                <td>{departmentShort(r.department)} • {r.shift} • Sem {r.semester}</td>
                 <td><span className={`chip ${r.status === 'Not Marked' ? 'none' : String(r.status).toLowerCase()}`}>{r.status}</span></td>
                 <td>{r.method || r.source || r.attendanceSource || '—'}</td>
               </tr>))}
