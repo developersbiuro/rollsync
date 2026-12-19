@@ -456,7 +456,7 @@ export default function App() {
         ? 'Teacher login — teachers sign in here. Admin/HOD: please use rollsync.malac.pp.ua/admin. Students: please use the RollSync Student app.'
         : path === '/admin'
         ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
-        : isStudentApp() ? 'Student login — staff accounts cannot sign in to the Student app. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' : '');
+        : ''); /* Student app: no default notice — staff guidance only appears if a staff login is actually attempted (server refusal). */
       return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/teacher' ? 'teacher' : path === '/admin' ? 'admin' : undefined} /></ToastProvider>);
     }
     return (
