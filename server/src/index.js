@@ -1107,6 +1107,35 @@ function ownTeacherScope(req) {
   if (isHodActor(req)) return hodLinkedTeacherId(req.actor.record) || '__no_linked_teacher__';
   return null;
 }
+/* Owner 2026-12-19: HOD timetable banane ki access Admin deta hai.
+   canManageTimetable per-HOD toggle (default OFF, Super Admin grants
+   in HOD Management, audited). Granted HOD = full timetable builder
+   (create/edit/validate/publish, all teachers' entries in builder);
+   ungranted HOD views only his own timetable and every timetable
+   write is refused server-side. Personal My Lectures stay own-only
+   either way (ownTeacherScope above). */
+function canManageTimetable(req) {
+  if (!req.actor) return false;
+  const r = req.actor.record || {};
+  if (req.actor.role === 'admin') return r.role === 'superadmin' || (r.role === 'hod' && r.canManageTimetable === true);
+  if (req.actor.role === 'teacher') return !!(r.permissions && r.permissions.canManageTimetable === true);
+  return false;
+}
+function requireTimetableView(req, res) {
+  if (canManageTimetable(req) || (req.actor && req.actor.role === 'admin')) return true;
+  res.status(403).json({ ok: false, code: 'TIMETABLE_PERMISSION_REQUIRED',
+    error: 'Forbidden — timetable management is only for the Super Admin and the HOD/Teacher granted timetable-incharge access.' });
+  return false;
+}
+function timetableScope(req) {
+  return canManageTimetable(req) ? null : ownTeacherScope(req);
+}
+function requireTimetableManage(req, res) {
+  if (canManageTimetable(req)) return true;
+  res.status(403).json({ ok: false, code: 'TIMETABLE_PERMISSION_REQUIRED',
+    error: 'Forbidden — timetable banane ki access Super Admin deta hai. Ask the Super Admin to enable "Can manage timetable" for your HOD account in HOD Management.' });
+  return false;
+}
 
 /* Phase 2 security (DP-B): email-OTP MFA helpers (owner 2026-12-11:
    no authenticator app — the second factor is a 6-digit OTP emailed
@@ -1231,6 +1260,9 @@ const TEACHER_PERMISSION_DEFAULTS = {
      store.migrate to !!canViewReports, so their behaviour is
      unchanged until the Super Admin sets the toggle explicitly. */
   canExportReports: false,
+  /* Owner 2026-12-19: timetable incharge — only a teacher/HOD the
+     Super Admin grants may create/edit/publish the timetable. */
+  canManageTimetable: false,
 };
 function teacherPermissions(t) {
   return { ...TEACHER_PERMISSION_DEFAULTS, ...((t && t.permissions) || {}) };
@@ -4035,6 +4067,7 @@ app.post('/api/admins', async (req, res) => {
   const a = {
     id: loginId, loginId, name, role: 'hod', department, phone: hodPhone, email: hodEmail,
     teacherId: linkedTeacherId ? (db().teachers.find((t) => eqCI(t.teacherId, linkedTeacherId)) || {}).teacherId : null,
+    canManageTimetable: b.canManageTimetable === true,
     password: hashPassword(initialSecret),
     active: true, mustChangePassword: true,
     createdAt: new Date().toISOString(), lastLogin: null,
@@ -4080,6 +4113,13 @@ app.put('/api/admins/:id', async (req, res) => {
     }
     const resolved = tid ? (db().teachers.find((t) => eqCI(t.teacherId, tid)) || {}).teacherId : null;
     if (resolved !== (t.teacherId || null)) { t.teacherId = resolved; changed.push('linked teacher'); }
+  }
+  if (b.canManageTimetable !== undefined) {
+    const grant = b.canManageTimetable === true;
+    if (grant !== (t.canManageTimetable === true)) {
+      t.canManageTimetable = grant;
+      changed.push(grant ? 'timetable access GRANTED (can create/edit/publish timetable)' : 'timetable access REVOKED');
+    }
   }
   if (b.email !== undefined) {
     const email = String(b.email || '').trim().toLowerCase();
@@ -5612,12 +5652,12 @@ async function extendGenerationHorizon(req) {
 }
 
 app.get('/api/timetable', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableView(req, res)) return;
   await extendGenerationHorizon(req); // Phase 7 (G-22) — see helper
   /* Phase 6: optional exact-match filters — the weekly grid views
      (by teacher / by class) read their slice through these. */
   const q = req.query || {};
-  const hodOwn = ownTeacherScope(req); // HOD: own timetable only (owner 2026-12-19)
+  const hodOwn = timetableScope(req); // HOD: own timetable only (owner 2026-12-19)
   let list = timetableList();
   if (hodOwn) list = list.filter((e) => e.teacherId === hodOwn);
   for (const f of ['teacherId', 'department', 'programme', 'session', 'semester', 'shift']) {
@@ -5625,7 +5665,7 @@ app.get('/api/timetable', ah(async (req, res) => {
   }
   const approvalQueue = timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'pending' && (!hodOwn || e.teacherId === hodOwn));
   res.json({ ok: true, timetable: list, publications: timetablePublications().slice(-20).reverse(),
-    scope: { hodOwnOnly: isHodActor(req), teacherId: hodOwn },
+    scope: { hodOwnOnly: isHodActor(req) && !canManageTimetable(req), canManageTimetable: canManageTimetable(req), teacherId: hodOwn },
     draftCount: timetableList().filter((e) => e.active !== false && !entryPublished(e) && (!hodOwn || e.teacherId === hodOwn)).length,
     approvalRequired: timetableApprovalRequired(),
     approvalQueue: { pending: approvalQueue, pendingCount: approvalQueue.length,
@@ -5649,7 +5689,7 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
       && same(e.semester, st.semester) && same(e.shift, st.shift)
       && (!e.groupId || e.groupId === st.groupId));
   } else if (req.actor.role === 'admin') {
-    const hodOwn = ownTeacherScope(req);
+    const hodOwn = ownTeacherScope(req) /* personal view: own always */;
     list = hodOwn ? published.filter((e) => e.teacherId === hodOwn) : published;
   }
   const order = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 7 };
@@ -5683,7 +5723,7 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
    generation; history/revisions are preserved, nothing is deleted. */
 app.post('/api/timetable/archive', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
   if (!ids || !ids.length) return res.status(400).json({ ok: false, error: 'Choose timetable entries to archive.' });
   const targets = timetableList().filter((e) => ids.includes(e.id) && e.status !== 'archived');
@@ -5718,7 +5758,7 @@ function approvalHistoryPush(entry, action, req, reason) {
 }
 app.post('/api/timetable/submit-approval', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
   if (!ids || !ids.length) return res.status(400).json({ ok: false, error: 'Choose draft timetable entries to submit for approval.' });
   const targets = timetableList().filter((e) => ids.includes(e.id));
@@ -5747,7 +5787,7 @@ app.post('/api/timetable/submit-approval', ah(async (req, res) => {
 
 app.post('/api/timetable/approval-decision', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
   const action = String((req.body && req.body.action) || '').trim().toLowerCase();
   const reason = String((req.body && req.body.reason) || '').trim();
@@ -5798,7 +5838,7 @@ app.post('/api/timetable/approval-decision', ah(async (req, res) => {
 
 app.post('/api/timetable/publish', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
   let drafts = timetableList().filter((e) => e.active !== false && (e.status || 'published') === 'draft'
     && (!ids || ids.includes(e.id)));
@@ -5905,7 +5945,7 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
 }));
 
 app.post('/api/timetable', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const v = await validateTimetable(req.body || {}, null);
   if (v.error) return res.status(v.status).json({ ok: false, error: v.error });
   if (!db().counters) db().counters = {};
@@ -5929,7 +5969,7 @@ app.post('/api/timetable', ah(async (req, res) => {
 }));
 
 app.put('/api/timetable/:id', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const entry = timetableList().find((e) => e.id === req.params.id);
   if (!entry) return res.status(404).json({ ok: false, error: 'Timetable entry not found' });
   const v = await validateTimetable(req.body || {}, entry.id);
@@ -5983,7 +6023,7 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
 
 for (const action of ['deactivate', 'reactivate']) {
   app.post(`/api/timetable/:id/${action}`, ah(async (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    if (!requireTimetableManage(req, res)) return;
     const entry = timetableList().find((e) => e.id === req.params.id);
     if (!entry) return res.status(404).json({ ok: false, error: 'Timetable entry not found' });
     const target = action === 'reactivate';
@@ -6009,7 +6049,7 @@ for (const action of ['deactivate', 'reactivate']) {
 /* Re-run generation for one entry (extends the 30-day horizon as time
    passes, without editing the entry). */
 app.post('/api/timetable/:id/generate', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const entry = timetableList().find((e) => e.id === req.params.id);
   if (!entry) return res.status(404).json({ ok: false, error: 'Timetable entry not found' });
   const generation = await runGeneration(req, entry);
@@ -6155,13 +6195,13 @@ function ttFilterEntries(q, { publishedOnly = false } = {}) {
 /* Semester Lecture Planning (Admin/HOD, college-wide): credit-hour
    targets vs scheduled/completed units + workload/utilization. */
 app.get('/api/timetable/credit-plan', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const q = { ...(req.query || {}) }; const hodOwn = ownTeacherScope(req); if (hodOwn) q.teacherId = hodOwn;
+  if (!requireTimetableView(req, res)) return;
+  const q = { ...(req.query || {}) }; const hodOwn = timetableScope(req); if (hodOwn) q.teacherId = hodOwn;
   res.json({ ok: true, ...(await creditHourPlan(q)) });
 }));
 app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const q = { ...(req.query || {}) }; const hodOwn = ownTeacherScope(req); if (hodOwn) q.teacherId = hodOwn;
+  if (!requireTimetableView(req, res)) return;
+  const q = { ...(req.query || {}) }; const hodOwn = timetableScope(req); if (hodOwn) q.teacherId = hodOwn;
   const plan = await creditHourPlan(q);
   const report = String(req.query.report || 'allocation');
   const format = String(req.query.format || 'csv').toLowerCase();
@@ -6198,9 +6238,9 @@ app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
 
 /* Admin/HOD Timetable Management dashboard. */
 app.get('/api/timetable/management', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableView(req, res)) return;
   const q = { ...(req.query || {}) };
-  const hodOwn = ownTeacherScope(req); // HOD: own timetable only
+  const hodOwn = timetableScope(req); // HOD: own timetable only
   if (hodOwn) q.teacherId = hodOwn;
   const all = timetableList().filter((e) => e.active !== false && (!hodOwn || e.teacherId === hodOwn));
   const filtered = ttFilterEntries(q);
@@ -6253,7 +6293,7 @@ app.get('/api/timetable/management', ah(async (req, res) => {
 
 /* Validate a set of entries (drafts by default) before publishing. */
 app.post('/api/timetable/validate', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(String) : null;
   const scope = (req.body && req.body.scope) || {};
   let entries = ttFilterEntries(scope);
@@ -6278,7 +6318,7 @@ app.post('/api/timetable/validate', ah(async (req, res) => {
 /* Copy a previous timetable into a new semester/session as DRAFTS. */
 app.post('/api/timetable/copy', ah(async (req, res) => {
   invalidateDataView();
-  if (!requireAdmin(req, res)) return;
+  if (!requireTimetableManage(req, res)) return;
   const from = (req.body && req.body.from) || {};
   const to = (req.body && req.body.to) || {};
   if (!from.session || !from.semester || !from.shift) return res.status(400).json({ ok: false, error: 'Choose the source timetable (session, semester, shift) to copy from.' });
@@ -6316,7 +6356,7 @@ function ttSheetForActor(req, q) {
     day: ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].includes(String(q.day || '')) ? String(q.day) : '' };
   let entries;
   if (req.actor.role === 'admin') {
-    const hodOwn = ownTeacherScope(req);
+    const hodOwn = timetableScope(req);
     entries = ttFilterEntries({ ...meta, status: meta.status === 'all' ? '' : meta.status, ...(hodOwn ? { teacherId: hodOwn } : {}) });
   } else if (req.actor.role === 'student') {
     const st = req.actor.record || {};

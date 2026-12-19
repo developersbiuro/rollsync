@@ -15,6 +15,8 @@ import { leaveMessage, senderName } from '../whatsapp.js';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 import { NewsSection, LatestNews } from './News.jsx';
 const MyTimetable = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.MyTimetable })));
+const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableManagement })));
+const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
 const TeacherExamThresholds = lazy(() => import('./Examination.jsx').then((m) => ({ default: m.TeacherExamThresholds })));
 const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintTeacher })));
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
@@ -2924,7 +2926,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {(tab === 'dashboard' || !['lectures', 'timetable', 'classes', 'profile', 'notifications', 'security'].includes(tab))
         && <Dashboard data={data} teacher={teacher} goTo={goTo} />}
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
-      {tab === 'timetable' && <MyTimetable role="teacher" />}
+      {tab === 'timetable' && (<><MyTimetable role="teacher" />{teacher && teacher.permissions && teacher.permissions.canManageTimetable === true && (<><div className="card"><h3>Timetable Incharge</h3><p className="muted">Super Admin ne aap ko timetable banane ki access di hai — create, edit aur publish yahan se karein.</p></div><TimetableManagement data={data} /><TimetableBuilder data={data} /></>)}</>)}
       {tab === 'classes' && <MyClasses teacher={teacher} data={data} preset={preset} />}
       {tab === 'profile' && (
         <div>

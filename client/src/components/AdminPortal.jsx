@@ -205,6 +205,7 @@ const PERMISSION_LABELS = {
   canViewReports: 'View reports & exports',
   canCreateLectures: 'Create lectures directly (ad-hoc marking)',
   canExportReports: 'Export Reports',
+  canManageTimetable: 'Timetable Incharge — create / edit / publish timetable',
 };
 
 /* Phase 10F (Teachers-screen split): Faculty Management now holds
@@ -235,7 +236,7 @@ function TeacherPermissionsEditor({ teacher, onSaved }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px' }}>
         {Object.entries(PERMISSION_LABELS).map(([key, label]) => (
           <label key={key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
-            <input type="checkbox" checked={permissions[key] !== false} onChange={(e) => setPermissions((p) => ({ ...p, [key]: e.target.checked }))} /> {label}
+            <input type="checkbox" checked={(key === 'canManageTimetable' || key === 'canExportReports') ? permissions[key] === true : permissions[key] !== false} onChange={(e) => setPermissions((p) => ({ ...p, [key]: e.target.checked }))} /> {label}
           </label>
         ))}
       </div>
@@ -1991,10 +1992,10 @@ function HodManagement({ data }) {
   const [requests, setRequests] = useState([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '' });
+  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '', canManageTimetable: false });
   const [newPw, setNewPw] = useState({});
   const [editId, setEditId] = useState('');
-  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '', email: '', teacherId: '' });
+  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '', email: '', teacherId: '', canManageTimetable: false });
   const [issued, setIssued] = useState(null); // { code, name, loginId, expiresAt } — shown once
   const departments = academicLists(data).departments;
 
@@ -2013,7 +2014,7 @@ function HodManagement({ data }) {
     try {
       const r = await api.post('/api/admins', form);
       setMsg(`HOD account created for ${r.admin.name} (${r.admin.loginId}) — he/she signs in with the initial password and must set a new one at first login.`);
-      setForm({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '' });
+      setForm({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '', canManageTimetable: false });
       load();
     } catch (ex) { setErr(ex.message); }
   }
@@ -2054,7 +2055,7 @@ function HodManagement({ data }) {
   }
   function startEdit(a) {
     setEditId(a.id);
-    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '', teacherId: a.teacherId || '' });
+    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '', teacherId: a.teacherId || '', canManageTimetable: a.canManageTimetable === true });
     setMsg(''); setErr('');
   }
   async function saveEdit(a) {
@@ -2094,7 +2095,7 @@ function HodManagement({ data }) {
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <div className="tbl-wrap">
-          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Email (reset OTP)</th><th>Phone</th><th>Home Department</th><th>Linked Teacher</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
+          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Email (reset OTP)</th><th>Phone</th><th>Home Department</th><th>Linked Teacher</th><th>Can Manage Timetable</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
             <tbody>{(admins || []).map((a) => (
               <React.Fragment key={a.id}>
                 <tr>
@@ -2104,6 +2105,7 @@ function HodManagement({ data }) {
                   <td>{formatPkPhone(a.phone) || '—'}</td>
                   <td>{a.department || '—'}</td>
                   <td>{a.teacherId || <span className="muted">Auto (email/name)</span>}</td>
+                  <td>{a.role === 'superadmin' ? 'Yes (Super Admin)' : (a.canManageTimetable ? <b>Yes — granted</b> : <span className="muted">No</span>)}</td>
                   <td>{a.active === false ? <span style={{ color: 'var(--red, #c0392b)' }}><b>Deactivated</b></span> : <span style={{ color: 'var(--green, #1e8449)' }}><b>Active</b></span>}</td>
                   <td>{a.lastLogin ? new Date(a.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
                   <td>{a.role === 'superadmin' ? <span className="muted">—</span> : (
@@ -2140,6 +2142,11 @@ function HodManagement({ data }) {
                           <option value="">Auto-match by email / phone / name</option>
                           {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
                         </select></div>
+                      <div><label>Can manage timetable (create / edit / publish)</label>
+                        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <input type="checkbox" checked={!!editForm.canManageTimetable} onChange={(e) => setEditForm((f) => ({ ...f, canManageTimetable: e.target.checked }))} />
+                          Grant timetable access
+                        </label></div>
                       <button className="btn small amber" onClick={() => saveEdit(a)}>Save</button>
                       <button className="btn small ghost" onClick={() => setEditId('')}>Cancel</button>
                     </div>
@@ -2176,6 +2183,11 @@ function HodManagement({ data }) {
                 <option value="">Auto-match by email / phone / name</option>
                 {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
               </select></div>
+            <div><label>Can manage timetable (create / edit / publish)</label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input type="checkbox" checked={!!form.canManageTimetable} onChange={(e) => setForm((f) => ({ ...f, canManageTimetable: e.target.checked }))} />
+                Grant timetable access
+              </label></div>
             <button className="btn amber">Add HOD</button>
           </div>
         </form>
