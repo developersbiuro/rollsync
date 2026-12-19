@@ -7741,7 +7741,9 @@ async function registerPayload(req, lecture) {
       source: rec ? (rec.attendanceSource || rec.method || 'Manual') : null,
       verification: rec
         ? (rec.attendanceSource === 'Verified Digital Attendance' || rec.method === 'Digital Check-in' ? 'Digitally Verified'
-          : rec.correctedByApproval ? 'Approved Correction' : 'Manual Teacher Entry')
+          : rec.correctedByApproval ? 'Approved Correction'
+          : rec.status === 'Leave' ? ((db().leaves || []).some((l) => l.studentId === x.id && l.status === 'Approved' && l.fromDate <= lecture.date && lecture.date <= l.toDate) ? 'Approved Leave' : 'Leave Recorded by Teacher')
+          : 'Manual Teacher Entry')
         : (dec ? dec.status || dec.decision || 'Pending Verification' : 'Not Attempted'),
       remarks: rec ? (rec.remarks || '') : '',
       attendanceId: rec ? rec.id : null,
@@ -7802,8 +7804,9 @@ app.post('/api/lectures/:id/register/edit', ah(async (req, res) => {
   if (!stats.sameScope(lecture, student)) return res.status(400).json({ ok: false, error: 'This student is not in this lecture class.' });
   const newStatus = String(b.status || '').trim();
   if (![...MARK_STATUSES, 'Leave', 'Excused'].includes(newStatus)) return res.status(400).json({ ok: false, error: 'Status must be Present, Late, Absent, Leave or Excused.' });
-  const reason = String(b.reason || '').trim();
-  if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for every register change.' });
+  const leaveType = String(b.leaveType || '').trim().slice(0, 60);
+  const reason = (newStatus === 'Leave' && leaveType ? `Leave (${leaveType}): ` : '') + String(b.reason || '').trim();
+  if (!String(b.reason || '').trim()) return res.status(400).json({ ok: false, error: 'A reason is required for every register change.' });
   if (lectureStatus(lecture) === 'Cancelled') return res.status(409).json({ ok: false, error: 'Cancelled lecture register is read-only.' });
   if (lectureStatus(lecture) === 'Scheduled') return res.status(409).json({ ok: false, error: 'Open the lecture before editing its register.' });
   if (teacherEditLocked(req, lecture))
@@ -7914,6 +7917,44 @@ app.post('/api/attendance-correction-requests/:id/decision', ah(async (req, res)
   store.persist();
   res.json({ ok: true, request });
 }));
+
+/* Student-wise Daily Register matrix (owner 2026-12-19): rows =
+   students, columns Lecture 1..N of the chosen date, P/L/A/LV cells.
+   Persistent: any previous date reads the same saved records. */
+app.get('/api/reports/daily-register', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const date = String(req.query.date || todayStr());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ ok: false, error: 'Date must be YYYY-MM-DD.' });
+  const teacherId = req.actor.role === 'teacher' ? req.actor.id : String(req.query.teacherId || '');
+  const lectures = (await records.listLectures())
+    .filter((l) => l.date === date && ['Open', 'Closed'].includes(lectureStatus(l)) && (!teacherId || l.teacherId === teacherId))
+    .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')) || (a.period || 0) - (b.period || 0));
+  const recsByLecture = new Map();
+  for (const l of lectures) recsByLecture.set(l.id, new Map((await records.attendanceForLecture(l.id)).map((r) => [r.studentId, r.status])));
+  const code = (st) => st === 'Present' ? 'P' : st === 'Late' ? 'L' : st === 'Absent' ? 'A' : (st === 'Leave' || st === 'Excused') ? 'LV' : 'U';
+  const studentIds = new Set();
+  lectures.forEach((l) => db().students.filter((x) => stats.sameScope(l, x)).forEach((x) => studentIds.add(x.id)));
+  const rows = db().students.filter((x) => studentIds.has(x.id))
+    .sort((a, b) => String(a.collegeRoll).localeCompare(String(b.collegeRoll), undefined, { numeric: true }))
+    .map((x) => {
+      const cells = lectures.map((l) => (stats.sameScope(l, x) ? code(recsByLecture.get(l.id).get(x.id) || 'Unmarked') : null));
+      const held = cells.filter(Boolean);
+      return { studentId: x.id, collegeRoll: x.collegeRoll, name: x.name, cells,
+        present: held.filter((c) => c === 'P').length, late: held.filter((c) => c === 'L').length,
+        absent: held.filter((c) => c === 'A').length, leave: held.filter((c) => c === 'LV').length };
+    });
+  const columns = lectures.map((l, i) => ({ lectureId: l.id, label: `Lecture ${i + 1}`, subject: l.subject, subjectCode: l.subjectCode || '', period: l.period || null, startTime: l.startTime || '', endTime: l.endTime || '', room: l.room || '', status: lectureStatus(l) }));
+  if (String(req.query.format || '') === 'csv') {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Roll No', 'Student Name', ...columns.map((c) => `${c.label} ${c.subject} ${c.startTime}`), 'Present', 'Late', 'Absent', 'Leave'].map(esc).join(',')];
+    rows.forEach((r) => lines.push([r.collegeRoll, r.name, ...r.cells.map((c) => c || '—'), r.present, r.late, r.absent, r.leave].map(esc).join(',')));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="daily-register-${date}.csv"`);
+    return res.send(`\ufeff${lines.join('\n')}`);
+  }
+  res.json({ ok: true, date, columns, rows });
+}));
+
 app.get('/api/reports/monthly-register', ah(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const month = String(req.query.month || todayStr().slice(0, 7));

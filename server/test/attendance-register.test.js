@@ -73,4 +73,20 @@ test('register, same-day edit, correction approval, monthly register', async () 
   assert.equal(monthly.status, 200, JSON.stringify(monthly.json));
   assert.ok(monthly.json.columns.some((c) => c.lectureId === lecture.id));
   assert.ok(monthly.json.rows.length > 0 && monthly.json.rows.every((r) => 'percentage' in r));
+
+  // Daily matrix + Mark Leave distinction (owner 2026-12-19).
+  const leaveRow = reg2.json.rows.find((r) => r.active && r.studentId !== row.studentId && r.studentId !== other.studentId) || row;
+  const leave = await req('POST', `/api/lectures/${lecture.id}/register/edit`, { token, body: { studentId: leaveRow.studentId, status: 'Leave', leaveType: 'Sick Leave', reason: 'Fever, informed by phone' } });
+  assert.equal(leave.status, 200, JSON.stringify(leave.json));
+  const leaveSaved = leave.json.rows.find((r) => r.studentId === leaveRow.studentId);
+  assert.equal(leaveSaved.status, 'Leave');
+  assert.equal(leaveSaved.verification, 'Leave Recorded by Teacher');
+  assert.match(leaveSaved.remarks, /Leave \(Sick Leave\)/);
+  const daily = await req('GET', `/api/reports/daily-register?date=${lecture.date}`, { token });
+  assert.equal(daily.status, 200, JSON.stringify(daily.json));
+  assert.ok(daily.json.columns.some((c) => c.lectureId === lecture.id && /^Lecture \d+$/.test(c.label)));
+  const dRow = daily.json.rows.find((r) => r.studentId === leaveRow.studentId);
+  assert.ok(dRow.cells.includes('LV'));
+  const past = await req('GET', '/api/reports/daily-register?date=2020-01-01', { token });
+  assert.equal(past.status, 200); assert.equal(past.json.columns.length, 0);
 });

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { Modal } from './ui.jsx';
 
 /* Owner spec 2026-12-19: daily attendance register + monthly
    register, merged inside My Lectures (no new sidebar item).
@@ -22,6 +23,10 @@ export default function AttendanceRegister({ teacher = null }) {
   const [month, setMonth] = useState(todayLocal().slice(0, 7));
   const [monthly, setMonthly] = useState(null);
   const [requests, setRequests] = useState([]);
+  const [detail, setDetail] = useState(null);
+  const [leaveFor, setLeaveFor] = useState(null);
+  const [leaveForm, setLeaveForm] = useState({ leaveType: 'Sick Leave', reason: '' });
+  const [daily, setDaily] = useState(null);
 
   useEffect(() => {
     api.get(`/api/reports/register?date=${date}`).then((r) => {
@@ -37,6 +42,16 @@ export default function AttendanceRegister({ teacher = null }) {
     api.get(`/api/lectures/${lectureId}/register`).then(setReg).catch((ex) => setErr(ex.message));
   };
   useEffect(loadReg, [lectureId]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Live register: while the lecture is Open, counts/roster refresh
+     every 5 seconds without a page reload. */
+  useEffect(() => {
+    if (!reg || !reg.header || reg.header.status !== 'Open') return undefined;
+    const t = setInterval(loadReg, 5000);
+    return () => clearInterval(t);
+  }, [lectureId, reg && reg.header && reg.header.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    api.get(`/api/reports/daily-register?date=${date}`).then(setDaily).catch(() => setDaily(null));
+  }, [date, msg]);
   useEffect(() => {
     api.get('/api/attendance-correction-requests').then((r) => setRequests(r.requests || [])).catch(() => {});
   }, [msg]);
@@ -56,6 +71,22 @@ export default function AttendanceRegister({ teacher = null }) {
         setMsg(`Correction request sent for ${row.name} — Admin/HOD will decide.`);
       }
       setEdit((m) => ({ ...m, [row.studentId]: {} }));
+    } catch (ex) { setErr(ex.message); }
+  }
+
+  async function submitLeave() {
+    if (!leaveFor) return;
+    if (!leaveForm.reason.trim()) { setErr('Leave reason is required.'); return; }
+    setErr(''); setMsg('');
+    try {
+      if (reg.canEdit) {
+        const r = await api.post(`/api/lectures/${lectureId}/register/edit`, { studentId: leaveFor.studentId, status: 'Leave', leaveType: leaveForm.leaveType, reason: leaveForm.reason.trim() });
+        setReg(r); setMsg(`Leave recorded for ${leaveFor.name} (${leaveForm.leaveType}) — recorded by teacher, not an approved leave application.`);
+      } else {
+        await api.post('/api/attendance-correction-requests', { lectureId, studentId: leaveFor.studentId, requestedStatus: 'Leave', reason: `Leave (${leaveForm.leaveType}): ${leaveForm.reason.trim()}` });
+        setMsg(`Leave correction request sent for ${leaveFor.name} — Admin/HOD will decide.`);
+      }
+      setLeaveFor(null); setLeaveForm({ leaveType: 'Sick Leave', reason: '' });
     } catch (ex) { setErr(ex.message); }
   }
 
@@ -102,6 +133,7 @@ export default function AttendanceRegister({ teacher = null }) {
             <br />Editing deadline: {reg.editDeadline.deadline} — {reg.canEdit ? 'you can edit today with a reason.' : 'direct editing is locked; use a correction request.'}
           </p>
         )}
+        {h && h.status === 'Open' && <p className="muted no-print">Live — this register refreshes every 5 seconds while the lecture is Open.</p>}
         {s && <p><b>Total {s.total}</b> · Present {s.present} · Late {s.late} · Absent {s.absent} · Leave {s.leave + s.excused} · Pending verification {s.pending} · Not marked {s.notMarked}</p>}
         {reg && (rows.length === 0 ? <p className="muted">No students match.</p> : (
           <div className="tbl-wrap"><table>
@@ -122,6 +154,8 @@ export default function AttendanceRegister({ teacher = null }) {
                     <input placeholder="Reason" value={(edit[r.studentId] || {}).reason || ''}
                       onChange={(e) => setEdit((m) => ({ ...m, [r.studentId]: { ...(m[r.studentId] || {}), reason: e.target.value } }))} style={{ flex: '1 1 110px' }} />
                     <button type="button" className="btn small" onClick={() => applyEdit(r)}>{reg.canEdit ? 'Save' : 'Request Correction'}</button>
+                    <button type="button" className="btn small ghost" onClick={() => setDetail(r)}>View</button>
+                    <button type="button" className="btn small ghost" onClick={() => setLeaveFor(r)}>Mark Leave</button>
                   </div>
                 </td>
               </tr>))}
@@ -139,6 +173,27 @@ export default function AttendanceRegister({ teacher = null }) {
               <li key={r.id}>{r.date} {r.subject} — {r.studentName}: {r.currentStatus} → {r.requestedStatus} · <b>{r.status}</b>{r.decidedBy ? ` by ${r.decidedBy}` : ''}{r.decisionRemarks ? ` (${r.decisionRemarks})` : ''}</li>
             ))}</ul></details>
         )}
+      </div>
+
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>Student-wise Daily Register — {date}</h3>
+        <p className="muted">P = Present · L = Late · A = Absent · LV = Leave · U = Unmarked. Change the date above to see any previous day — records stay saved.</p>
+        <div className="row no-print" style={{ alignItems: 'end' }}>
+          <button type="button" className="btn small" onClick={() => window.print()}>Print / PDF</button>
+          <a className="btn small ghost" href={`/api/reports/daily-register?date=${date}&format=csv`}>Download CSV</a>
+        </div>
+        {!daily ? <p className="muted">Loading…</p> : daily.columns.length === 0
+          ? <p className="muted">No held lectures on {date}.</p>
+          : (
+            <div className="tbl-wrap" style={{ marginTop: 10 }}><table>
+              <thead><tr><th>Roll</th><th>Student</th>{daily.columns.map((c) => <th key={c.lectureId} title={`${c.subject} ${c.startTime}`}>{c.label}<br /><span className="muted">{c.subjectCode || c.subject}</span></th>)}<th>P</th><th>L</th><th>A</th><th>LV</th></tr></thead>
+              <tbody>{daily.rows.map((r) => (
+                <tr key={r.studentId}><td>{r.collegeRoll}</td><td><b>{r.name}</b></td>
+                  {r.cells.map((c, i) => <td key={i}><span className={`chip ${c === 'P' ? 'present' : c === 'L' ? 'late' : c === 'A' ? 'absent' : c === 'LV' ? 'leave' : 'none'}`}>{c || '—'}</span></td>)}
+                  <td>{r.present}</td><td>{r.late}</td><td>{r.absent}</td><td>{r.leave}</td></tr>
+              ))}</tbody></table></div>
+          )}
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
@@ -161,6 +216,31 @@ export default function AttendanceRegister({ teacher = null }) {
               ))}</tbody></table></div>
           )}
       </div>
+
+      {detail && (
+        <Modal title={`${detail.name} (${detail.collegeRoll})`} onClose={() => setDetail(null)}>
+          <p><b>Status:</b> {detail.status} · <b>Verification:</b> {detail.verification}</p>
+          <p className="muted">Group: {detail.group}{detail.checkInTime ? ` · Check-in: ${new Date(detail.checkInTime).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' })}` : ''}{detail.source ? ` · Source: ${detail.source}` : ''}</p>
+          {detail.student && <p className="muted">{[detail.student.department, detail.student.program, detail.student.session, detail.student.semester ? `${detail.student.semester} Semester` : '', detail.student.shift].filter(Boolean).join(' · ')}</p>}
+          {detail.remarks && <p><b>Remarks:</b> {detail.remarks}</p>}
+          <button type="button" className="btn small" onClick={() => setDetail(null)}>Close</button>
+        </Modal>
+      )}
+      {leaveFor && (
+        <Modal title={`Mark Leave — ${leaveFor.name} (${leaveFor.collegeRoll})`} onClose={() => setLeaveFor(null)}>
+          <p className="muted">This records leave for this lecture only. It is shown as "Leave Recorded by Teacher" — different from an approved leave application.</p>
+          <label>Leave Type</label>
+          <select value={leaveForm.leaveType} onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value })}>
+            {['Sick Leave', 'Casual Leave', 'Emergency Leave', 'Official Leave', 'Other'].map((x) => <option key={x}>{x}</option>)}
+          </select>
+          <label>Reason</label>
+          <input value={leaveForm.reason} onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })} placeholder="Reason for leave" />
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="button" className="btn small" onClick={submitLeave}>{reg && reg.canEdit ? 'Mark Leave' : 'Request Leave Correction'}</button>
+            <button type="button" className="btn small ghost" onClick={() => setLeaveFor(null)}>Cancel</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
