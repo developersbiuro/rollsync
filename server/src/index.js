@@ -1312,7 +1312,7 @@ function teachingAssignmentCovers(t, a, scope = {}) {
 }
 function scopeAssigned(t, scope = {}, teachingAssignments = []) {
   const { department, session, shift, subject } = scope;
-  const legacy = teacherAssignments(t).some((a) =>
+  const legacy = !(t && t.legacyScopeDisabled) && teacherAssignments(t).some((a) =>
     a.department === department && a.session === session && a.shift === shift &&
     (!subject || !Array.isArray(a.subjects) || a.subjects.length === 0 || a.subjects.includes(subject)));
   if (legacy) return true;
@@ -4373,11 +4373,13 @@ app.post('/api/admin-reset-requests/:id/reject', async (req, res) => {
 app.post('/api/teachers', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const b = req.body || {};
-  const required = ['name', 'teacherId', 'department', 'shift', 'password', 'email'];
+  const required = ['name', 'teacherId', 'department', 'shift', 'email'];
   for (const f of required) if (!b[f] || !String(b[f]).trim()) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
   /* Phase 2 security (DP-H): staff policy at creation (this route
      previously had no password check at all). */
-  const teacherPwErr = staffPasswordError(b.password);
+  const inviteOnly = !b.password;
+  const initialPassword = inviteOnly ? `Tmp#${crypto.randomBytes(9).toString('hex')}` : b.password;
+  const teacherPwErr = staffPasswordError(initialPassword);
   if (teacherPwErr) return res.status(400).json({ ok: false, error: teacherPwErr });
   if (db().teachers.some((t) => eqCI(t.teacherId, b.teacherId)))
     return res.status(400).json({ ok: false, error: 'A teacher with this Teacher ID already exists' });
@@ -4400,7 +4402,9 @@ app.post('/api/teachers', ah(async (req, res) => {
     department: String(b.department).trim(),
     shift: canonicalShiftName(b.shift),
     ...profile.fields,
-    password: hashPassword(String(b.password)),
+    password: hashPassword(String(initialPassword)),
+    activationPending: inviteOnly,
+    createdAt: new Date().toISOString(),
     active: true,
     lastLogin: null,
     /* Phase 7: a newly created teacher must set his own password at
@@ -4419,8 +4423,22 @@ app.post('/api/teachers', ah(async (req, res) => {
     reason: `Teacher account created: ${t.name} (${t.teacherId})`,
   });
   store.persist();
+  let invitation = null;
+  if (inviteOnly) {
+    invitation = { emailPending: !mailer.isConfigured(), sent: false };
+    if (mailer.isConfigured() && t.email) {
+      const code = passwordReset.generateOtp();
+      const mail = passwordReset.resetOtpEmail({ name: t.name, code });
+      try {
+        await mailer.sendMail({ to: t.email, subject: mail.subject, text: mail.text, html: mail.html });
+        t.passwordReset = { hash: passwordReset.hashOtp(code), expiresAt: new Date(Date.now() + passwordReset.RESET_OTP_TTL_MS).toISOString(), sentAt: new Date().toISOString(), attempts: 0 };
+        invitation = { emailPending: false, sent: true };
+        store.persist(); await store.saveNow();
+      } catch { invitation = { emailPending: true, sent: false }; }
+    }
+  }
   const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = t;
-  res.json({ ok: true, teacher: safe });
+  res.json({ ok: true, teacher: safe, invitation });
 }));
 
 /* Validate/normalise an assignments array from a request body.
@@ -4533,19 +4551,123 @@ app.put('/api/teachers/:id', async (req, res) => {
 
 app.get('/api/admin/teachers', (req, res) => {
   if (!requireAdmin(req, res)) return;
-  /* Phase 7 filters: search (name / Teacher ID substring),
-     department (exact), status (active / inactive / all). */
   const q = req.query || {};
+  const today = todayStr();
+  const entries = timetableList().filter((e) => e.active !== false && (!e.status || e.status === 'published') && (!e.effectiveTo || e.effectiveTo >= today));
+  const loadOf = (t) => {
+    const mine = entries.filter((e) => e.teacherId === t.teacherId);
+    return { entries: mine.length, subjects: [...new Set(mine.map((e) => e.subject).filter(Boolean))], classes: [...new Set(mine.map((e) => [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · ')))] };
+  };
+  const hodTeacherIds = new Set((db().admins || []).filter((a) => a.role === 'hod' && a.teacherId).map((a) => a.teacherId));
   let list = db().teachers;
   if (q.search) {
     const needle = String(q.search).toLowerCase();
-    list = list.filter((t) => String(t.name || '').toLowerCase().includes(needle) || String(t.teacherId || '').toLowerCase().includes(needle));
+    list = list.filter((t) => String(t.name || '').toLowerCase().includes(needle) || String(t.teacherId || '').toLowerCase().includes(needle) || String(t.email || '').toLowerCase().includes(needle));
   }
-  if (q.department) list = list.filter((t) => t.department === String(q.department));
+  if (q.department) list = list.filter((t) => eqCI(t.department, q.department));
   if (q.status === 'active') list = list.filter((t) => t.active !== false);
   else if (q.status === 'inactive') list = list.filter((t) => t.active === false);
-  res.json({ ok: true, teachers: list.map(({ password, passwordResetOtp, passwordReset, passwordResetToken, ...t }) => t) });
+  else if (q.status === 'pending') list = list.filter((t) => t.activationPending || (!t.lastLogin && t.mustChangePassword));
+  if (q.role === 'hod') list = list.filter((t) => hodTeacherIds.has(t.teacherId));
+  else if (q.role === 'teacher') list = list.filter((t) => !hodTeacherIds.has(t.teacherId));
+  else if (q.role === 'incharge') list = list.filter((t) => teacherPermissions(t).canManageTimetable === true);
+  const all = db().teachers;
+  res.json({ ok: true,
+    stats: { total: all.length, active: all.filter((t) => t.active !== false).length, inactive: all.filter((t) => t.active === false).length,
+      pendingInvitations: all.filter((t) => t.activationPending || (!t.lastLogin && t.mustChangePassword)).length },
+    teachers: list.map(({ password, passwordResetOtp, passwordReset, passwordResetToken, ...t }) => ({ ...t, teachingLoad: loadOf(t), isHod: hodTeacherIds.has(t.teacherId) })) });
 });
+
+/* Teacher Management redesign: derived profile, activity, secure
+   reset-access, transfer preview, legacy-scope migration report.
+   HOD stays college-wide admin (owner rule). */
+function legacyParity(t) {
+  const today = todayStr();
+  const mine = timetableList().filter((e) => e.teacherId === t.teacherId && e.active !== false && (!e.status || e.status === 'published') && (!e.effectiveTo || e.effectiveTo >= today));
+  return teacherAssignments(t).map((a) => {
+    const subjects = Array.isArray(a.subjects) && a.subjects.length ? a.subjects : [null];
+    const missing = subjects.filter((sub) => !mine.some((e) => eqCI(e.department, a.department) && eqCI(e.session, a.session) && eqCI(e.shift, a.shift) && (!sub || eqCI(e.subject, sub) || eqCI(e.subjectCode, sub))));
+    return { ...a, covered: missing.length === 0, missingSubjects: missing.filter(Boolean) };
+  });
+}
+app.get('/api/admin/teachers/legacy-scope-report', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const rows = db().teachers.map((t) => { const scopes = legacyParity(t); return { teacherId: t.teacherId, name: t.name, legacyScopeDisabled: !!t.legacyScopeDisabled, scopes, fullyCovered: scopes.every((x) => x.covered) }; }).filter((r) => r.scopes.length);
+  res.json({ ok: true, rows, summary: { teachersWithLegacy: rows.length, fullyCovered: rows.filter((r) => r.fullyCovered).length, unmatched: rows.filter((r) => !r.fullyCovered).length, alreadyDisabled: rows.filter((r) => r.legacyScopeDisabled).length } });
+});
+app.post('/api/admin/teachers/legacy-scope-migrate', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const migrated = []; const unmatched = [];
+  for (const t of db().teachers) {
+    const scopes = legacyParity(t);
+    if (!scopes.length || t.legacyScopeDisabled) continue;
+    if (scopes.every((x) => x.covered)) { t.legacyScopeDisabled = true; t.legacyScopeMigratedAt = new Date().toISOString(); migrated.push(t.teacherId); }
+    else unmatched.push({ teacherId: t.teacherId, name: t.name, scopes: scopes.filter((x) => !x.covered) });
+  }
+  await addAudit({ type: 'teacher-legacy-scope-migration', ...auditActor(req), reason: `Legacy scope migration: ${migrated.length} teacher(s) moved to timetable-based access (${migrated.join(', ') || 'none'}); ${unmatched.length} unmatched kept for Admin review; legacy records preserved` });
+  store.persist(); await store.saveNow();
+  res.json({ ok: true, migrated, unmatched });
+}));
+app.get('/api/teachers/:id/profile', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const t = findTeacher(req.params.id);
+  if (!t) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+  const today = todayStr();
+  const entries = timetableList().filter((e) => e.teacherId === t.teacherId && e.active !== false && (!e.status || e.status === 'published') && (!e.effectiveTo || e.effectiveTo >= today));
+  const lectures = (await records.listLectures()).filter((l) => l.teacherId === t.teacherId && l.date >= today && lectureStatus(l) === 'Scheduled').slice(0, 10);
+  const { password, passwordResetOtp, passwordReset, passwordResetToken, ...safe } = t;
+  res.json({ ok: true, teacher: safe, permissions: teacherPermissions(t),
+    teaching: { subjects: [...new Set(entries.map((e) => e.subject).filter(Boolean))], classes: [...new Set(entries.map((e) => [e.department, e.programme, e.semester, e.session, e.shift].filter(Boolean).join(' · ')))],
+      shifts: [...new Set(entries.map((e) => e.shift).filter(Boolean))], weeklyEntries: entries.length,
+      schedule: entries.map((e) => ({ day: e.day, startTime: e.startTime, endTime: e.endTime, subject: e.subject, room: e.room || '', classLabel: [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · ') })) },
+    upcomingLectures: lectures.map((l) => ({ date: l.date, subject: l.subject, department: l.department, semester: l.semester, shift: l.shift, room: l.room || '' })),
+    legacyScopes: legacyParity(t) });
+}));
+app.get('/api/teachers/:id/activity', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const t = findTeacher(req.params.id);
+  if (!t) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+  const rows = (await records.listAudit()).filter((a) => String(a.actorId || '') === t.teacherId || String(a.reason || '').includes(`(${t.teacherId})`)).slice(-100).reverse()
+    .map((a) => ({ id: a.id, type: a.type, at: a.at, actor: a.actorName || a.actorId || '', description: a.reason || '', result: /failed|refused/i.test(a.type + a.reason) ? 'Failed' : 'Done' }));
+  res.json({ ok: true, rows });
+}));
+app.post('/api/teachers/:id/reset-access', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const t = findTeacher(req.params.id);
+  if (!t) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+  await sessions.removeForUser('teacher', t.teacherId);
+  let sent = false; let emailPending = !mailer.isConfigured() || !t.email;
+  if (!emailPending) {
+    const code = passwordReset.generateOtp();
+    const mail = passwordReset.resetOtpEmail({ name: t.name, code });
+    try {
+      await mailer.sendMail({ to: t.email, subject: mail.subject, text: mail.text, html: mail.html });
+      t.passwordReset = { hash: passwordReset.hashOtp(code), expiresAt: new Date(Date.now() + passwordReset.RESET_OTP_TTL_MS).toISOString(), sentAt: new Date().toISOString(), attempts: 0 };
+      delete t.passwordResetToken; sent = true;
+    } catch { emailPending = true; }
+  }
+  t.lastPasswordResetAt = new Date().toISOString();
+  await addAudit({ type: 'teacher-reset-access', ...auditActor(req), reason: `Reset account access for ${t.name} (${t.teacherId}) — sessions revoked; ${sent ? 'one-time OTP emailed to registered email' : 'email setup pending, no code sent'}` });
+  store.persist(); await store.saveNow();
+  res.json({ ok: true, sent, emailPending, message: sent ? 'One-time code emailed to the teacher. It expires in 5 minutes.' : 'Sessions signed out. Email setup is pending, so no code was sent yet.' });
+}));
+app.get('/api/teachers/:id/transfer-preview', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const from = findTeacher(req.params.id);
+  const to = findTeacher(String(req.query.toTeacherId || ''));
+  if (!from) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+  const today = todayStr();
+  const lectures = (await records.listLectures()).filter((l) => l.teacherId === from.teacherId && lectureStatus(l) === 'Scheduled' && l.date >= today);
+  const entries = timetableList().filter((e) => e.teacherId === from.teacherId && e.active !== false && (!e.effectiveTo || e.effectiveTo >= today));
+  const conflicts = [];
+  if (to) {
+    if (to.active === false) conflicts.push(`${to.name} is deactivated.`);
+    for (const e of entries) { const clash = timetableTeacherClash(e, to.teacherId); if (clash) conflicts.push(`${e.day} ${e.startTime} ${e.subject} clashes with ${to.name}'s ${clash.subject}.`); }
+  }
+  res.json({ ok: true, lectures: lectures.map((l) => ({ date: l.date, subject: l.subject, classLabel: [l.department, l.programme, l.semester, l.shift].filter(Boolean).join(' · '), room: l.room || '' })),
+    entries: entries.map((e) => ({ day: e.day, startTime: e.startTime, endTime: e.endTime, subject: e.subject, classLabel: [e.department, e.programme, e.semester, e.shift].filter(Boolean).join(' · '), room: e.room || '' })),
+    conflicts });
+}));
 
 /* Phase 7 (G-11): there is deliberately NO teacher-delete route.
    The old DELETE /api/teachers/:id permanently destroyed the record

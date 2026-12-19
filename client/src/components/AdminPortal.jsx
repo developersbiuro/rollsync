@@ -247,355 +247,353 @@ function TeacherPermissionsEditor({ teacher, onSaved }) {
   );
 }
 
-function LegacyScopeView({ teacher, goTo }) {
-  const scopes = Array.isArray(teacher.assignments) ? teacher.assignments : [];
-  return (
-    <div style={{ background: '#fff8e6', border: '1px dashed #e5c15c', borderRadius: 10, padding: 12, margin: '6px 0' }}>
-      <b>Legacy class scope (read-only)</b>
-      <p className="muted" style={{ margin: '2px 0 8px' }}>
-        Legacy checkbox method — these classes still grant access; nobody has lost access.
-        Teachers are allocated directly inside <b>Timetable Management</b> — subject, teacher and room are picked on each timetable entry.
-        Each row can be converted to a proper assignment there; after conversion the
-        legacy scope keeps working until an Admin removes it from the server.
-      </p>
-      {scopes.length === 0 && <p className="muted" style={{ margin: 0 }}>No legacy class scope — this teacher's access comes from their published timetable entries.</p>}
-      {scopes.map((a, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: i ? '1px dashed var(--line, #dde3ec)' : 'none' }}>
-          <span><b>{a.department}</b> · {a.session} · {a.shift} · {Array.isArray(a.subjects) && a.subjects.length ? a.subjects.join(', ') : 'All subjects'}</span>
-          {goTo && (
-            <button type="button" className="btn small ghost"
-              onClick={() => goTo('timetable', { convertScope: { department: a.department, session: a.session, shift: a.shift, teacherId: teacher.teacherId } })}>
-              Convert to Teaching Assignment →
-            </button>
-          )}
-        </div>
-      ))}
-      {goTo && (
-        <button type="button" className="btn small" style={{ marginTop: 8 }}
-          onClick={() => goTo('timetable')}>
-          Assign a subject to {teacher.name} →
-        </button>
-      )}
-    </div>
-  );
-}
-
-/* Super Admin — teacher management: list, assignments + permission
-   toggles, reset password, deactivate/reactivate, remove.
-   (Adding a teacher is done from the Register tab, same as for teachers.) */
 function TeacherManagement({ data, refresh, goTo }) {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [newPw, setNewPw] = useState({});
-  const [openId, setOpenId] = useState('');
-  /* Phase 7 (C19e): server-backed teacher filters. */
-  const [tSearch, setTSearch] = useState('');
-  const [tDept, setTDept] = useState('');
-  const [tStatus, setTStatus] = useState('');
-  const [serverTeachers, setServerTeachers] = useState(null);
-  const tFiltersActive = !!(tSearch.trim() || tDept || tStatus);
-  useEffect(() => {
-    if (!tFiltersActive) { setServerTeachers(null); return; }
-    let cancelled = false;
+  const [search, setSearch] = useState('');
+  const [dept, setDept] = useState('');
+  const [status, setStatus] = useState('');
+  const [role, setRole] = useState('');
+  const [rows, setRows] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [menuId, setMenuId] = useState('');
+  const [panel, setPanel] = useState(null); // {kind, teacher, data}
+  const [addOpen, setAddOpen] = useState(false);
+  const [form, setForm] = useState({ name: '', teacherId: '', email: '', phone: '', department: '', shift: 'Evening', designation: '', employmentStatus: '' });
+  const [editForm, setEditForm] = useState(null);
+  const [transferTo, setTransferTo] = useState('');
+  const [legacy, setLegacy] = useState(null);
+
+  const load = () => {
     const p = new URLSearchParams();
-    if (tSearch.trim()) p.set('search', tSearch.trim());
-    if (tDept) p.set('department', tDept);
-    if (tStatus) p.set('status', tStatus);
-    api.get(`/api/admin/teachers?${p.toString()}`)
-      .then((r) => { if (!cancelled) setServerTeachers(Array.isArray(r) ? r : (r.teachers || [])); })
-      .catch(() => { if (!cancelled) setServerTeachers(null); });
-    return () => { cancelled = true; };
-  }, [tSearch, tDept, tStatus]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownTeachers = serverTeachers || data.teachers;
-  /* Phase 7 (G-03): the deactivation / reassign-future panel state —
-     { teacher, counts:{lectures, timetableEntries}, mode }. */
-  const [futurePanel, setFuturePanel] = useState(null);
-  const [reassignTarget, setReassignTarget] = useState('');
-  /* Phase 7 (G-07): per-teacher activity (audit) panel state. */
-  const [activity, setActivity] = useState(null); // { teacher, rows }
-  /* Phase 10A: teacher profile editor (employee ID, contact,
-     designation, qualification, employment status, department
-     memberships). */
-  const [profile, setProfile] = useState(null); // { teacher, form }
-  function startProfile(t) {
-    setProfile({
-      teacher: t,
-      form: {
-        employeeId: t.employeeId || '', email: t.email || '', phone: formatPkPhone(t.phone),
-        designation: t.designation || '', qualification: t.qualification || '',
-        employmentStatus: t.employmentStatus || '',
-        departmentMemberships: Array.isArray(t.departmentMemberships) && t.departmentMemberships.length ? t.departmentMemberships : [t.department].filter(Boolean),
-      },
-    });
-    setMsg(''); setErr('');
-  }
-  async function saveProfile() {
-    setMsg(''); setErr('');
-    try {
-      await api.put(`/api/teachers/${profile.teacher.teacherId}`, profile.form);
-      setMsg(`Profile updated for ${profile.teacher.name} (${profile.teacher.teacherId}).`);
-      setProfile(null);
-      refresh();
-    } catch (ex) { setErr(ex.message); }
-  }
+    if (search.trim()) p.set('search', search.trim());
+    if (dept) p.set('department', dept);
+    if (status) p.set('status', status);
+    if (role) p.set('role', role);
+    api.get(`/api/admin/teachers?${p}`).then((r) => { setRows(r.teachers || []); setStats(r.stats || null); }).catch((ex) => setErr(ex.message));
+  };
+  useEffect(load, [search, dept, status, role]); // eslint-disable-line
+  const shown = rows || data.teachers;
+  const departments = academicLists(data).departments;
+  const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-700';
+  const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500';
+  const btnCls = 'rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800';
+  const ghostCls = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50';
 
-  async function resetPassword(t) {
-    const pw = (newPw[t.teacherId] || '').trim();
-    if (!pw) { setErr(`Type a new password for ${t.name} first.`); return; }
+  async function run(fn, okMsg) {
     setMsg(''); setErr('');
+    try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === 'function' ? okMsg(r) : okMsg); load(); refresh(); return r; }
+    catch (ex) { setErr(ex.message); return null; }
+  }
+  async function addTeacher(e) {
+    e.preventDefault();
+    const r = await run(() => api.post('/api/teachers', { ...form, phone: form.phone }),
+      (res) => res.invitation && res.invitation.sent
+        ? `Teacher ${form.name} added — activation code emailed to ${form.email}.`
+        : `Teacher ${form.name} added. Email setup is pending, so no activation code was sent yet — use Reset Account Access after SMTP is set, or set a temporary password from Edit.`);
+    if (r) { setAddOpen(false); setForm({ name: '', teacherId: '', email: '', phone: '', department: '', shift: 'Evening', designation: '', employmentStatus: '' }); }
+  }
+  async function openPanel(kind, t) {
+    setMenuId(''); setMsg(''); setErr('');
     try {
-      await api.post(`/api/teachers/${t.teacherId}/reset-password`, { password: pw });
-      setMsg(`Password reset for ${t.name} (${t.teacherId}) — he/she logs in with the new password now.`);
-      setNewPw((m) => ({ ...m, [t.teacherId]: '' }));
+      if (kind === 'profile' || kind === 'schedule') {
+        const r = await api.get(`/api/teachers/${t.teacherId}/profile`);
+        setPanel({ kind, teacher: t, data: r });
+      } else if (kind === 'activity') {
+        const r = await api.get(`/api/teachers/${t.teacherId}/activity`);
+        setPanel({ kind, teacher: t, data: r });
+      } else if (kind === 'edit') {
+        setEditForm({ name: t.name || '', email: t.email || '', phone: formatPkPhone(t.phone), department: t.department || '', shift: t.shift || 'Evening', designation: t.designation || '', qualification: t.qualification || '', employmentStatus: t.employmentStatus || '', employeeId: t.employeeId || '' });
+        setPanel({ kind, teacher: t, data: null });
+      } else if (kind === 'transfer') {
+        setTransferTo('');
+        const r = await api.get(`/api/teachers/${t.teacherId}/transfer-preview`);
+        setPanel({ kind, teacher: t, data: r });
+      } else if (kind === 'permissions') {
+        setPanel({ kind, teacher: t, data: null });
+      }
     } catch (ex) { setErr(ex.message); }
   }
-
-  function fmtCounts(r) {
-    if (!r) return { lectures: 0, entries: 0 };
-    const c = r.counts || r;
-    return {
-      lectures: c.lectures ?? c.futureLectures ?? c.lectureCount ?? 0,
-      entries: c.timetableEntries ?? c.entries ?? c.timetable ?? c.timetableCount ?? 0,
-    };
+  async function previewTransfer(toId) {
+    setTransferTo(toId);
+    if (!toId || !panel) return;
+    try { const r = await api.get(`/api/teachers/${panel.teacher.teacherId}/transfer-preview?toTeacherId=${encodeURIComponent(toId)}`); setPanel({ ...panel, data: r }); }
+    catch (ex) { setErr(ex.message); }
   }
-  function fmtReassigned(r) {
-    if (!r) return '';
-    const c = r.counts || r;
-    const lectures = c.reassignedLectures ?? r.reassignedLectures ?? r.lectures ?? 0;
-    const entries = c.reassignedTimetableEntries ?? c.reassignedEntries ?? r.reassignedEntries ?? r.timetableEntries ?? 0;
-    const skipped = c.skipped ?? r.skipped ?? 0;
-    return `${lectures} future lecture(s) and ${entries} timetable entr${entries === 1 ? 'y' : 'ies'} reassigned, ${skipped} skipped.`;
+  async function doTransfer() {
+    if (!transferTo) { setErr('Choose the new teacher first.'); return; }
+    if (panel.data && panel.data.conflicts && panel.data.conflicts.length) { setErr('Resolve the conflicts shown before transferring.'); return; }
+    const r = await run(() => api.post(`/api/teachers/${panel.teacher.teacherId}/reassign-future`, { toTeacherId: transferTo }),
+      (res) => `Future lectures transferred — ${res.movedLectures} lecture(s) and ${res.movedEntries} timetable entr(ies) moved, ${res.skippedLectures + res.skippedEntries} skipped.`);
+    if (r) setPanel(null);
   }
-
-  /* Deactivation first asks the server what future work points at
-     this teacher, then shows the counts in a panel where the Admin
-     can reassign that future work before/alongside deactivating. */
-  async function startDeactivate(t) {
-    setMsg(''); setErr('');
+  async function resetAccess(t) {
+    setMenuId('');
+    if (!window.confirm(`Reset account access for ${t.name} (${t.teacherId})?\n\nAll sessions will be signed out and a one-time code will be emailed to the registered email. The current password is never shown.`)) return;
+    await run(() => api.post(`/api/teachers/${t.teacherId}/reset-access`, {}), (r) => r.message);
+  }
+  async function deactivate(t) {
+    setMenuId('');
     try {
-      const r = await api.get(`/api/teachers/${t.teacherId}/future-counts`);
-      const counts = fmtCounts(r);
-      if (!window.confirm(`Deactivate teacher "${t.name}" (${t.teacherId})?\n\n${counts.lectures} future lectures and ${counts.entries} timetable entries are assigned to this teacher.\n\nHe/she will be logged out everywhere and cannot log in until reactivated. Past lectures stay in the reports.`)) return;
-      setReassignTarget('');
-      setFuturePanel({ teacher: t, counts, mode: 'deactivate' });
+      const c = await api.get(`/api/teachers/${t.teacherId}/future-counts`);
+      const future = (c.lectures || 0) + (c.timetableEntries || 0);
+      const warn = future ? `\n\nThis teacher has ${c.lectures} future lecture(s) and ${c.timetableEntries} timetable entr(ies). Review or transfer these lectures before deactivation.` : '';
+      if (!window.confirm(`Deactivate ${t.name} (${t.teacherId})?${warn}\n\nLogin will be blocked and sessions signed out. History stays.`)) return;
+      await run(() => api.put(`/api/teachers/${t.teacherId}`, { active: false }), `${t.name} deactivated — history preserved.`);
     } catch (ex) { setErr(ex.message); }
-  }
-  async function startReassign(t) {
-    setMsg(''); setErr('');
-    try {
-      const r = await api.get(`/api/teachers/${t.teacherId}/future-counts`);
-      setReassignTarget('');
-      setFuturePanel({ teacher: t, counts: fmtCounts(r), mode: 'reassign' });
-    } catch (ex) { setErr(ex.message); }
-  }
-  async function doReassignFuture() {
-    const t = futurePanel.teacher;
-    if (!reassignTarget) { setErr('Choose the teacher who takes over the future lectures and timetable entries first.'); return; }
-    setMsg(''); setErr('');
-    try {
-      const r = await api.post(`/api/teachers/${t.teacherId}/reassign-future`, { toTeacherId: reassignTarget });
-      return r;
-    } catch (ex) { setErr(ex.message); return null; }
-  }
-  async function panelReassignOnly() {
-    const r = await doReassignFuture();
-    if (!r) return;
-    setMsg(`Future work of "${futurePanel.teacher.name}" moved — ${fmtReassigned(r)}`);
-    setFuturePanel(null);
-    refresh();
-  }
-  async function panelReassignAndDeactivate() {
-    const r = await doReassignFuture();
-    if (!r) return;
-    const note = fmtReassigned(r);
-    await doSetActive(futurePanel.teacher, false, note);
-    setFuturePanel(null);
-  }
-  async function panelDeactivateOnly() {
-    await doSetActive(futurePanel.teacher, false, '');
-    setFuturePanel(null);
-  }
-  async function doSetActive(t, active, extraNote = '') {
-    setMsg(''); setErr('');
-    try {
-      await api.put(`/api/teachers/${t.teacherId}`, { active });
-      setMsg(`${active ? `Teacher "${t.name}" reactivated.` : `Teacher "${t.name}" deactivated — all his/her sessions were closed.`}${extraNote ? ` ${extraNote}` : ''}`);
-      refresh();
-    } catch (ex) { setErr(ex.message); }
-  }
-  async function setActive(t, active) {
-    if (!active) { startDeactivate(t); return; }
-    doSetActive(t, true);
   }
   async function deleteTeacher(t) {
-    setMsg(''); setErr('');
+    setMenuId('');
     const confirmName = confirmDeleteName('teacher', t.name);
     if (!confirmName) return;
-    try {
-      await api.del(`/api/teachers/${t.teacherId}`, { confirmName });
-      setMsg(`Teacher "${t.name}" (${t.teacherId}) deleted.`);
-      refresh();
-    } catch (ex) { setErr(ex.message); }
+    await run(() => api.del(`/api/teachers/${t.teacherId}`, { confirmName }), `Teacher ${t.name} deleted (mistaken account, nothing linked).`);
   }
-
-  /* Phase 7 (G-07): a teacher's audit trail. The audit endpoint's
-     `actor` parameter matches actorId exactly. */
-  async function showActivity(t) {
-    setErr('');
-    try {
-      const r = await api.get(`/api/audit?actor=${encodeURIComponent(t.teacherId)}`);
-      setActivity({ teacher: t, rows: r.audit || [] });
-    } catch (ex) { setErr(ex.message); }
+  async function saveEdit(e) {
+    e.preventDefault();
+    const r = await run(() => api.put(`/api/teachers/${panel.teacher.teacherId}`, editForm), `Profile updated for ${editForm.name}.`);
+    if (r) setPanel(null);
   }
-
-  const auditChange = (a) => (a.oldStatus ? `${a.oldStatus} → ${a.newStatus}` : a.count ? `${a.count} student(s)` : a.decision || (Array.isArray(a.changes) && a.changes.length ? a.changes.join('; ') : '—'));
+  async function loadLegacy() {
+    try { setLegacy(await api.get('/api/admin/teachers/legacy-scope-report')); } catch (ex) { setErr(ex.message); }
+  }
+  async function migrateLegacy() {
+    if (!window.confirm('Move every fully-covered teacher to timetable-based access? Legacy records stay preserved for audit. Unmatched teachers keep their access and are listed for review.')) return;
+    const r = await run(() => api.post('/api/admin/teachers/legacy-scope-migrate', {}),
+      (res) => `Legacy migration done — ${res.migrated.length} teacher(s) moved to timetable access, ${res.unmatched.length} unmatched kept for review.`);
+    if (r) loadLegacy();
+  }
+  const menuItem = 'block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
+  const statCards = stats ? [
+    ['Total Faculty', stats.total], ['Active Faculty', stats.active],
+    ['Inactive Faculty', stats.inactive], ['Pending Invitations', stats.pendingInvitations],
+  ] : [];
 
   return (
-    <div className="card">
-      <h3>Faculty Management — {shownTeachers.length} <HelpButton guide="teachers" /></h3>
-      <p className="muted">Teacher records, profiles, permissions and account lifecycle are managed here. Add a new teacher from the <b>Student Register</b> tab. Teachers are allocated directly in <b>Timetable Management</b> — the legacy checkbox classes below are read-only and still grant access. Delete is only for a mistaken teacher account with nothing linked to it; otherwise deactivate to keep history.</p>
-      {msg && <div className="success">{msg}</div>}
-      {err && <div className="error">{err}</div>}
-      <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
-        <div><label>Search teachers</label>
-          <input value={tSearch} onChange={(e) => setTSearch(e.target.value)} placeholder="Name or teacher ID…" /></div>
-        <div><label>Department</label>
-          <select value={tDept} onChange={(e) => setTDept(e.target.value)}>
-            <option value="">All Departments</option>
-            {academicLists(data).departments.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select></div>
-        <div><label>Status</label>
-          <select value={tStatus} onChange={(e) => setTStatus(e.target.value)}>
-            <option value="">All</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select></div>
+    <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-xl font-bold text-slate-900">Teacher Management <HelpButton guide="teachers" /></h3>
+          <p className="mt-1 text-sm text-slate-500">Manage faculty profiles, account access and teaching assignments. Teaching load comes from the published timetable.</p>
+        </div>
+        <button type="button" className={btnCls} onClick={() => setAddOpen(!addOpen)}>+ Add Teacher</button>
       </div>
-      {futurePanel && (
-        <div style={{ background: 'var(--panel2, #f6f8fb)', border: '1px solid var(--line, #dde3ec)', borderRadius: 10, padding: 12, margin: '6px 0 12px' }}>
-          <b>{futurePanel.mode === 'deactivate' ? 'Deactivate' : 'Reassign future work'} — {futurePanel.teacher.name} ({futurePanel.teacher.teacherId})</b>
-          <p className="muted" style={{ margin: '4px 0 8px' }}>
-            {futurePanel.counts.lectures} future lectures and {futurePanel.counts.entries} timetable entries are assigned to this teacher.
-            {futurePanel.counts.lectures + futurePanel.counts.entries > 0
-              ? ' Choose another teacher to take them over, or continue without reassigning (they stay assigned to this teacher).'
-              : ' Nothing needs reassigning.'}
-          </p>
-          {futurePanel.counts.lectures + futurePanel.counts.entries > 0 && (
-            <div className="row" style={{ alignItems: 'end' }}>
-              <div><label>Reassign future work to</label>
-                <select value={reassignTarget} onChange={(e) => setReassignTarget(e.target.value)}>
-                  <option value="">Select a teacher…</option>
-                  {data.teachers.filter((x) => x.teacherId !== futurePanel.teacher.teacherId && x.active !== false).map((x) => (
-                    <option key={x.teacherId} value={x.teacherId}>{x.name} ({x.teacherId})</option>
-                  ))}
-                </select></div>
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-            {futurePanel.counts.lectures + futurePanel.counts.entries > 0 && (
-              <button className="btn small amber" onClick={futurePanel.mode === 'deactivate' ? panelReassignAndDeactivate : panelReassignOnly}>
-                {futurePanel.mode === 'deactivate' ? 'Reassign & Deactivate' : 'Reassign future work'}
-              </button>
-            )}
-            {futurePanel.mode === 'deactivate' && (
-              <button className="btn small red" onClick={panelDeactivateOnly}>Deactivate without reassigning</button>
-            )}
-            <button className="btn small ghost" onClick={() => setFuturePanel(null)}>Cancel</button>
+      {msg && <div className="success mt-3">{msg}</div>}
+      {err && <div className="error mt-3">{err}</div>}
+
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {statCards.map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-teal-700 bg-slate-50 px-4 py-3">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+            <div className="text-2xl font-bold tabular-nums text-slate-900">{value}</div>
           </div>
-        </div>
-      )}
-      {activity && (
-        <div style={{ background: 'var(--panel2, #f6f8fb)', border: '1px solid var(--line, #dde3ec)', borderRadius: 10, padding: 12, margin: '6px 0 12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <b>Activity — {activity.teacher.name} ({activity.teacher.teacherId})</b>
-            <button className="btn small ghost" onClick={() => setActivity(null)}>Close</button>
-          </div>
-          {activity.rows.length === 0
-            ? <p className="muted" style={{ marginTop: 8 }}>No recorded activity for this teacher yet.</p>
-            : (
-              <div className="tbl-wrap" style={{ marginTop: 8 }}>
-                <table><thead><tr><th>When</th><th>Action</th><th>Change</th><th>Reason</th></tr></thead>
-                  <tbody>{activity.rows.map((a) => (
-                    <tr key={a.id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>{new Date(a.at).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-                      <td>{a.type}</td>
-                      <td>{auditChange(a)}</td>
-                      <td>{a.reason || '—'}</td>
-                    </tr>))}
-                  </tbody></table>
-              </div>
-            )}
-        </div>
-      )}
-      {profile && (
-        <div style={{ background: 'var(--panel2, #f6f8fb)', border: '1px solid var(--line, #dde3ec)', borderRadius: 10, padding: 12, margin: '6px 0 12px' }}>
-          <b>Teacher Profile — {profile.teacher.name} ({profile.teacher.teacherId})</b>
-          <p className="muted" style={{ margin: '4px 0 8px' }}>Home department: {profile.teacher.department}. Tick every department this teacher serves — subject assignment checks these memberships.</p>
-          <div className="row">
-            <div><label>Employee ID</label><input value={profile.form.employeeId} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, employeeId: e.target.value } }))} /></div>
-            <div><label>Email</label><input value={profile.form.email} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, email: e.target.value } }))} /></div>
-            <div><label>Phone</label><PhoneInput value={profile.form.phone} onChange={(v) => setProfile((x) => ({ ...x, form: { ...x.form, phone: v } }))} /></div>
-            <div><label>Designation</label><select value={profile.form.designation} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, designation: e.target.value } }))}><option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}{profile.form.designation && !(data.designations || []).includes(profile.form.designation) && <option value={profile.form.designation}>{profile.form.designation} (legacy)</option>}</select></div>
-            <div><label>Qualification</label><input value={profile.form.qualification} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, qualification: e.target.value } }))} placeholder="e.g. MS Computer Science" /></div>
-            <div><label>Employment Status</label>
-              <select value={profile.form.employmentStatus} onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, employmentStatus: e.target.value } }))}>
-                <option value="">—</option>
-                {['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
+        ))}
+      </div>
+
+      {addOpen && (
+        <form onSubmit={addTeacher} className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <b className="text-slate-900">Add Teacher</b>
+          <p className="mb-3 text-sm text-slate-500">The teacher sets their own password through a one-time activation code emailed to the official email. No password is typed here.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div><label className={labelCls}>Full Name</label><input required className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div><label className={labelCls}>Teacher ID</label><input required className={inputCls} value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })} placeholder="e.g. T-105" /></div>
+            <div><label className={labelCls}>Official Email</label><input required type="email" className={inputCls} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <div><label className={labelCls}>Mobile Number</label><PhoneInput value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} /></div>
+            <div><label className={labelCls}>Home Department</label>
+              <select required className={inputCls} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })}>
+                <option value="">Select department…</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select></div>
+            <div><label className={labelCls}>Shift</label>
+              <select className={inputCls} value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}>{SHIFTS.map((s) => <option key={s} value={s}>{s}</option>)}</select></div>
+            <div><label className={labelCls}>Designation</label>
+              <select className={inputCls} value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })}>
+                <option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}
+              </select></div>
+            <div><label className={labelCls}>Employment Status</label>
+              <select className={inputCls} value={form.employmentStatus} onChange={(e) => setForm({ ...form, employmentStatus: e.target.value })}>
+                <option value="">—</option>{['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
               </select></div>
           </div>
-          <div style={{ marginTop: 8 }}><label>Department Memberships</label>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              {academicLists(data).departments.map((dept) => (
-                <label key={dept} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
-                  <input type="checkbox" checked={profile.form.departmentMemberships.includes(dept)}
-                    onChange={(e) => setProfile((x) => ({ ...x, form: { ...x.form, departmentMemberships: e.target.checked ? [...x.form.departmentMemberships, dept] : x.form.departmentMemberships.filter((d) => d !== dept) } }))} /> {dept}
-                </label>
-              ))}
-            </div></div>
-          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
-            <button className="btn small amber" onClick={saveProfile}>Save Profile</button>
-            <button className="btn small ghost" onClick={() => setProfile(null)}>Cancel</button>
+          <div className="mt-4 flex gap-2">
+            <button type="submit" className={btnCls}>Add Teacher &amp; Send Activation</button>
+            <button type="button" className={ghostCls} onClick={() => setAddOpen(false)}>Cancel</button>
           </div>
+        </form>
+      )}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div><label className={labelCls}>Search name / ID / email</label><input className={inputCls} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search teachers…" /></div>
+        <div><label className={labelCls}>Department</label>
+          <select className={inputCls} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All Departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
+        <div><label className={labelCls}>Account Status</label>
+          <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="pending">Pending Invitation</option>
+          </select></div>
+        <div><label className={labelCls}>Role</label>
+          <select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="">All Roles</option><option value="teacher">Teacher</option><option value="hod">HOD</option><option value="incharge">Timetable Incharge</option>
+          </select></div>
+      </div>
+
+      {panel && (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <b className="text-slate-900">
+              {panel.kind === 'profile' && `Profile — ${panel.teacher.name} (${panel.teacher.teacherId})`}
+              {panel.kind === 'schedule' && `Teaching Schedule — ${panel.teacher.name}`}
+              {panel.kind === 'edit' && `Edit Details — ${panel.teacher.name}`}
+              {panel.kind === 'transfer' && `Transfer Future Lectures — ${panel.teacher.name}`}
+              {panel.kind === 'activity' && `Activity — ${panel.teacher.name}`}
+              {panel.kind === 'permissions' && `Permissions — ${panel.teacher.name}`}
+            </b>
+            <button type="button" className={ghostCls} onClick={() => setPanel(null)}>Close</button>
+          </div>
+          {panel.kind === 'permissions' && <TeacherPermissionsEditor teacher={panel.teacher} onSaved={() => { load(); refresh(); }} />}
+          {panel.kind === 'profile' && panel.data && (
+            <div className="mt-3 grid gap-4 text-sm text-slate-700 md:grid-cols-3">
+              <div><b className="text-slate-900">Personal</b><br />{panel.data.teacher.name}<br />{panel.data.teacher.teacherId}<br />{panel.data.teacher.email || 'No email'}<br />{formatPkPhone(panel.data.teacher.phone) || 'No phone'}</div>
+              <div><b className="text-slate-900">Employment</b><br />{panel.data.teacher.department}<br />{panel.data.teacher.designation || 'Designation not set'}<br />{panel.data.teacher.employmentStatus || 'Status not set'}{panel.teacher.isHod ? <><br />HOD role (college-wide admin)</> : null}</div>
+              <div><b className="text-slate-900">Account</b><br />{panel.data.teacher.active === false ? 'Inactive' : 'Active'}<br />Last login: {panel.data.teacher.lastLogin ? new Date(panel.data.teacher.lastLogin).toLocaleString() : 'Never'}<br />Timetable Incharge: {panel.data.permissions.canManageTimetable ? 'Yes' : 'No'}</div>
+              <div className="md:col-span-3"><b className="text-slate-900">Teaching (from published timetable)</b><br />
+                Subjects: {panel.data.teaching.subjects.join(', ') || 'None yet'}<br />
+                Classes: {panel.data.teaching.classes.join(' | ') || 'None yet'}<br />
+                Weekly entries: {panel.data.teaching.weeklyEntries} · Shifts: {panel.data.teaching.shifts.join(', ') || '—'}
+                {panel.data.legacyScopes.length > 0 && <><br />Legacy scope: {panel.data.teacher.legacyScopeDisabled ? 'migrated — timetable access only' : 'still granting access (see migration report below)'}</>}
+              </div>
+            </div>
+          )}
+          {panel.kind === 'schedule' && panel.data && (
+            panel.data.teaching.schedule.length === 0
+              ? <p className="mt-2 text-sm text-slate-500">No published timetable entries for this teacher yet.</p>
+              : <div className="tbl-wrap mt-3"><table><thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th></tr></thead>
+                <tbody>{panel.data.teaching.schedule.map((e, i) => <tr key={i}><td>{e.day}</td><td>{e.startTime}–{e.endTime}</td><td>{e.subject}</td><td>{e.classLabel}</td><td>{e.room || '—'}</td></tr>)}</tbody></table></div>
+          )}
+          {panel.kind === 'edit' && editForm && (
+            <form onSubmit={saveEdit} className="mt-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div><label className={labelCls}>Full Name</label><input required className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></div>
+                <div><label className={labelCls}>Employee ID</label><input className={inputCls} value={editForm.employeeId} onChange={(e) => setEditForm({ ...editForm, employeeId: e.target.value })} /></div>
+                <div><label className={labelCls}>Official Email</label><input required type="email" className={inputCls} value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} /></div>
+                <div><label className={labelCls}>Mobile Number</label><PhoneInput value={editForm.phone} onChange={(v) => setEditForm({ ...editForm, phone: v })} /></div>
+                <div><label className={labelCls}>Home Department</label>
+                  <select className={inputCls} value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
+                <div><label className={labelCls}>Designation</label>
+                  <select className={inputCls} value={editForm.designation} onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}>
+                    <option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}
+                    {editForm.designation && !(data.designations || []).includes(editForm.designation) && <option value={editForm.designation}>{editForm.designation}</option>}
+                  </select></div>
+                <div><label className={labelCls}>Qualification</label><input className={inputCls} value={editForm.qualification} onChange={(e) => setEditForm({ ...editForm, qualification: e.target.value })} /></div>
+                <div><label className={labelCls}>Employment Status</label>
+                  <select className={inputCls} value={editForm.employmentStatus} onChange={(e) => setEditForm({ ...editForm, employmentStatus: e.target.value })}>
+                    <option value="">—</option>{['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select></div>
+              </div>
+              <div className="mt-4 flex gap-2"><button type="submit" className={btnCls}>Save Details</button><button type="button" className={ghostCls} onClick={() => setPanel(null)}>Cancel</button></div>
+            </form>
+          )}
+          {panel.kind === 'transfer' && panel.data && (
+            <div className="mt-3 text-sm text-slate-700">
+              <p>{panel.data.lectures.length} future lecture(s) and {panel.data.entries.length} timetable entr(ies) will move. Completed lectures and history never change.</p>
+              <div className="mt-3 max-w-sm"><label className={labelCls}>New Teacher</label>
+                <select className={inputCls} value={transferTo} onChange={(e) => previewTransfer(e.target.value)}>
+                  <option value="">Select a teacher…</option>
+                  {data.teachers.filter((x) => x.teacherId !== panel.teacher.teacherId && x.active !== false).map((x) => <option key={x.teacherId} value={x.teacherId}>{x.name} ({x.teacherId})</option>)}
+                </select></div>
+              {panel.data.conflicts.length > 0 && <div className="error mt-3">{panel.data.conflicts.join(' ')}</div>}
+              {(panel.data.entries.length > 0 || panel.data.lectures.length > 0) && (
+                <div className="tbl-wrap mt-3"><table><thead><tr><th>When</th><th>Subject</th><th>Class</th><th>Room</th></tr></thead>
+                  <tbody>
+                    {panel.data.entries.map((e, i) => <tr key={`e${i}`}><td>{e.day} {e.startTime}–{e.endTime}</td><td>{e.subject}</td><td>{e.classLabel}</td><td>{e.room || '—'}</td></tr>)}
+                    {panel.data.lectures.map((l, i) => <tr key={`l${i}`}><td>{l.date}</td><td>{l.subject}</td><td>{l.classLabel}</td><td>{l.room || '—'}</td></tr>)}
+                  </tbody></table></div>
+              )}
+              <div className="mt-4 flex gap-2">
+                <button type="button" className={btnCls} onClick={doTransfer} disabled={!transferTo || panel.data.conflicts.length > 0}>Confirm Transfer</button>
+                <button type="button" className={ghostCls} onClick={() => setPanel(null)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {panel.kind === 'activity' && panel.data && (
+            panel.data.rows.length === 0
+              ? <p className="mt-2 text-sm text-slate-500">No recorded activity for this teacher yet.</p>
+              : <div className="tbl-wrap mt-3"><table><thead><tr><th>When</th><th>Event</th><th>Actor</th><th>Description</th><th>Result</th></tr></thead>
+                <tbody>{panel.data.rows.map((a) => <tr key={a.id}><td className="whitespace-nowrap">{new Date(a.at).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>{a.type}</td><td>{a.actor}</td><td>{a.description}</td><td>{a.result}</td></tr>)}</tbody></table></div>
+          )}
         </div>
       )}
-      <div className="tbl-wrap">
-      <table><thead><tr><th>Teacher</th><th>Teacher ID</th><th>Home Department</th><th>Shift</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
-        <tbody>{shownTeachers.map((t) => (
-          <React.Fragment key={t.teacherId}>
-          <tr>
-            <td><b>{t.name}</b></td><td>{t.teacherId}</td><td>{t.department}</td><td>{t.shift}</td>
-            <td>{t.active === false ? <span style={{ color: 'var(--red, #c0392b)' }}><b>Deactivated</b></span> : <span style={{ color: 'var(--green, #1e8449)' }}><b>Active</b></span>}</td>
-            <td>{t.lastLogin ? new Date(t.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
-            <td>
-              <span style={{ display: 'flex', gap: 6 }}>
-                <input type="text" placeholder="New password" value={newPw[t.teacherId] || ''}
-                  onChange={(e) => setNewPw((m) => ({ ...m, [t.teacherId]: e.target.value }))} />
-                <button className="btn small amber" onClick={() => resetPassword(t)}>Reset</button>
-              </span>
-            </td>
-            <td>
-              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button className="btn small" onClick={() => setOpenId(openId === t.teacherId ? '' : t.teacherId)}>{openId === t.teacherId ? 'Close' : 'Permissions & Legacy Scope'}</button>
-                <button className="btn small" onClick={() => startProfile(t)}>Profile</button>
-                <button className="btn small" onClick={() => startReassign(t)}>Reassign future…</button>
-                <button className="btn small" onClick={() => showActivity(t)}>Activity</button>
-                {t.active === false
-                  ? <button className="btn small amber" onClick={() => setActive(t, true)}>Reactivate</button>
-                  : <button className="btn small" onClick={() => setActive(t, false)}>Deactivate</button>}
-                <button className="btn small red" onClick={() => deleteTeacher(t)}>Delete</button>
-              </span>
-            </td>
-          </tr>
-          {openId === t.teacherId && (
-            <tr><td colSpan={9}><TeacherPermissionsEditor teacher={t} onSaved={() => refresh()} /><LegacyScopeView teacher={t} goTo={goTo} /></td></tr>
-          )}
-          </React.Fragment>))}
-        </tbody></table>
+
+      <div className="tbl-wrap mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+            <th className="py-2 pr-3">Teacher</th><th className="py-2 pr-3">Teacher ID</th><th className="py-2 pr-3">Home Department</th>
+            <th className="py-2 pr-3">Assigned Teaching Load</th><th className="py-2 pr-3">Account Status</th><th className="py-2 pr-3">Last Login</th><th className="py-2 text-right">Actions</th>
+          </tr></thead>
+          <tbody>
+            {shown.map((t) => (
+              <tr key={t.teacherId} className="border-b border-slate-100">
+                <td className="py-3 pr-3"><b className="text-slate-900">{t.name}</b>{t.isHod && <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800">HOD</span>}
+                  {t.designation && <div className="text-xs text-slate-500">{t.designation}</div>}</td>
+                <td className="py-3 pr-3 tabular-nums">{t.teacherId}</td>
+                <td className="py-3 pr-3">{t.department}</td>
+                <td className="py-3 pr-3">{t.teachingLoad ? `${t.teachingLoad.entries} weekly entr${t.teachingLoad.entries === 1 ? 'y' : 'ies'}${t.teachingLoad.subjects.length ? ` · ${t.teachingLoad.subjects.join(', ')}` : ''}` : '—'}</td>
+                <td className="py-3 pr-3">{t.active === false
+                  ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Inactive</span>
+                  : (t.activationPending || (!t.lastLogin && t.mustChangePassword))
+                    ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Pending Invitation</span>
+                    : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Active</span>}</td>
+                <td className="py-3 pr-3 whitespace-nowrap">{t.lastLogin ? new Date(t.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
+                <td className="relative py-3 text-right">
+                  <button type="button" aria-label={`Actions for ${t.name}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+                    onClick={() => setMenuId(menuId === t.teacherId ? '' : t.teacherId)}>⋯</button>
+                  {menuId === t.teacherId && (
+                    <div className="absolute right-0 z-20 mt-1 w-60 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                      <button type="button" className={menuItem} onClick={() => openPanel('profile', t)}>View Profile</button>
+                      <button type="button" className={menuItem} onClick={() => openPanel('edit', t)}>Edit Details</button>
+                      <button type="button" className={menuItem} onClick={() => openPanel('schedule', t)}>View Teaching Schedule</button>
+                      <button type="button" className={menuItem} onClick={() => openPanel('permissions', t)}>Permissions</button>
+                      <button type="button" className={menuItem} onClick={() => openPanel('transfer', t)}>Transfer Future Lectures</button>
+                      <button type="button" className={menuItem} onClick={() => resetAccess(t)}>Reset Account Access</button>
+                      <button type="button" className={menuItem} onClick={() => openPanel('activity', t)}>View Activity</button>
+                      {t.active === false
+                        ? <button type="button" className={menuItem} onClick={() => { setMenuId(''); run(() => api.put(`/api/teachers/${t.teacherId}`, { active: true }), `${t.name} reactivated.`); }}>Reactivate Account</button>
+                        : <button type="button" className={menuItem} onClick={() => deactivate(t)}>Deactivate Account</button>}
+                      <button type="button" className={`${menuItem} text-red-700`} onClick={() => deleteTeacher(t)}>Delete Mistaken Account</button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      {shownTeachers.length === 0 && <p className="muted">{data.teachers.length === 0 ? 'No teachers registered yet.' : 'No teachers match these filters.'}</p>}
+      {shown.length === 0 && <p className="mt-3 text-sm text-slate-500">No teachers match these filters.</p>}
+
+      <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <b className="text-slate-900">Legacy Scope Migration</b>
+            <p className="text-sm text-slate-500">Old checkbox class scopes are checked against the published timetable. Fully-covered teachers move to timetable-based access; unmatched keep access until reviewed. Records are preserved.</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className={ghostCls} onClick={loadLegacy}>View Report</button>
+            <button type="button" className={btnCls} onClick={migrateLegacy}>Migrate Covered Teachers</button>
+          </div>
+        </div>
+        {legacy && (
+          <div className="mt-3 text-sm text-slate-700">
+            <p>{legacy.summary.teachersWithLegacy} teacher(s) with legacy scope · {legacy.summary.fullyCovered} fully covered · {legacy.summary.unmatched} unmatched · {legacy.summary.alreadyDisabled} already migrated.</p>
+            {legacy.rows.map((r) => (
+              <div key={r.teacherId} className="mt-2 border-t border-slate-200 pt-2">
+                <b>{r.name} ({r.teacherId})</b> — {r.legacyScopeDisabled ? 'migrated, timetable access only' : r.fullyCovered ? 'covered by timetable, ready to migrate' : 'unmatched, access kept'}
+                {r.scopes.filter((s) => !s.covered).map((s, i) => <div key={i} className="text-slate-500">{s.department} · {s.session} · {s.shift} — missing timetable cover for: {s.missingSubjects.join(', ') || 'this class'}</div>)}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
+
 
 /* Super Admin marking attendance: the same scanner console teachers use,
    opened on behalf of a chosen teacher (lectures are recorded under that
