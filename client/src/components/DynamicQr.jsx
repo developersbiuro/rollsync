@@ -103,7 +103,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
       })
       .catch((ex) => { setErr(ex.message); setLectures([]); });
   }, []);
-  useEffect(loadLectures, [loadLectures]);
+  useEffect(() => { loadLectures(); }, [loadLectures]);
 
   /* Resume a still-running session after a page refresh / accidental
      navigation, so the teacher is never locked out of his own QR. */

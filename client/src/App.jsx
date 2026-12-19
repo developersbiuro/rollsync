@@ -354,7 +354,7 @@ export default function App() {
       .then((r) => setUnread(r.unread || 0))
       .catch(() => {});
   }, [session]);
-  useEffect(loadUnread, [loadUnread, data, nav.tab]);
+  useEffect(() => { loadUnread(); }, [loadUnread, data, nav.tab]);
 
   /* Phase C deep links: apply the hash route for the signed-in
      role (on login/session-restore and on Back/Forward), guarded

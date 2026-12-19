@@ -40,8 +40,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 /* Graceful failure (owner 2026-12-17): a render crash must never
    leave a blank page — show what happened and how to recover. */
 class ErrorBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { failed: false }; }
-  static getDerivedStateFromError() { return { failed: true }; }
+  constructor(props) { super(props); this.state = { failed: false, detail: '' }; }
+  static getDerivedStateFromError(err) { return { failed: true, detail: String((err && err.message) || err || '').slice(0, 160) }; }
   componentDidCatch() { /* details stay in the browser console */ }
   render() {
     if (!this.state.failed) return this.props.children;
@@ -52,6 +52,7 @@ class ErrorBoundary extends React.Component {
           Your data is safe — nothing was changed. Reload the page to continue.
           If this keeps happening on the same screen, take a screenshot and tell the Super Admin.
         </p>
+        {this.state.detail && <p style={{ color: '#94A3B8', fontSize: 12 }}>{this.state.detail}</p>}
         <button type="button" onClick={() => window.location.reload()}
           style={{ background: '#0D233B', color: '#fff', border: 0, borderRadius: 8, padding: '12px 28px', fontSize: 16, cursor: 'pointer' }}>
           Reload RollSync

@@ -23,7 +23,10 @@ function StudentNotifications() {
   const load = () => api.get('/api/notifications?limit=50')
     .then((r) => setList(r.notifications || []))
     .catch((ex) => setErr(ex.message));
-  useEffect(load, []);
+  /* Braces matter: useEffect(load) returns the promise, React stores
+     it as cleanup and crashes ("n is not a function") on unmount —
+     owner phone crash leaving Notifications (2026-12-19). */
+  useEffect(() => { load(); }, []);
   async function markAll() {
     try { await api.post('/api/notifications/read-all', {}); } catch { /* list refresh below shows the real state */ }
     load();
@@ -225,7 +228,7 @@ function StudentSecurity() {
     api.get('/api/digital-attendance/my-device').then(setData).catch((ex) => setErr(ex.message));
     api.get('/api/auth/security').then(setSec).catch(() => {});
   };
-  useEffect(load, []);
+  useEffect(() => { load(); }, []);
   async function submit(e) {
     e.preventDefault(); setBusy(true); setErr(''); setMsg('');
     try {
@@ -629,7 +632,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                   )}
                   {l.lectureStatus === 'Cancelled'
                     ? <span className="chip cancelled">Cancelled</span>
-                    : <span className={`chip ${l.status === 'Not Marked' ? 'none' : l.status.toLowerCase()}`}>{l.status}</span>}
+                    : <span className={`chip ${l.status === 'Not Marked' ? 'none' : (l.status || 'Not Marked').toLowerCase()}`}>{l.status}</span>}
                 </div>
               ))}
             </div>
@@ -752,7 +755,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
                     <span key={l.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                       {l.lectureStatus === 'Cancelled'
                         ? <span className="chip cancelled">{l.subject}: Cancelled</span>
-                        : <span className={`chip ${l.status === 'Not Marked' ? 'none' : l.status.toLowerCase()}`}>{l.subject}: {l.status}</span>}
+                        : <span className={`chip ${l.status === 'Not Marked' ? 'none' : (l.status || 'Not Marked').toLowerCase()}`}>{l.subject}: {l.status}</span>}
                       <span className="muted" style={{ fontSize: 12 }}>{[l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
                       {l.status !== 'Not Marked' && !openDisputeLectures.has(l.id) && disputeFor !== l.id && (
                         <button type="button" className="btn small ghost no-print" onClick={() => { setDisputeFor(l.id); setDisputeForm({ requestedStatus: ['Present', 'Late', 'Absent'].find((s) => s !== l.status), reason: '' }); setDMsg(''); setDErr(''); }}>Request Correction</button>

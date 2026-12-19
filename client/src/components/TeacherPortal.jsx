@@ -2809,7 +2809,7 @@ export function TeacherNotifications({ teacher, data }) {
   const load = () => api.get('/api/notifications?limit=100')
     .then((r) => setItems(r.notifications || []))
     .catch((ex) => { setErr(ex.message); setItems([]); });
-  useEffect(load, []);
+  useEffect(() => { load(); }, []); /* braces: never return the promise as cleanup */
   async function markAll() {
     try { await api.post('/api/notifications/read-all', {}); } catch { /* list refresh below */ }
     load();
@@ -2849,7 +2849,7 @@ export function TeacherSecurity() {
   const [msg, setMsg] = useState('');
   const load = () => api.get('/api/auth/security')
     .then(setSec).catch((ex) => setErr(ex.message));
-  useEffect(load, []);
+  useEffect(() => { load(); }, []); /* braces: never return the promise as cleanup */
   async function logoutOthers() {
     setErr(''); setMsg('');
     try {

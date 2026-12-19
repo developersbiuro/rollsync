@@ -41,7 +41,7 @@ export default function AttendanceRegister({ teacher = null }) {
     if (!lectureId) { setReg(null); return; }
     api.get(`/api/lectures/${lectureId}/register`).then(setReg).catch((ex) => setErr(ex.message));
   };
-  useEffect(loadReg, [lectureId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadReg(); }, [lectureId]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Live register: while the lecture is Open, counts/roster refresh
      every 5 seconds without a page reload. */
   useEffect(() => {
