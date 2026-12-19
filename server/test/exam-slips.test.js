@@ -257,3 +257,80 @@ test('bulk generate, publish, student own-only, versioning, verify, HOD override
   /* Unauthenticated exam endpoint is 401 */
   assert.equal((await req('GET', '/api/exam/events')).status, 401);
 });
+
+test('teacher one-action issue: class + % only, no Admin event needed, students notified', async () => {
+  const cls = {
+    department: 'Information Technology', programme: 'BS-IT',
+    session: '2023-2027', semester: '7th', shift: 'Evening',
+  };
+  /* Unassigned class refused */
+  assert.equal((await req('POST', '/api/exam/teacher-issue', {
+    token: teacher,
+    body: { department: 'Commerce', programme: 'BBA', session: '2023-2027', semester: '7th', shift: 'Morning', threshold: 75 },
+  })).status, 403);
+  /* Out-of-bounds % refused */
+  assert.equal((await req('POST', '/api/exam/teacher-issue', {
+    token: teacher, body: { ...cls, threshold: 95 },
+  })).status, 400);
+  /* Issue at 60%: event auto-created, slips generated + published */
+  const issued = await req('POST', '/api/exam/teacher-issue', {
+    token: teacher, body: { ...cls, threshold: 60 },
+  });
+  assert.equal(issued.status, 200, JSON.stringify(issued.json));
+  assert.equal(issued.json.event.teacherIssued, true);
+  assert.equal(issued.json.event.status, 'published');
+  assert.equal(issued.json.event.cutoffDate, today);
+  assert.ok(issued.json.generated >= 4, 'whole class issued');
+  assert.equal(issued.json.published, issued.json.generated);
+  assert.equal(issued.json.eligible + issued.json.ineligible, issued.json.generated);
+  assert.ok(issued.json.slips.every((s) => s.status === 'published'));
+  const mineSlip = issued.json.slips.find((s) => s.collegeRoll === '232838');
+  assert.ok(mineSlip, 'class student slip issued');
+  assert.equal(mineSlip.eligible, mineSlip.consolidated.percentage >= 60 && mineSlip.consolidated.held > 0);
+  /* Student sees it immediately + notification arrived */
+  const mine = await req('GET', '/api/exam/my-slips', { token: student });
+  assert.ok(mine.json.slips.some((s) => s.id === mineSlip.id), 'student can download issued slip');
+  const notifs = await req('GET', '/api/notifications?limit=20', { token: student });
+  assert.ok((notifs.json.notifications || []).some((n) => n.type === 'exam-slip'), 'student notified');
+  /* Re-issue at 90%: same event reused, new version, old superseded */
+  const reissued = await req('POST', '/api/exam/teacher-issue', {
+    token: teacher, body: { ...cls, threshold: 90 },
+  });
+  assert.equal(reissued.status, 200, JSON.stringify(reissued.json));
+  assert.equal(reissued.json.event.id, issued.json.event.id, 'event reused, not duplicated');
+  const v2 = reissued.json.slips.find((s) => s.collegeRoll === '232838');
+  assert.equal(v2.version, mineSlip.version + 1);
+  const oldVerify = await req('GET', `/api/exam/verify?code=${encodeURIComponent(mineSlip.verificationCode)}`, { token: admin });
+  assert.equal(oldVerify.json.valid, false);
+  /* HOD/Admin oversight: slips visible in review */
+  const review = await req('GET', `/api/exam/review?examEventId=${issued.json.event.id}`, { token: admin });
+  assert.ok(review.json.slips.length >= 4);
+  /* Audit carries the issue action */
+  const audit = await req('GET', '/api/audit?type=exam-slips-teacher-issue&pageSize=10', { token: admin });
+  assert.ok((audit.json.audit || []).length >= 2);
+});
+
+test('admin simple issue: semester + % -> all departments slips published', async () => {
+  /* Teacher cannot use admin issue */
+  assert.equal((await req('POST', '/api/exam/admin-issue', {
+    token: teacher, body: { semester: 7, threshold: 75 },
+  })).status, 403);
+  const issued = await req('POST', '/api/exam/admin-issue', {
+    token: admin, body: { semester: 7, threshold: 60 },
+  });
+  assert.equal(issued.status, 200, JSON.stringify(issued.json));
+  assert.equal(issued.json.event.adminIssued, true);
+  assert.deepEqual(issued.json.event.semesters, [7]);
+  assert.ok(issued.json.generated >= 8, 'all 7th-semester students across departments');
+  assert.equal(issued.json.published, issued.json.generated);
+  assert.ok(Object.keys(issued.json.byDepartment).length >= 2, 'multiple departments covered');
+  assert.ok(issued.json.slips.every((s) => s.status === 'published'));
+  const mine = await req('GET', '/api/exam/my-slips', { token: student });
+  assert.ok(mine.json.slips.some((s) => s.examEventId === issued.json.event.id), 'student sees admin-issued slip');
+  /* Re-issue reuses event, versions bump */
+  const again = await req('POST', '/api/exam/admin-issue', {
+    token: admin, body: { semester: '7th', threshold: 75 },
+  });
+  assert.equal(again.json.event.id, issued.json.event.id);
+  assert.ok(again.json.slips.every((s) => s.version >= 2));
+});

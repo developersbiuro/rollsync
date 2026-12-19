@@ -14769,13 +14769,14 @@ function examThresholdView(t) {
    event cycle, as of the cutoff date. Rows come from the shared
    stats engine over lectures held up to the cutoff, so Late/leave
    policy and held-lecture rules match every other report. */
-async function examEligibility(event) {
+async function examEligibility(event, filter = {}) {
   const data = await dataView();
   const idx = stats.buildIndex(data);
   const policy = stats.policyOf(data);
   const lectures = (data.lectures || []).filter((l) => l.date <= event.cutoffDate);
   const inCycle = (data.students || []).filter((s) => isActive(s)
-    && event.semesters.includes(semesterNumber(s.semester)));
+    && event.semesters.includes(semesterNumber(s.semester))
+    && (!filter.studentIds || filter.studentIds.has(s.id)));
   return inCycle.map((student) => {
     const rows = stats.studentRows(idx, student, lectures);
     const bySubject = new Map();
@@ -14783,7 +14784,9 @@ async function examEligibility(event) {
       if (!bySubject.has(r.lecture.subject)) bySubject.set(r.lecture.subject, []);
       bySubject.get(r.lecture.subject).push(r);
     });
-    const subjects = [...bySubject.entries()].map(([subject, srows]) => {
+    const subjects = [...bySubject.entries()]
+      .filter(([subject]) => !filter.subject || subject === filter.subject)
+      .map(([subject, srows]) => {
       const agg = stats.summarise(srows, policy);
       const decided = examThresholdFor(event.id, student, subject);
       return {
@@ -14795,14 +14798,16 @@ async function examEligibility(event) {
         eligible: agg.eligible === 0 || agg.percentage >= decided.threshold,
       };
     }).sort((a, b) => a.subject.localeCompare(b.subject));
-    const total = stats.summarise(rows, policy);
+    const total = stats.summarise(filter.subject ? rows.filter((r) => r.lecture.subject === filter.subject) : rows, policy);
     const consolidated = {
       held: total.eligible, present: total.present, late: total.late,
       absent: total.absent, leave: total.leave, notMarked: total.notMarked,
       attended: total.attended, percentage: total.percentage,
     };
     const failedSubjects = subjects.filter((s) => !s.eligible).map((s) => s.subject);
-    const eligible = subjects.length > 0 && failedSubjects.length === 0;
+    const eligible = filter.consolidatedThreshold !== undefined && filter.consolidatedThreshold !== null
+      ? consolidated.held > 0 && consolidated.percentage >= filter.consolidatedThreshold
+      : subjects.length > 0 && failedSubjects.length === 0;
     return {
       studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
       gcRoll: student.gcRoll || '', department: student.department, programme: student.program || '',
@@ -14811,7 +14816,11 @@ async function examEligibility(event) {
       subjects, consolidated, eligible, failedSubjects,
       reason: subjects.length === 0
         ? `No held lectures up to the cutoff date (${event.cutoffDate})`
-        : failedSubjects.length
+        : filter.consolidatedThreshold !== undefined && filter.consolidatedThreshold !== null
+          ? (eligible
+            ? `Consolidated attendance ${consolidated.percentage}% meets the required ${filter.consolidatedThreshold}%`
+            : `Consolidated attendance ${consolidated.percentage}% is below the required ${filter.consolidatedThreshold}%`)
+          : failedSubjects.length
           ? `Below threshold in: ${failedSubjects.join(', ')}`
           : 'Meets the attendance threshold in every subject',
     };
@@ -15053,13 +15062,11 @@ app.get('/api/exam/events/:id/eligibility', ah(async (req, res) => {
   });
 }));
 
-app.post('/api/exam/events/:id/generate', ah(async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const event = examEventById(req.params.id);
-  if (!event) return res.status(404).json({ ok: false, error: 'Exam event not found.' });
-  const wanted = Array.isArray((req.body || {}).studentIds) && req.body.studentIds.length
-    ? new Set(req.body.studentIds.map(String)) : null;
-  const rows = (await examEligibility(event)).filter((r) => !wanted || wanted.has(r.studentId));
+
+/* Shared slip generation + publishing (Admin bulk flow and the
+   teacher one-action issue flow use the same versioning, notify
+   and audit rules — no duplicate logic). */
+function examGenerateSlips(event, rows, actor) {
   const d = examData();
   const created = [];
   for (const row of rows) {
@@ -15075,12 +15082,40 @@ app.post('/api/exam/events/:id/generate', ah(async (req, res) => {
       failedSubjects: row.failedSubjects, reason: row.reason,
       verificationCode: examVerificationCode(),
       review: { status: 'pending', by: null, byName: null, reason: '', at: null },
-      generatedBy: req.actor.id, generatedByName: req.actor.name,
+      generatedBy: actor.id, generatedByName: actor.name,
       generatedAt: new Date().toISOString(), publishedAt: null,
     };
     d.examSlips.push(slip);
     created.push(slip);
   }
+  return created;
+}
+function examPublishSlips(event, slips) {
+  const now = new Date().toISOString();
+  let published = 0;
+  slips.forEach((s) => {
+    if (!s.superseded && s.status !== 'published') {
+      s.status = 'published'; s.publishedAt = now; published++;
+      const student = studentById(s.studentId);
+      if (student) notifyStudent(student, {
+        type: 'exam-slip', title: 'Exam Authorization Slip published',
+        message: `Your slip for ${event.name} is published. Status: ${(s.overrideEligible ?? s.eligible) ? 'Eligible' : 'Not eligible'}. Open My Academics to view and download it.`,
+        relatedId: s.id,
+      });
+    }
+  });
+  event.status = 'published'; event.updatedAt = now;
+  return published;
+}
+
+app.post('/api/exam/events/:id/generate', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const event = examEventById(req.params.id);
+  if (!event) return res.status(404).json({ ok: false, error: 'Exam event not found.' });
+  const wanted = Array.isArray((req.body || {}).studentIds) && req.body.studentIds.length
+    ? new Set(req.body.studentIds.map(String)) : null;
+  const rows = (await examEligibility(event)).filter((r) => !wanted || wanted.has(r.studentId));
+  const created = examGenerateSlips(event, rows, req.actor);
   await addAudit({
     type: 'exam-slips-generate', ...auditActor(req),
     reason: `Exam slips generated for ${event.name}: ${created.length} slip(s), ${created.filter((s) => s.eligible).length} eligible, ${created.filter((s) => !s.eligible).length} ineligible (cutoff ${event.cutoffDate})`,
@@ -15100,23 +15135,205 @@ app.post('/api/exam/events/:id/publish-slips', ah(async (req, res) => {
   if (!event) return res.status(404).json({ ok: false, error: 'Exam event not found.' });
   const current = examData().examSlips.filter((s) => s.examEventId === event.id && !s.superseded);
   if (!current.length) return res.status(400).json({ ok: false, error: 'Generate slips first — there is nothing to publish.' });
-  const now = new Date().toISOString();
-  let published = 0;
-  current.forEach((s) => {
-    if (s.status !== 'published') {
-      s.status = 'published'; s.publishedAt = now; published++;
-      const student = studentById(s.studentId);
-      if (student) notifyStudent(student, {
-        type: 'exam-slip', title: 'Exam Authorization Slip published',
-        message: `Your slip for ${event.name} is published. Status: ${(s.overrideEligible ?? s.eligible) ? 'Eligible' : 'Not eligible'}. Open My Academics to view and download it.`,
-        relatedId: s.id,
-      });
-    }
-  });
-  event.status = 'published'; event.updatedAt = now;
+  const published = examPublishSlips(event, current);
   await addAudit({ type: 'exam-slips-publish', ...auditActor(req), reason: `Exam slips published for ${event.name}: ${published} newly published, ${current.length} current slip(s)` });
   store.persist();
   res.json({ ok: true, event, published, total: current.length });
+}));
+
+/* Teacher one-action issue (owner 2026-12-19): teacher selects own
+   class + subject + attendance % and slips are issued immediately —
+   no Admin prerequisite. The exam event is created/reused
+   automatically (scoped to that class + subject, cutoff = today),
+   the teacher threshold is recorded (HOD/Admin lock still wins),
+   eligibility is calculated for that subject only, slips are
+   generated + published and students notified in one action.
+   HOD/Admin oversight is preserved: the event/slips appear in
+   Examination review, where they can approve/override. */
+app.post('/api/exam/teacher-issue', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const b = req.body || {};
+  const scope = {
+    department: String(b.department || '').trim(),
+    programme: String(b.programme || b.program || '').trim(),
+    session: String(b.session || '').trim(),
+    semester: String(b.semester || '').trim(),
+    shift: String(b.shift || '').trim(),
+    groupId: b.groupId ? String(b.groupId) : null,
+  };
+  const subject = String(b.subject || '').trim();
+  if (!scope.department || !scope.session || !scope.shift) {
+    return res.status(400).json({ ok: false, error: 'Select your class first (department, session and shift are required).' });
+  }
+  const subjectRec = subject ? (db().subjects || []).find((x) => x.name === subject && x.active !== false) : null;
+  if (subject && !subjectRec) return res.status(400).json({ ok: false, error: `Subject "${subject}" is not an active subject.` });
+  const type = ['midterm', 'final'].includes(String(b.type || '').toLowerCase()) ? String(b.type).toLowerCase() : 'final';
+  const cfg = examCycleConfig();
+  const threshold = b.threshold === undefined || b.threshold === '' ? cfg.defaultThreshold : Number(b.threshold);
+  if (!Number.isFinite(threshold) || threshold < cfg.thresholdMin || threshold > cfg.thresholdMax) {
+    return res.status(400).json({ ok: false, error: `Attendance percentage must stay within the Admin-set bounds ${cfg.thresholdMin}-${cfg.thresholdMax}%.` });
+  }
+  if (req.actor.role === 'teacher') {
+    const tas = await loadTeachingAssignments();
+    if (!scopeAssigned(req.actor.record, subject ? { ...scope, subject } : scope, tas)) {
+      return res.status(403).json({ ok: false, error: 'You can issue exam slips only for your own assigned class.' });
+    }
+  }
+  const eq = (a, c) => !a || String(a).toLowerCase() === String(c || '').toLowerCase();
+  const students = (db().students || []).filter((st) => isActive(st)
+    && eq(scope.department, st.department) && eq(scope.programme, st.program)
+    && eq(scope.session, st.session) && eq(scope.semester, st.semester)
+    && eq(scope.shift, st.shift) && (!scope.groupId || (st.groupId || null) === scope.groupId));
+  if (!students.length) {
+    return res.status(400).json({ ok: false, error: 'No active students found in the selected class — check the class selection.' });
+  }
+  const d = examData();
+  const today = todayStr();
+  const semNum = semesterNumber(scope.semester) || semesterNumber(students[0].semester);
+  const cycle = cfg.oddSemesters.includes(semNum) ? 'odd' : 'even';
+  const scopeKey = [scope.department, scope.programme, scope.session, scope.semester, scope.shift, scope.groupId || '', subject, type].join('|').toLowerCase();
+  let event = d.examEvents.find((e) => e.teacherIssued && e.scopeKey === scopeKey);
+  const classLabel = [scope.programme || scope.department, scope.session, scope.semester ? `${scope.semester} Sem` : '', scope.shift].filter(Boolean).join(' · ');
+  if (!event) {
+    d.counters.examEvent = (d.counters.examEvent || 0) + 1;
+    event = {
+      id: `EXM-${d.counters.examEvent}`,
+      name: `${type === 'midterm' ? 'Midterm' : 'Final'} Exam Authorization${subject ? ` — ${subject}` : ''} (${classLabel})`,
+      type, cycle, semesters: semNum ? [semNum] : [...cfg.oddSemesters],
+      startDate: today, endDate: today, cutoffDate: today,
+      status: 'draft', teacherIssued: true, scopeKey, scope: { ...scope, subject },
+      createdBy: req.actor.id, createdByName: req.actor.name,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    d.examEvents.push(event);
+  } else {
+    event.cutoffDate = today; event.startDate = today; event.endDate = today;
+    event.updatedAt = new Date().toISOString();
+  }
+  /* Teacher-decided percentage for this class + subject. An existing
+     HOD/Admin lock is never overridden — it stays in force and is
+     reported back so the teacher sees the actual % used. */
+  const overlaps = (a, c) => !a || !c || String(a).toLowerCase() === String(c).toLowerCase();
+  const lockedBy = d.examThresholds.find((t) => t.examEventId === event.id && t.subject === subject
+    && t.setByRole === 'admin'
+    && overlaps(t.department, scope.department) && overlaps(t.programme, scope.programme)
+    && overlaps(t.session, scope.session) && overlaps(t.semester, scope.semester)
+    && overlaps(t.shift, scope.shift));
+  let thresholdApplied = threshold; let thresholdSource = req.actor.role === 'admin' ? 'admin' : 'teacher';
+  if (!subject) {
+    /* Simple class issue: the teacher-decided % applies to each
+       student's consolidated attendance in the class. */
+  } else if (lockedBy && req.actor.role !== 'admin') {
+    thresholdApplied = lockedBy.threshold; thresholdSource = 'admin';
+  } else {
+    const existing = d.examThresholds.find((t) => t.examEventId === event.id && t.subject === subject
+      && (t.setByRole === 'admin') === (req.actor.role === 'admin')
+      && (t.department || '') === scope.department && (t.programme || '') === scope.programme
+      && (t.session || '') === scope.session && (t.semester || '') === scope.semester
+      && (t.shift || '') === scope.shift && (t.groupId || null) === scope.groupId);
+    const reason = String(b.reason || '').trim() || `Issued by ${req.actor.name} for ${classLabel}`;
+    if (existing) {
+      existing.threshold = threshold; existing.reason = reason;
+      existing.setBy = req.actor.id; existing.setByName = req.actor.name;
+      existing.setByRole = req.actor.role; existing.updatedAt = new Date().toISOString();
+    } else {
+      d.counters.examThreshold = (d.counters.examThreshold || 0) + 1;
+      d.examThresholds.push({
+        id: `EXT-${d.counters.examThreshold}`, examEventId: event.id, subject,
+        subjectId: subjectRec.id, ...scope, threshold, reason,
+        setBy: req.actor.id, setByName: req.actor.name, setByRole: req.actor.role,
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      });
+    }
+  }
+  const rows = await examEligibility(event, {
+    studentIds: new Set(students.map((st) => st.id)),
+    ...(subject ? { subject } : { consolidatedThreshold: thresholdApplied }),
+  });
+  const created = examGenerateSlips(event, rows, req.actor);
+  const published = examPublishSlips(event, created);
+  await addAudit({
+    type: 'exam-slips-teacher-issue', ...auditActor(req),
+    reason: `Exam slips issued by ${req.actor.name} for ${subject || 'the whole class'} (${classLabel}) at ${thresholdApplied}% (${thresholdSource === 'admin' && lockedBy ? 'HOD/Admin locked' : thresholdSource}): ${created.length} slip(s), ${created.filter((s) => s.eligible).length} eligible, ${created.filter((s) => !s.eligible).length} not eligible, cutoff ${today}`,
+  });
+  store.persist();
+  res.json({
+    ok: true, event, threshold: thresholdApplied, thresholdSource,
+    locked: !!lockedBy && req.actor.role !== 'admin',
+    generated: created.length, published,
+    eligible: created.filter((s) => s.eligible).length,
+    ineligible: created.filter((s) => !s.eligible).length,
+    slips: created.map(examSlipView),
+  });
+}));
+
+/* Admin/HOD simple issue (owner 2026-12-19): select semester +
+   attendance % -> slips for ALL departments/classes of that
+   semester, generated + published + students notified in one
+   action. Consolidated attendance decision, cutoff today. */
+app.post('/api/exam/admin-issue', ah(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const b = req.body || {};
+  const semNum = semesterNumber(b.semester);
+  if (!semNum || semNum < 1 || semNum > 8) {
+    return res.status(400).json({ ok: false, error: 'Select a semester (1st to 8th).' });
+  }
+  const cfg = examCycleConfig();
+  const threshold = b.threshold === undefined || b.threshold === '' ? cfg.defaultThreshold : Number(b.threshold);
+  if (!Number.isFinite(threshold) || threshold < cfg.thresholdMin || threshold > cfg.thresholdMax) {
+    return res.status(400).json({ ok: false, error: `Attendance percentage must stay within the Admin-set bounds ${cfg.thresholdMin}-${cfg.thresholdMax}%.` });
+  }
+  const type = ['midterm', 'final'].includes(String(b.type || '').toLowerCase()) ? String(b.type).toLowerCase() : 'final';
+  const students = (db().students || []).filter((st) => isActive(st) && semesterNumber(st.semester) === semNum);
+  if (!students.length) {
+    return res.status(400).json({ ok: false, error: `No active students found in semester ${semNum}.` });
+  }
+  const d = examData();
+  const today = todayStr();
+  const cycle = cfg.oddSemesters.includes(semNum) ? 'odd' : 'even';
+  const scopeKey = `admin|semester-${semNum}|${type}`;
+  let event = d.examEvents.find((e) => e.adminIssued && e.scopeKey === scopeKey);
+  if (!event) {
+    d.counters.examEvent = (d.counters.examEvent || 0) + 1;
+    event = {
+      id: `EXM-${d.counters.examEvent}`,
+      name: `${type === 'midterm' ? 'Midterm' : 'Final'} Exam Authorization — Semester ${semNum} (All Departments)`,
+      type, cycle, semesters: [semNum],
+      startDate: today, endDate: today, cutoffDate: today,
+      status: 'draft', adminIssued: true, scopeKey, scope: { semester: String(semNum) },
+      createdBy: req.actor.id, createdByName: req.actor.name,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    d.examEvents.push(event);
+  } else {
+    event.cutoffDate = today; event.startDate = today; event.endDate = today;
+    event.updatedAt = new Date().toISOString();
+  }
+  const rows = await examEligibility(event, {
+    studentIds: new Set(students.map((st) => st.id)),
+    consolidatedThreshold: threshold,
+  });
+  const created = examGenerateSlips(event, rows, req.actor);
+  const published = examPublishSlips(event, created);
+  const byDepartment = {};
+  created.forEach((s) => {
+    const st = studentById(s.studentId);
+    const dept = (st && st.department) || 'Unknown';
+    if (!byDepartment[dept]) byDepartment[dept] = { total: 0, eligible: 0, ineligible: 0 };
+    byDepartment[dept].total++;
+    if (s.eligible) byDepartment[dept].eligible++; else byDepartment[dept].ineligible++;
+  });
+  await addAudit({
+    type: 'exam-slips-admin-issue', ...auditActor(req),
+    reason: `Exam slips issued by ${req.actor.name} for semester ${semNum} (all departments) at ${threshold}%: ${created.length} slip(s), ${created.filter((s) => s.eligible).length} eligible, ${created.filter((s) => !s.eligible).length} not eligible, cutoff ${today}`,
+  });
+  store.persist();
+  res.json({
+    ok: true, event, threshold, generated: created.length, published,
+    eligible: created.filter((s) => s.eligible).length,
+    ineligible: created.filter((s) => !s.eligible).length,
+    byDepartment, slips: created.map(examSlipView),
+  });
 }));
 
 app.get('/api/exam/slips', ah(async (req, res) => {

@@ -176,51 +176,177 @@ function ThresholdForm({ events, subjects, scopes, onSaved }) {
   );
 }
 
-export function TeacherExamThresholds({ teacher, data }) {
-  const [events, setEvents] = useState([]);
-  const [thresholds, setThresholds] = useState([]);
-  const [cycle, setCycle] = useState(null);
+export function TeacherExamThresholds({ teacher }) {
+  /* Teacher simple issue (owner 2026-12-19): select own class +
+     attendance %, press Issue Exam Slips — every student of the
+     class gets a published slip and is notified. Nothing else. */
+  const [classes, setClasses] = useState([]);
+  const [classIdx, setClassIdx] = useState(0);
+  const [threshold, setThreshold] = useState(75);
+  const [result, setResult] = useState(null);
   const [err, setErr] = useState('');
-  const load = () => {
-    api.get('/api/exam/events').then((r) => { setEvents(r.events || []); setCycle(r.examCycle || null); }).catch((ex) => setErr(ex.message));
-    api.get('/api/exam/thresholds').then((r) => setThresholds(r.thresholds || [])).catch(() => {});
-  };
-  useEffect(() => { load(); }, []);
-  const mySubjects = [...new Set((teacher.assignments || []).flatMap((a) => a.subjects || []))];
-  const scopes = (teacher.assignments || []).map((a) => ({
-    department: a.department, programme: a.programme || '', session: a.session,
-    semester: a.semester || '', shift: a.shift,
-  }));
-  const subjectOptions = mySubjects.length ? mySubjects
-    : ((data && data.subjects) || []).filter((s) => s.active !== false).map((s) => s.name);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const build = (teaching) => {
+      const map = new Map();
+      const add = (scope) => {
+        if (!scope.department || !scope.session || !scope.shift) return;
+        const key = [scope.department, scope.programme || '', scope.session, scope.semester || '', scope.shift, scope.groupId || ''].join('|');
+        if (!map.has(key)) map.set(key, scope);
+      };
+      (teaching || []).forEach((a) => add({
+        department: a.department, programme: a.programme || '', session: a.session,
+        semester: a.semester || '', shift: a.shift, groupId: a.groupId || null, groupName: a.groupName || '',
+      }));
+      (teacher.assignments || []).forEach((a) => add({
+        department: a.department, programme: a.programme || '', session: a.session,
+        semester: a.semester || '', shift: a.shift, groupId: null, groupName: '',
+      }));
+      setClasses([...map.values()]);
+    };
+    api.get('/api/teaching-assignments/mine')
+      .then((r) => build(r.assignments || []))
+      .catch(() => build([]));
+    api.get('/api/exam/cycle')
+      .then((r) => { if (r.examCycle) setThreshold(r.examCycle.defaultThreshold); })
+      .catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const cls = classes[classIdx] || null;
+  const classLabel = (c) => [c.department, c.programme, c.session, c.semester ? `${c.semester} Sem` : '', c.shift, c.groupName ? `Group ${c.groupName}` : ''].filter(Boolean).join(' · ');
+  async function issue(e) {
+    e.preventDefault();
+    if (!cls) return;
+    setBusy(true); setErr(''); setResult(null);
+    try {
+      const r = await api.post('/api/exam/teacher-issue', {
+        department: cls.department, programme: cls.programme || '', session: cls.session,
+        semester: cls.semester || '', shift: cls.shift, groupId: cls.groupId || null,
+        threshold: Number(threshold),
+      });
+      setResult(r);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
   return (
     <div className="card">
-      <h3>Exam Attendance Thresholds</h3>
+      <h3>Exam Authorization Slips</h3>
       <p className="muted">
-        You decide the attendance percentage for your own assigned subjects and classes.
-        If the HOD/Admin sets a threshold for a subject, it is locked and overrides the teacher threshold; otherwise your threshold applies, and if neither is set the Admin default applies.
-        {cycle ? ` Admin-set bounds: ${cycle.thresholdMin}-${cycle.thresholdMax}% (default ${cycle.defaultThreshold}%).` : ''}
-        {' '}Every change needs a reason and is recorded in the audit log.
+        Select your class, set the attendance percentage, and issue the slips.
+        Every student of the class gets a published slip — eligible or not eligible with the reason —
+        and is notified to download it from the Student app.
       </p>
       {err && <div className="error">{err}</div>}
-      <ThresholdForm events={events} subjects={subjectOptions} scopes={scopes} onSaved={load} />
-      {thresholds.length > 0 && (
-        <div className="tbl-wrap" style={{ marginTop: 10 }}>
-          <table>
-            <thead><tr><th>Exam</th><th>Subject</th><th>Scope</th><th>Threshold</th><th>Source</th><th>Set By</th></tr></thead>
-            <tbody>
-              {thresholds.map((t) => (
-                <tr key={t.id}>
-                  <td>{(events.find((e) => e.id === t.examEventId) || {}).name || t.examEventId}</td>
-                  <td><b>{t.subject}</b></td>
-                  <td>{[t.department, t.programme, t.session, t.semester && `${t.semester} Sem`, t.shift].filter(Boolean).join(' · ') || 'All classes'}</td>
-                  <td>{t.threshold}%</td>
-                  <td>{t.locked ? <span className="chip warn">HOD/Admin locked</span> : <span className="chip present">Teacher</span>}</td>
-                  <td>{t.setByName}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {classes.length === 0 && <p className="muted">No class is assigned yet — your classes will appear here once the timetable with your lectures is published.</p>}
+      {classes.length > 0 && (
+        <form onSubmit={issue}>
+          <div className="row">
+            <div><label>My Class</label>
+              <select value={classIdx} onChange={(e) => setClassIdx(Number(e.target.value))} required>
+                {classes.map((c, i) => <option key={i} value={i}>{classLabel(c)}</option>)}
+              </select></div>
+            <div style={{ maxWidth: 200 }}><label>Attendance % Required</label>
+              <input type="number" min="0" max="100" step="0.5" value={threshold}
+                onChange={(e) => setThreshold(e.target.value)} required /></div>
+          </div>
+          <button className="btn amber" style={{ marginTop: 10 }} disabled={busy}>
+            {busy ? 'Issuing slips…' : 'Issue Exam Slips'}
+          </button>
+          <span className="muted" style={{ marginLeft: 8 }}>Attendance is counted up to today.</span>
+        </form>
+      )}
+      {result && (
+        <div style={{ marginTop: 12 }}>
+          <div className="success">
+            Slips issued: {result.eligible} eligible, {result.ineligible} not eligible at {result.threshold}%.
+            Students have been notified.
+          </div>
+          <div className="tbl-wrap" style={{ marginTop: 8 }}>
+            <table>
+              <thead><tr><th>College Roll</th><th>Student</th><th>Attendance</th><th>Status</th><th>Slip</th></tr></thead>
+              <tbody>
+                {result.slips.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.collegeRoll}</td>
+                    <td><b>{s.studentName}</b></td>
+                    <td>{s.consolidated.attended}/{s.consolidated.held} ({s.consolidated.percentage}%)</td>
+                    <td><span className={`chip ${s.effectiveEligible ? 'present' : 'absent'}`}>{s.effectiveEligible ? 'Eligible' : 'Not Eligible'}</span></td>
+                    <td>
+                      <button type="button" className="btn small ghost"
+                        onClick={() => saveDownload(`/api/exam/slips/${s.id}/pdf`).catch((ex) => setErr(ex.message))}>
+                        PDF
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminSimpleIssue({ onIssued }) {
+  /* Admin/HOD simple issue (owner 2026-12-19): select semester +
+     attendance % -> slips for all departments of that semester. */
+  const [semester, setSemester] = useState(7);
+  const [threshold, setThreshold] = useState(75);
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/api/exam/cycle')
+      .then((r) => { if (r.examCycle) setThreshold(r.examCycle.defaultThreshold); })
+      .catch(() => {});
+  }, []);
+  async function issue(e) {
+    e.preventDefault();
+    setBusy(true); setErr(''); setResult(null);
+    try {
+      const r = await api.post('/api/exam/admin-issue', { semester, threshold: Number(threshold) });
+      setResult(r);
+      if (onIssued) onIssued(r.event.id);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="card">
+      <h3>Issue Exam Slips — Whole Semester</h3>
+      <p className="muted">
+        Select the semester and attendance percentage. Slips for every department and class
+        of that semester are generated and published, and students are notified.
+      </p>
+      {err && <div className="error">{err}</div>}
+      <form onSubmit={issue}>
+        <div className="row">
+          <div style={{ maxWidth: 220 }}><label>Semester</label>
+            <select value={semester} onChange={(e) => setSemester(Number(e.target.value))} required>
+              {SEMS.map((n) => <option key={n} value={n}>{n}{n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'} Semester</option>)}
+            </select></div>
+          <div style={{ maxWidth: 220 }}><label>Attendance % Required</label>
+            <input type="number" min="0" max="100" step="0.5" value={threshold}
+              onChange={(e) => setThreshold(e.target.value)} required /></div>
+        </div>
+        <button className="btn amber" style={{ marginTop: 10 }} disabled={busy}>
+          {busy ? 'Issuing slips…' : 'Issue Slips'}
+        </button>
+        <span className="muted" style={{ marginLeft: 8 }}>All departments · attendance counted up to today.</span>
+      </form>
+      {result && (
+        <div style={{ marginTop: 12 }}>
+          <div className="success">
+            Slips issued for Semester {semester}: {result.eligible} eligible, {result.ineligible} not eligible
+            {' '}at {result.threshold}%. Students have been notified.
+          </div>
+          <div className="tbl-wrap" style={{ marginTop: 8 }}>
+            <table>
+              <thead><tr><th>Department</th><th>Students</th><th>Eligible</th><th>Not Eligible</th></tr></thead>
+              <tbody>
+                {Object.entries(result.byDepartment || {}).map(([dept, c]) => (
+                  <tr key={dept}><td><b>{dept}</b></td><td>{c.total}</td><td>{c.eligible}</td><td>{c.ineligible}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -288,14 +414,18 @@ export function AdminExamination({ data }) {
       <div className="card">
         <h3>Examination — Exam Authorization Slips</h3>
         <p className="muted">
-          Configure the odd/even semester cycle, create exam events, set subject-wise thresholds,
-          generate and publish slips, review or override eligibility, and verify slip codes.
-          Eligibility uses held lectures up to the cutoff date (Present + Late per attendance policy).
+          Issue slips for a whole semester below, review or override any slip, and verify slip codes.
+          Advanced cycle, event and threshold settings are at the bottom if ever needed.
         </p>
         {err && <div className="error">{err}</div>}
         {msg && <div className="success">{msg}</div>}
       </div>
 
+      <AdminSimpleIssue onIssued={(id) => load(id)} />
+
+      <details className="card">
+        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Advanced settings (cycle, exam events, subject thresholds)</summary>
+        <div style={{ marginTop: 12 }}>
       {cycle && (
         <div className="card">
           <h3>Semester Cycle &amp; Threshold Bounds</h3>
@@ -473,6 +603,9 @@ export function AdminExamination({ data }) {
           </div>
         )}
       </div>
+
+        </div>
+      </details>
 
       <div className="card">
         <h3>HOD / Admin Review</h3>
