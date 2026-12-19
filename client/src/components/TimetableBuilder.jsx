@@ -497,6 +497,7 @@ export function TimetableBuilder({ data }) {
    the server filters them out of /api/timetable/mine). */
 export function MyTimetable({ role }) {
   const [entries, setEntries] = useState(null);
+  const [templates, setTemplates] = useState([]);
   const [err, setErr] = useState('');
   const [sheet, setSheet] = useState(null);
   const [sheetParams, setSheetParams] = useState(null);

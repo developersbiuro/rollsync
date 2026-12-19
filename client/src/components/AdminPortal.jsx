@@ -35,6 +35,22 @@ function AuditLog() {
   const [pageSize, setPageSize] = useState(50);
   const [sort, setSort] = useState('at');
   const [order, setOrder] = useState('desc');
+  const [exporting, setExporting] = useState(false);
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      const p = new URLSearchParams();
+      if (actorFilter.trim()) p.set('actor', actorFilter.trim());
+      if (fromFilter) p.set('from', fromFilter);
+      if (toFilter) p.set('to', toFilter);
+      if (typeFilter) p.set('type', typeFilter);
+      const { blob, filename } = await api.download(`/api/audit/export?${p.toString()}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename || 'audit-log.csv'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (ex) { setErr(ex.message); } finally { setExporting(false); }
+  }
   useEffect(() => { setPage(1); }, [actorFilter, fromFilter, toFilter, typeFilter, pageSize, sort, order]);
   useEffect(() => {
     const p = new URLSearchParams();
