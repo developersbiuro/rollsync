@@ -401,7 +401,8 @@ export function Dashboard({ data, teacher = null, goTo }) {
     return () => { cancelled = true; };
   }, [teacher]);
   const quick = isAdmin ? [
-    { label: 'Scan Student Card', icon: I.qr(26), onClick: () => goTo && goTo('scanner') },
+    { label: 'Live Attendance & Devices', icon: I.checkCircle(26), onClick: () => goTo && goTo('digital-devices') },
+    { label: 'Scan Student Card (Fallback)', icon: I.qr(26), onClick: () => goTo && goTo('scanner') },
     { label: 'Add Student', icon: I.userPlus(26), onClick: () => goTo && goTo('register', { kind: 'student' }) },
     { label: 'Create Report', icon: I.chart(26), onClick: () => goTo && goTo('reports') },
     { label: 'Leave Requests', icon: I.calendar(26), onClick: () => goTo && goTo('leaves') },

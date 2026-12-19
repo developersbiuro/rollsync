@@ -2045,3 +2045,5 @@ td{padding:9px 10px;border-bottom:1px solid #E6EDF3} tbody tr:hover{background:#
 @media(max-width:760px){.hero-row{align-items:flex-start}.clockcard{display:none}.page-head h1{font-size:22px}
 .stat-row{grid-template-columns:repeat(2,1fr)}.statcard{border-top:1px solid var(--border)}.statcard:nth-child(-n+2){border-top:none}.statcard:nth-child(odd){border-left:none}}
 @media(max-width:430px){.stat-row{grid-template-columns:repeat(2,1fr)}}
+
+.login-notice{background:#EEF5F8;color:#33536B;border:1px solid #CFDEE8;padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px;line-height:1.45}

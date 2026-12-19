@@ -244,7 +244,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           {modes.includes('admin') && <button type="button" className={mode === 'admin' ? 'active' : ''} onClick={() => { setMode('admin'); switchView('login'); }}>Admin / HOD</button>}
         </div>
 
-        {notice && <div className="error">{notice}</div>}
+        {notice && <div className="login-notice">{notice}</div>}
         {done && <div className="success">{done}</div>}
         {error && <div className="error">{error}</div>}
 
@@ -367,9 +367,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
 
         {mode === 'teacher' && (
           <div className="mt-2.5 text-center">
-            {view === 'login' ? (
-              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
-            ) : (
+            {view !== 'login' && (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to teacher login</button>
             )}
           </div>
@@ -377,9 +375,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
 
         {mode === 'admin' && (
           <div className="mt-2.5 text-center">
-            {view === 'login' ? (
-              <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
-            ) : (
+            {view !== 'login' && (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to admin login</button>
             )}
           </div>
@@ -389,8 +385,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           <div className="mt-2.5 text-center">
             {view === 'login' ? (
               <>
-                <button type="button" className="btn ghost sm" onClick={() => switchView('activate')}>First time? Activate your account</button>{' '}
-                <button type="button" className="btn ghost sm" onClick={() => setShowForgot(true)}>Forgot Password?</button>
+                <button type="button" className="btn ghost sm" onClick={() => switchView('activate')}>First time? Activate your account</button>
               </>
             ) : (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to student login</button>

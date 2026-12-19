@@ -434,7 +434,7 @@ function Home({ link }) {
 
       <section className="public-section">
         <div className="public-wrap">
-          <SectionHead kicker="Features" title="Everything attendance needs, in one system"
+          <SectionHead kicker="Features" title="Attendance, timetable and leave — one college record"
             lead="From the timetable that creates each lecture to the defaulter list at the end of term, RollSync keeps the whole attendance cycle together — GPS check-in first, Dynamic QR and ID cards as fallbacks." />
           <FeatureGrid items={FEATURES.slice(0, 6)} />
           <p className="public-center-btn">
