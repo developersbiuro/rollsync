@@ -239,23 +239,13 @@ async function create({ role, id, name }) {
 async function get(token) {
   if (!token || typeof token !== 'string') return null;
   const hashed = hashToken(token);
-  let storedKey = hashed;
+  const storedKey = hashed;
+  /* A8 (Critical): NO legacy plaintext-token fallback. A session stored
+     under its plaintext token (pre-hashing era) is NOT accepted — a
+     leaked database row must never be a usable credential. Holders of
+     such ancient sessions simply log in once more. */
   let sess = await run('get', hashed);
-  if (!sess) {
-    /* Legacy fallback: a session created before hashing-at-rest is
-       stored under its plaintext token. Accept it once and migrate
-       it to the hashed id (best-effort — a migration failure must
-       not log the user out; the legacy copy then simply remains
-       and is retried on the next request). */
-    sess = await run('get', token);
-    if (!sess) return null;
-    storedKey = token;
-    try {
-      await run('create', { ...sess, token: hashed });
-      await run('remove', token);
-      storedKey = hashed;
-    } catch { /* keep validating against the legacy copy */ }
-  }
+  if (!sess) return null;
   sess = { ...sess, token };
   if (new Date(sess.expiresAt).getTime() <= Date.now()) {
     await run('remove', storedKey);
@@ -287,12 +277,10 @@ async function get(token) {
   return sess;
 }
 
-/* Remove by presented (plaintext) token: delete both the hashed id
-   and any legacy plaintext copy. */
+/* Remove by presented (plaintext) token: storage holds only its hash. */
 async function remove(token) {
   if (!token || typeof token !== 'string') return;
   await run('remove', hashToken(token));
-  await run('remove', token);
 }
 /* exceptToken is the caller's presented token; storage holds its
    hash (the caller's session was migrated on the get() that

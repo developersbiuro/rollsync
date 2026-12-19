@@ -7,7 +7,7 @@
    spreadsheet formula-injection guard, percentages as numbers),
    XLSX (exceljs) and PDF (pdfkit, official print layout). */
 
-const { runReportQuery } = require('./stats');
+const { runReportQuery, belowThreshold } = require('./stats');
 
 /* --------------------- Urdu / Arabic script (PDF) ------------------ */
 /* Phase 6 (GAP-036): pdfkit's built-in Helvetica has NO Arabic-script
@@ -148,7 +148,7 @@ function prepareExport(db, type, filters = {}, actorTeacherId = null) {
   } else if (type === 'summary') {
     rows = result.summary.map(summaryRow);
   } else if (type === 'defaulters') {
-    rows = result.summary.filter((s) => s.eligible > 0 && s.percentage < result.threshold).map(summaryRow);
+    rows = result.summary.filter((s) => belowThreshold(s.attended, s.eligible, result.threshold)).map(summaryRow);
   } else if (type === 'subjectwise') {
     rows = groupRows(result.allRows, (r) => `${r.subject}|${r.department}`, (r) => r.subject)
       .map((e) => [e.label, e.first.department || '', e.lectureIds.size, e.present, e.late, e.absent, e.leave, e.notMarked, e.eligible, aggPct(e, result.policy)]);

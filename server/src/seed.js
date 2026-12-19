@@ -153,25 +153,34 @@ function inferProgrammeDepartment(name, departmentNames) {
    Returns { academic, counter, changed }. */
 function seedAcademic(data) {
   const academic = (data.academic && typeof data.academic === 'object') ? data.academic : {};
+  /* A3: the built-in DEFAULT lists are seeded only on first/empty
+     data, under a stamp. Once a dataset has academic records (or the
+     stamp), a default the Admin deleted must never resurrect on the
+     next migrate/boot. Values actually in use still gain records. */
+  if (!data.migrations || typeof data.migrations !== 'object') data.migrations = {};
+  const hasAcademicRecords = ['departments', 'programmes', 'sessions', 'semesters', 'shifts', 'rooms']
+    .some((k) => Array.isArray(academic[k]) && academic[k].length > 0);
+  const includeDefaults = !data.migrations.academicDefaultsSeeded && !hasAcademicRecords;
+  const defaults = (list) => (includeDefaults ? list : []);
   let counter = Number.isFinite(Number(data.counters && data.counters.academic)) ? Number(data.counters.academic) : 0;
   let changed = false;
   const kinds = [
-    ['departments', 'DEP', [...DEPARTMENTS,
+    ['departments', 'DEP', [...defaults(DEPARTMENTS),
       ...(data.students || []).map((x) => x.department),
       ...(data.teachers || []).map((x) => x.department),
       ...(data.subjects || []).map((x) => x.department)]],
-    ['programmes', 'PRG', [...PROGRAMS,
+    ['programmes', 'PRG', [...defaults(PROGRAMS),
       ...(data.students || []).map((x) => x.program)]],
-    ['sessions', 'SES', [...SESSIONS_LIST,
+    ['sessions', 'SES', [...defaults(SESSIONS_LIST),
       ...(data.students || []).map((x) => x.session),
       ...(data.teachers || []).flatMap((t) => (t.assignments || []).map((a) => a.session))]],
-    ['semesters', 'SEM', [...SEMESTER_VALUES_LIST,
+    ['semesters', 'SEM', [...defaults(SEMESTER_VALUES_LIST),
       ...(data.students || []).map((x) => x.semester)]],
     /* Phase 10A: shifts seeded from the defaults UNION every shift
        value already in use (students, teachers, teacher assignment
        scopes, timetable entries) — an existing 'Evening' string on a
        record always resolves to a real shift record. */
-    ['shifts', 'SHF', [...SHIFTS_LIST,
+    ['shifts', 'SHF', [...defaults(SHIFTS_LIST),
       ...(data.students || []).map((x) => x.shift),
       ...(data.teachers || []).map((x) => x.shift),
       ...(data.teachers || []).flatMap((t) => (t.assignments || []).map((a) => a.shift)),
@@ -222,6 +231,10 @@ function seedAcademic(data) {
      stamp, so an Admin who deactivates them is never fought. */
   if (!Array.isArray(academic.groups)) { academic.groups = []; changed = true; }
   if (!Array.isArray(academic.periodTemplates)) { academic.periodTemplates = []; changed = true; }
+  if (!data.migrations.academicDefaultsSeeded) {
+    data.migrations.academicDefaultsSeeded = new Date().toISOString();
+    changed = true;
+  }
   return { academic, counter, changed };
 }
 

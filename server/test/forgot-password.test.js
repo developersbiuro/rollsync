@@ -276,24 +276,20 @@ test('criterion 12: teacher cannot reset another teacher account', async () => {
   assert.equal((await req('POST', '/api/auth/teacher-login', { body: { teacherId: 'T-FP-2', password: 'Teach#5678' } })).status, 200, 'other teacher untouched');
 });
 
-test('criterion 13: Admin recovery protected — no reset without OTP verification; Super Admin resets only via his registered email OTP', async () => {
+test('criterion 13: Admin recovery protected — Super Admin excluded from email-OTP reset (Phase1 B11)', async () => {
   await app.throttle._clearForTest();
   configureFakeMail();
   // No token / forged token: refused.
   assert.notEqual((await resetPw('root-fp@example.com', '', 'RootNew#99')).status, 200);
   assert.notEqual((await resetPw('root-fp@example.com', 'f'.repeat(64), 'RootNew#99')).status, 200);
   assert.equal((await loginAdmin()).status, 200, 'admin password unchanged by forged attempts');
-  // Wrong OTPs are attempt-limited like every role.
+  // Super Admin is excluded from email-OTP reset: generic reply, no mail.
   sentMail.length = 0;
-  await requestOtp('root-fp@example.com');
-  const { code } = lastOtpMail();
-  assert.equal((await verifyOtp('root-fp@example.com', wrongCode(code))).status, 401);
-  const v = await verifyOtp('root-fp@example.com', code);
-  assert.equal(v.status, 200);
-  assert.equal((await resetPw('root-fp@example.com', v.json.resetToken, 'RootNew#99')).status, 200);
-  assert.equal((await loginAdmin('Admin#123')).status, 401, 'old admin password dead');
-  adminPassword = 'RootNew#99';
-  assert.equal((await loginAdmin()).status, 200, 'new admin password logs in');
+  const generic = await requestOtp('root-fp@example.com');
+  assert.equal(generic.status, 200);
+  assert.equal(sentMail.length, 0, 'no OTP emailed to Super Admin');
+  assert.equal((await verifyOtp('root-fp@example.com', '123456')).status, 401);
+  assert.equal((await loginAdmin()).status, 200, 'admin password unchanged');
 });
 
 test('forgot password: activity is audit-logged without OTP material', async () => {

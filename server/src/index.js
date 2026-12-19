@@ -29,6 +29,10 @@ const { inferProgrammeDepartment, DEFAULT_DESIGNATIONS } = require('./seed');
 
 const app = express();
 app.disable('x-powered-by');
+/* Phase1 B13: exactly one proxy hop (Vercel) is trusted, so req.ip is
+   the real client IP from the trusted hop — a client-supplied
+   X-Forwarded-For first entry is never read directly (spoofable). */
+app.set('trust proxy', 1);
 
 /* INIT GATE — the FIRST middleware, before CORS, body parsing and
    every route (health and logins included). store.init() is async
@@ -117,16 +121,14 @@ const rateLimitBuckets = new Map(); // key -> { count, windowStart }
 function rateLimitKey(req, bucket) {
   const auth = String(req.headers.authorization || '');
   const tokenPart = auth ? crypto.createHash('sha256').update(auth).digest('hex').slice(0, 16) : 'anon';
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = fwd || req.ip || 'unknown';
+  const ip = req.ip || 'unknown';
   return `${bucket}:${ip}:${tokenPart}`;
 }
 app.use((req, res, next) => {
   const pathOnly = String(req.originalUrl || req.url || '').split('?')[0];
   if (!pathOnly.includes('/api/')) return next();
   if (/\/(?:health|app\/version)\/?$/.test(pathOnly)) return next();
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = fwd || req.ip || '';
+  const ip = req.ip || '';
   const isLoopback = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(ip);
   if (isLoopback && process.env.NODE_ENV !== 'production') return next();
   const strict = /\/(?:exports\/|audit\/export|teacher-attendance\/export|students\/bulk|students\/import-error-report)/.test(pathOnly);
@@ -736,7 +738,19 @@ async function flushMutation(res) {
     res.status(409).json({ ok: false, error: 'This record was just changed elsewhere — please reload and try again.' });
     return false;
   }
+  if (saved && saved.ok === false) {
+    /* B12: a failed durable write must never be reported as success. */
+    res.status(503).json({ ok: false, error: 'The change could not be saved — please try again. If it repeats, contact the Super Admin.' });
+    return false;
+  }
   return true;
+}
+/* B9: RFC 5987 Content-Disposition — ASCII fallback plus UTF-8
+   filename* so Urdu/non-ASCII download names survive intact. */
+function contentDisposition(filename) {
+  const name = String(filename || 'download').replace(/[\r\n"]/g, '');
+  const ascii = name.replace(/[^\x20-\x7E]/g, '_') || 'download';
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /* Validate teacher profile fields + department memberships (create
@@ -805,8 +819,8 @@ const THROTTLE_STUDENT = { limit: 5, windowMs: 15 * 60 * 1000, lockMs: 15 * 60 *
 const THROTTLE_IP = { limit: 60, windowMs: 10 * 60 * 1000, lockMs: 5 * 60 * 1000 };
 
 function clientIp(req) {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.ip || 'unknown';
+  /* B13: trust proxy = 1 makes req.ip the trusted-hop client IP. */
+  return req.ip || 'unknown';
 }
 
 /* Returns true when the request may proceed; otherwise the 429 has
@@ -1176,7 +1190,9 @@ async function issueMfaOtp(a, purpose, emailOverride) {
   const email = String(emailOverride || a.mfaEmail || a.email || '').trim();
   const now = Date.now();
   const live = a.mfaOtp;
-  if (live && live.purpose === purpose
+  /* A9: cooldown binds purpose AND destination email — a code sent
+     to the old address never blocks (or enrols) a new address. */
+  if (live && live.purpose === purpose && eqCI(live.email || '', email)
     && new Date(live.expiresAt).getTime() > now
     && now - new Date(live.sentAt).getTime() < mfa.OTP_RESEND_COOLDOWN_MS) {
     return {
@@ -1209,6 +1225,7 @@ async function issueMfaOtp(a, purpose, emailOverride) {
   a.mfaOtp = {
     hash: mfa.hashOtp(code),
     purpose,
+    email,
     expiresAt: new Date(now + mfa.OTP_TTL_MS).toISOString(),
     sentAt: new Date(now).toISOString(),
     attempts: 0,
@@ -1772,9 +1789,10 @@ async function notifyAssignedTeachers(student, payload) {
    everything is caught and logged. */
 const ALERT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const URGENT_CEILING = 60;
-function alertTierFor(percentage, threshold) {
-  if (percentage >= threshold) return 0;
-  return percentage <= URGENT_CEILING ? 2 : 1;
+function alertTierFor(agg, threshold) {
+  /* A7 exact ratio for both the threshold and the urgent ceiling. */
+  if (stats.meetsThreshold(agg.attended, agg.eligible, threshold)) return 0;
+  return agg.attended * 100 <= URGENT_CEILING * agg.eligible ? 2 : 1;
 }
 
 async function auditWhatsAppAlert(st, tier, templateName, result) {
@@ -1822,7 +1840,7 @@ async function maybeWarnLowAttendance(studentId) {
     const agg = stats.studentStats(data, idx, st, data.lectures);
     if (!agg.eligible) return;
     const threshold = defaulterThreshold();
-    const tier = alertTierFor(agg.percentage, threshold);
+    const tier = alertTierFor(agg, threshold);
     const state = (st.attendanceAlert && typeof st.attendanceAlert === 'object')
       ? st.attendanceAlert : { tier: 0, lastSentAt: null };
     if (tier === 0) {
@@ -2097,18 +2115,21 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
       auditAuth('login-failed', 'student', roll, '', 'Failed student login — College Roll No. not found')]);
     return res.status(401).json({ ok: false, error: 'Invalid College Roll No. or password' });
   }
+  /* B11: password first. A wrong password is always the generic 401
+     (and throttled) — account state is revealed only after the
+     password proves. */
+  if (!s.passwordHash || !verifyPassword(password, s.passwordHash)) {
+    await Promise.all([throttleFailure(req, acctKey, THROTTLE_STUDENT),
+      auditAuth('login-failed', 'student', roll, s.name, 'Failed student login — invalid password')]);
+    return res.status(401).json({ ok: false, error: 'Invalid College Roll No. or password' });
+  }
   if (!isActive(s)) {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — account deactivated');
     return res.status(403).json({ ok: false, error: 'This student account has been deactivated — contact the college office or the Super Admin.' });
   }
-  if (!s.passwordHash || s.authStatus !== 'active') {
+  if (s.authStatus !== 'active') {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — account not activated yet');
     return res.status(401).json({ ok: false, error: 'This account is not activated yet — use "First time? Activate your account" with your GC Roll No., or ask your teacher for a reset code, or use Forgot Password with your registered email.' });
-  }
-  if (!verifyPassword(password, s.passwordHash)) {
-    await Promise.all([throttleFailure(req, acctKey, THROTTLE_STUDENT),
-      auditAuth('login-failed', 'student', roll, s.name, 'Failed student login — invalid password')]);
-    return res.status(401).json({ ok: false, error: 'Invalid College Roll No. or password' });
   }
   if (demoLogins.demoLoginBlocked('student', s, password)) {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)');
@@ -2545,7 +2566,8 @@ function gcRollTaken(v, exceptId = null) {
 function emailTakenByAnother(email, except = {}) {
   const norm = String(email || '').trim().toLowerCase();
   if (!norm) return false;
-  const hit = (list, kind) => (list || []).some((r) => String(r.email || '').trim().toLowerCase() === norm
+  const hit = (list, kind) => (list || []).some((r) => (String(r.email || '').trim().toLowerCase() === norm
+    || String(r.mfaEmail || '').trim().toLowerCase() === norm)
     && !(except.kind === kind && except.id === (r.id || r.teacherId)));
   return hit(db().admins, 'admin') || hit(db().teachers, 'teacher') || hit(db().students, 'student');
 }
@@ -2556,7 +2578,8 @@ function resetAccountsByEmail(email) {
   const out = [];
   for (const a of db().admins || []) {
     const e = String(a.email || a.mfaEmail || '').trim().toLowerCase();
-    if (e === norm && a.active !== false) {
+    /* B11: the Super Admin is never reset by email OTP. */
+    if (e === norm && a.active !== false && a.role !== 'superadmin') {
       out.push({ role: 'admin', record: a, sessionId: a.id, auditId: a.loginId || a.id, name: a.name });
     }
   }
@@ -2594,6 +2617,12 @@ app.post('/api/auth/forgot-password/request', async (req, res) => {
   };
   const matches = resetAccountsByEmail(email);
   const masked = mfa.maskEmail(email);
+  if (matches.length > 1) {
+    /* B11: one email = one account. A legacy duplicate never gets the
+       same OTP copied onto several records. */
+    await auditAuth('password-reset-failed', 'system', masked, '', 'Forgot Password refused — email matches multiple accounts (one-email-one-account); no OTP sent');
+    return res.json(generic);
+  }
   if (!matches.length) {
     await auditAuth('password-reset-requested', 'system', masked, '', 'Forgot Password OTP requested for an unregistered email — generic reply, no email sent');
     return res.json(generic);
@@ -2923,6 +2952,8 @@ app.post('/api/auth/mfa/setup', async (req, res) => {
   if (!mfa.isValidEmail(email)) {
     return res.status(400).json({ ok: false, error: 'Enter a valid email address — the OTP code will be sent there.' });
   }
+  if (emailTakenByAnother(email, { kind: 'admin', id: a.id }))
+    return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
   if (!mailer.isConfigured()) return emailSetupPending(res);
   try {
     const issued = await issueMfaOtp(a, 'enrol', email);
@@ -2954,6 +2985,10 @@ app.post('/api/auth/mfa/enable', async (req, res) => {
   if (!a.mfaPendingEmail || !a.mfaOtp || a.mfaOtp.purpose !== 'enrol') {
     return res.status(400).json({ ok: false, error: 'This MFA setup has expired — start the setup again.' });
   }
+  /* A9: re-check ownership at enable time (another account may have
+     claimed the address between setup and enable). */
+  if (emailTakenByAnother(a.mfaPendingEmail, { kind: 'admin', id: a.id }))
+    return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
   const verdict = verifyMfaCode(a, String((req.body || {}).code || '').trim(), 'enrol');
   if (!verdict.ok) {
     store.persist();
@@ -3275,11 +3310,16 @@ app.post('/api/students/bulk', async (req, res) => {
   if (rows.length > 500) {
     return res.status(400).json({ ok: false, error: `Too many rows — import at most 500 students per request (you sent ${rows.length}). Split the file and import in batches.` });
   }
+  /* A10: validate ALL rows first, import ATOMICALLY — one bad row
+     imports none. No silent defaults: programme + semester are
+     required and must be valid. */
   const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
   const seen = new Set(db().students.map((s) => String(s.collegeRoll || '').trim().toLowerCase()));
   const seenGc = new Set(db().students.map((s) => gcRollValue(s.gcRoll).toLowerCase()).filter(Boolean));
+  const seenEmail = new Set();
   const bulkTeachingAssignments = req.actor.role === 'teacher' ? await loadTeachingAssignments() : [];
   const results = [];
+  const prepared = [];
   let imported = 0;
   rows.forEach((b, i) => {
     const row = i + 1;
@@ -3289,6 +3329,20 @@ app.post('/api/students/bulk', async (req, res) => {
       return;
     }
     const roll = String(b.collegeRoll).trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,29}$/.test(roll)) {
+      results.push({ row, collegeRoll: roll, ok: false, error: 'College Roll No. may use letters, numbers and hyphens only (max 30 characters).' });
+      return;
+    }
+    const rowProgram = String(b.program || b.programme || '').trim();
+    const rowSemester = String(b.semester || '').trim();
+    if (!rowProgram || !rowSemester) {
+      results.push({ row, collegeRoll: roll, ok: false, error: 'Missing field(s): program, semester (both are required — no defaults are applied)' });
+      return;
+    }
+    if (!SEMESTER_VALUES.includes(rowSemester)) {
+      results.push({ row, collegeRoll: roll, ok: false, error: `Invalid semester "${rowSemester}" — use one of ${SEMESTER_VALUES.join(', ')}.` });
+      return;
+    }
     if (seen.has(roll.toLowerCase())) {
       /* BUG-03: per-row semantics stay — the import as a whole still
          answers 200 with counts; the duplicate row carries the same
@@ -3309,6 +3363,10 @@ app.post('/api/students/bulk', async (req, res) => {
       results.push({ row, collegeRoll: roll, ok: false, error: `Invalid email "${String(b.email).trim()}"` });
       return;
     }
+    if (seenEmail.has(rowEmail) || emailTakenByAnother(rowEmail)) {
+      results.push({ row, collegeRoll: roll, ok: false, status: 409, error: `Duplicate email ${rowEmail} — already registered to another account or repeated in this file` });
+      return;
+    }
     const rowPhone = canonicalPkPhone(b.phone);
     if (!rowPhone) {
       results.push({ row, collegeRoll: roll, ok: false, error: `Invalid phone "${String(b.phone).trim()}" — ${PHONE_ERROR}` });
@@ -3324,6 +3382,7 @@ app.post('/api/students/bulk', async (req, res) => {
       return;
     }
     seen.add(roll.toLowerCase());
+    seenEmail.add(rowEmail);
     if (rowGcRoll) seenGc.add(rowGcRoll.toLowerCase());
     const st = {
       id: `ST-${++db().counters.student}`,
@@ -3333,8 +3392,8 @@ app.post('/api/students/bulk', async (req, res) => {
       phone: rowPhone,
       email: rowEmail,
       department: String(b.department).trim(),
-      program: String(b.program || '').trim() || 'BS-IT', // optional in CSV — defaults to BS-IT
-      semester: SEMESTER_VALUES.includes(String(b.semester || '').trim()) ? String(b.semester).trim() : '7th', // optional in CSV
+      program: rowProgram,
+      semester: rowSemester,
       session: String(b.session).trim(),
       shift: canonicalShiftName(b.shift),
       groupId: null, groupName: '',
@@ -3347,7 +3406,7 @@ app.post('/api/students/bulk', async (req, res) => {
       mustChangePassword: true,
       enrollmentHistory: [{
         at: new Date().toISOString(), from: null,
-        to: { department: String(b.department).trim(), program: String(b.program || '').trim() || 'BS-IT', semester: SEMESTER_VALUES.includes(String(b.semester || '').trim()) ? String(b.semester).trim() : '7th', session: String(b.session).trim(), shift: String(b.shift).trim() },
+        to: { department: String(b.department).trim(), program: rowProgram, semester: rowSemester, session: String(b.session).trim(), shift: String(b.shift).trim() },
         actorId: req.actor.id, actorName: req.actor.name, source: 'register',
       }],
       cardHistory: [{ kind: 'issue', version: 1, issuanceId: null, status: 'Active', at: new Date().toISOString(), byId: req.actor.id, byName: req.actor.name, reason: 'Initial issue' }],
@@ -3374,25 +3433,35 @@ app.post('/api/students/bulk', async (req, res) => {
       return;
     }
     if (rowGroup.group) { st.groupId = rowGroup.group.id; st.groupName = rowGroup.group.name; }
-    db().students.push(st);
-    imported++;
+    prepared.push(st);
     results.push({ row, collegeRoll: roll, ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }) });
   });
-  if (imported) store.persist();
+  const anyFailed = results.some((r) => !r.ok);
+  if (!anyFailed) {
+    for (const st of prepared) db().students.push(st);
+    imported = prepared.length;
+    if (imported) store.persist();
+  } else {
+    for (const r of results) {
+      if (r.ok) { r.ok = false; r.notImported = true; delete r.student; r.error = 'Not imported — the file is imported atomically; fix the failed row(s) and import the whole file again.'; }
+    }
+  }
   /* Phase 6: the summary separates duplicate rejections from other
      failures, and the whole import operation is audit-logged (§12)
      with its outcome counts — including an import that imported
      nothing, which is exactly the case an auditor wants to see. */
   const rejected = results.filter((r) => !r.ok);
   const duplicates = rejected.filter((r) => /^Duplicate College Roll/.test(r.error || '')).length;
-  const failed = rejected.length - duplicates;
+  const failed = rejected.filter((r) => !r.notImported).length - duplicates;
   await addAudit({
     type: 'student-import', ...auditActor(req),
     count: imported,
-    reason: `CSV import: ${imported} imported, ${duplicates} duplicate(s) skipped, ${failed} failed (of ${results.length} row(s) submitted)`,
+    reason: anyFailed
+      ? `CSV import REFUSED (atomic): 0 imported, ${rejected.length} row(s) failed validation (of ${results.length} submitted)`
+      : `CSV import: ${imported} imported, ${duplicates} duplicate(s) skipped, ${failed} failed (of ${results.length} row(s) submitted)`,
   });
   store.persist();
-  res.json({ ok: true, imported, skipped: results.length - imported, duplicates, failed, results });
+  res.json({ ok: !anyFailed, atomic: true, imported, skipped: results.length - imported, duplicates, failed, results });
 });
 
 /* ---------------- Phase 6: class semester promotion ---------------- */
@@ -3502,7 +3571,7 @@ app.get('/api/students/import-template', (req, res) => {
     'Example Student Two,233002,113602,0300-2222222,student.two@example.com,Computer Science,BS-CS,3rd,2023-2027,Evening,1-3',
   ];
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="rollsync-student-import-template.csv"');
+  res.setHeader('Content-Disposition', contentDisposition('rollsync-student-import-template.csv'));
   res.send(`\uFEFF${lines.join('\r\n')}`);
 });
 
@@ -3529,7 +3598,7 @@ app.post('/api/students/import-error-report', (req, res) => {
     lines.push(cells.map((c) => exportLib.csvEscape(exportLib.guardCell(c))).join(','));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="rollsync-import-error-report.csv"');
+  res.setHeader('Content-Disposition', contentDisposition('rollsync-import-error-report.csv'));
   res.send(`\uFEFF${lines.join('\r\n')}`);
 });
 
@@ -3544,12 +3613,27 @@ app.post('/api/students/import-error-report', (req, res) => {
    or absent, and his QR card no longer marks attendance. GAP-003:
    deactivation also revokes the student's existing sessions at once,
    and the login refuses him — he is fully locked out, not just hidden. */
+/* B3: deactivation PERIODS are kept forever, so stats exclude the
+   lectures held while the student was deactivated even after a later
+   reactivation. Boundaries are PKT business dates; the deactivation
+   day itself still counts, the reactivation day counts again. */
+function openDeactivationPeriod(st) {
+  if (!Array.isArray(st.deactivationPeriods)) st.deactivationPeriods = [];
+  if (!st.deactivationPeriods.some((p) => !p.to)) st.deactivationPeriods.push({ from: todayStr(), to: null });
+}
+function closeDeactivationPeriod(st) {
+  if (!Array.isArray(st.deactivationPeriods)) st.deactivationPeriods = [];
+  const open = [...st.deactivationPeriods].reverse().find((p) => !p.to);
+  if (open) open.to = todayStr();
+  else if (st.deactivatedAt) st.deactivationPeriods.push({ from: String(st.deactivatedAt).slice(0, 10), to: todayStr() });
+}
 app.post('/api/students/:id/deactivate', async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
   st.active = false;
   st.deactivatedAt = new Date().toISOString();
+  openDeactivationPeriod(st);
   await addAudit({
     type: 'student-deactivate', ...auditActor(req),
     studentId: st.id, studentName: st.name, collegeRoll: st.collegeRoll,
@@ -3566,6 +3650,7 @@ app.post('/api/students/:id/reactivate', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
+  closeDeactivationPeriod(st);
   st.active = true;
   delete st.deactivatedAt;
   await addAudit({
@@ -3605,18 +3690,38 @@ async function studentLinkedCounts(studentId) {
   };
 }
 async function performStudentDelete(st, req, via) {
+  /* B1: recheck linked history HERE (not only in callers) so a stale
+     approval can never delete a student who gained history since.
+     History is never deleted: leaves/disputes stay; notifications
+     are ARCHIVED, not removed. */
+  const linked = await studentLinkedCounts(st.id);
+  if (Object.values(linked).some((v) => v > 0)) {
+    const err = new Error('This student has linked history, so deletion is blocked — use Deactivate instead.');
+    err.status = 409; err.dependencies = linked;
+    throw err;
+  }
   const snapshot = { id: st.id, name: st.name, collegeRoll: st.collegeRoll, gcRoll: st.gcRoll, department: st.department, program: st.program, session: st.session, semester: st.semester, shift: st.shift };
+  const studentsBefore = db().students;
   db().students = db().students.filter((x) => x.id !== st.id);
-  if (Array.isArray(db().leaves)) db().leaves = db().leaves.filter((l) => l.studentId !== st.id);
-  if (Array.isArray(db().disputes)) db().disputes = db().disputes.filter((d) => d.studentId !== st.id);
+  let archivedNotifications = 0;
+  (db().notifications || []).forEach((n) => {
+    if (n.userId === st.id && n.userRole === 'student' && !n.archivedAt) { n.archivedAt = new Date().toISOString(); archivedNotifications++; }
+  });
   await sessions.removeForUser('student', st.id);
   await addAudit({
     type: 'student-delete', ...auditActor(req),
     studentId: snapshot.id, studentName: snapshot.name, collegeRoll: snapshot.collegeRoll,
-    reason: `Student deleted (${via}) — mistaken registration, no attendance history. ${JSON.stringify(snapshot)}`,
+    reason: `Student deleted (${via}) — mistaken registration, no attendance history; ${archivedNotifications} notification(s) archived. ${JSON.stringify(snapshot)}`,
   });
   store.persist();
-  await store.saveNow();
+  const saved = await store.saveNow();
+  if (saved && saved.ok === false) {
+    db().students = studentsBefore;
+    (db().notifications || []).forEach((n) => { if (n.userId === st.id && n.userRole === 'student') delete n.archivedAt; });
+    const err = new Error('The deletion could not be saved — the student record was kept. Please try again.');
+    err.status = saved.stale ? 409 : 503;
+    throw err;
+  }
   return snapshot;
 }
 const HISTORY_BLOCK = 'This student has attendance history, so deletion is blocked to preserve the record — use Deactivate instead.';
@@ -3680,7 +3785,11 @@ app.post('/api/student-delete-requests/:id/approve', ah(async (req, res) => {
   if (Object.values(linked).some((v) => v > 0)) {
     return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true, dependencies: linked });
   }
-  await performStudentDelete(st, req, `approved request ${request.id} by ${request.requestedByName}`);
+  try {
+    await performStudentDelete(st, req, `approved request ${request.id} by ${request.requestedByName}`);
+  } catch (err) {
+    return res.status(err.status || 500).json({ ok: false, error: err.message, historyBlocked: err.status === 409, dependencies: err.dependencies });
+  }
   request.status = 'Approved'; request.decidedByName = req.actor.name; request.decidedAt = new Date().toISOString();
   await addAudit({
     type: 'student-delete-approved', ...auditActor(req),
@@ -3737,7 +3846,9 @@ app.delete('/api/students/:id', ah(async (req, res) => {
   if (Object.values(linked).some((v) => v > 0)) {
     return res.status(409).json({ ok: false, error: HISTORY_BLOCK, historyBlocked: true, dependencies: linked });
   }
-  const snapshot = await performStudentDelete(st, req, 'Super Admin direct');
+  let snapshot;
+  try { snapshot = await performStudentDelete(st, req, 'Super Admin direct'); }
+  catch (err) { return res.status(err.status || 500).json({ ok: false, error: err.message, historyBlocked: err.status === 409, dependencies: err.dependencies }); }
   res.json({ ok: true, deleted: snapshot });
 }));
 
@@ -3804,6 +3915,7 @@ app.post('/api/students/:id/reissue-card', ah(async (req, res) => {
     relatedId: st.id,
   });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher' }), cardVersion: st.cardVersion, cardStatus: st.cardStatus, cardIssuanceId: st.cardIssuanceId });
 }));
 
@@ -3854,6 +3966,7 @@ app.post('/api/students/:id/card-status', ah(async (req, res) => {
     relatedId: st.id,
   });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, student: safeStudent(st), card: cardView(st) });
 }));
 
@@ -3897,7 +4010,7 @@ app.get('/api/students/cards/pdf', ah(async (req, res) => {
   store.persist();
   const fname = `RollSync-ID-Cards-${subtitle}`.replace(/[^A-Za-z0-9-]+/g, '-').slice(0, 80);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+  res.setHeader('Content-Disposition', contentDisposition(`${fname}.pdf`));
   res.send(buf);
 }));
 
@@ -4087,24 +4200,25 @@ app.put('/api/admins/:id', async (req, res) => {
   const t = adminTargetOr404(req, res); if (!t) return;
   if (refuseRootTarget(res, t)) return;
   const b = req.body || {};
+  const next = { ...t };
   const changed = [];
   if (b.name !== undefined) {
     const name = String(b.name || '').trim();
     if (!name) return res.status(400).json({ ok: false, error: 'Name cannot be empty.' });
-    if (name !== t.name) { t.name = name; changed.push('name'); }
+    if (name !== t.name) { next.name = name; changed.push('name'); }
   }
   if (b.department !== undefined) {
     const department = String(b.department || '').trim();
     if (!activeDepartmentExists(department)) {
       return res.status(400).json({ ok: false, error: 'Choose a valid department — it must be an active department in Academic Structure.' });
     }
-    if (department !== t.department) { t.department = department; changed.push('department'); }
+    if (department !== t.department) { next.department = department; changed.push('department'); }
   }
   if (b.phone !== undefined) {
     const rawPhone = String(b.phone || '').trim();
     const canon = rawPhone ? canonicalPkPhone(rawPhone) : '';
     if (rawPhone && !canon) return res.status(400).json({ ok: false, error: PHONE_ERROR });
-    if (canon !== String(t.phone || '')) { t.phone = canon; changed.push('phone'); }
+    if (canon !== String(t.phone || '')) { next.phone = canon; changed.push('phone'); }
   }
   if (b.teacherId !== undefined) {
     const tid = String(b.teacherId || '').trim();
@@ -4112,12 +4226,12 @@ app.put('/api/admins/:id', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Linked teacher not found — choose an existing teacher record or leave it blank.' });
     }
     const resolved = tid ? (db().teachers.find((t) => eqCI(t.teacherId, tid)) || {}).teacherId : null;
-    if (resolved !== (t.teacherId || null)) { t.teacherId = resolved; changed.push('linked teacher'); }
+    if (resolved !== (t.teacherId || null)) { next.teacherId = resolved; changed.push('linked teacher'); }
   }
   if (b.canManageTimetable !== undefined) {
     const grant = b.canManageTimetable === true;
     if (grant !== (t.canManageTimetable === true)) {
-      t.canManageTimetable = grant;
+      next.canManageTimetable = grant;
       changed.push(grant ? 'timetable access GRANTED (can create/edit/publish timetable)' : 'timetable access REVOKED');
     }
   }
@@ -4125,8 +4239,12 @@ app.put('/api/admins/:id', async (req, res) => {
     const email = String(b.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ ok: false, error: 'Email is required — it cannot be removed (password-reset OTP is sent there).' });
     if (!mfa.isValidEmail(email)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
-    if (email !== String(t.email || '')) { t.email = email; delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken; changed.push('email'); }
+    if (emailTakenByAnother(email, { kind: 'admin', id: t.id }))
+      return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
+    if (email !== String(t.email || '')) { next.email = email; changed.push('email'); }
   }
+  Object.assign(t, next);
+  if (changed.includes('email')) { delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken; }
   await addAudit({
     type: 'admin-edit', ...auditActor(req),
     reason: `HOD account edited: ${t.name} (${t.loginId || t.id})${changed.length ? ` — changed: ${changed.join(', ')}` : ' — no changes'}`,
@@ -4340,29 +4458,32 @@ app.put('/api/teachers/:id', async (req, res) => {
   const t = db().teachers.find((x) => x.id === req.params.id || x.teacherId === req.params.id);
   if (!t) return res.status(404).json({ ok: false, error: 'Teacher not found' });
   const b = req.body || {};
+  /* B6: validate into `next`; assign only after every check passes. */
+  const next = { ...t };
   const changed = [];
-  if (b.name !== undefined && String(b.name).trim() && String(b.name).trim() !== t.name) { t.name = String(b.name).trim(); changed.push('name'); }
-  if (b.department !== undefined && String(b.department).trim() && String(b.department).trim() !== t.department) { t.department = String(b.department).trim(); changed.push('department'); }
-  if (b.shift !== undefined && String(b.shift).trim() && canonicalShiftName(b.shift) !== t.shift) { t.shift = canonicalShiftName(b.shift); changed.push('shift'); }
+  if (b.name !== undefined && String(b.name).trim() && String(b.name).trim() !== t.name) { next.name = String(b.name).trim(); changed.push('name'); }
+  if (b.department !== undefined && String(b.department).trim() && String(b.department).trim() !== t.department) { next.department = String(b.department).trim(); changed.push('department'); }
+  if (b.shift !== undefined && String(b.shift).trim() && canonicalShiftName(b.shift) !== t.shift) { next.shift = canonicalShiftName(b.shift); changed.push('shift'); }
   /* Phase 10A: profile fields + memberships (home department after
      any department change above is always kept as a member). */
   if (b.email !== undefined && !String(b.email || '').trim()) {
     return res.status(400).json({ ok: false, error: 'Email is required — it cannot be removed (password-reset OTP is sent there).' });
   }
   if (['employeeId', 'email', 'phone', 'designation', 'qualification', 'employmentStatus', 'departmentMemberships'].some((f) => b[f] !== undefined)) {
-    const profile = teacherProfileFields(b, t, t.department);
+    const profile = teacherProfileFields(b, t, next.department);
     if (profile.error) return res.status(400).json({ ok: false, error: profile.error });
     if (profile.fields.employeeId && db().teachers.some((x) => x.teacherId !== t.teacherId && String(x.employeeId || '').toLowerCase() === profile.fields.employeeId.toLowerCase()))
       return res.status(409).json({ ok: false, error: `Employee ID "${profile.fields.employeeId}" is already used by another teacher.` });
+    if (profile.fields.email && emailTakenByAnother(profile.fields.email, { kind: 'teacher', id: t.teacherId }))
+      return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
     for (const f of Object.keys(profile.fields)) {
       if (JSON.stringify(profile.fields[f]) !== JSON.stringify(t[f] ?? (f === 'departmentMemberships' ? [] : ''))) {
-        t[f] = profile.fields[f]; changed.push(f);
+        next[f] = profile.fields[f]; changed.push(f);
       }
     }
   } else if (b.department !== undefined && Array.isArray(t.departmentMemberships)
-      && !t.departmentMemberships.some((d) => d.toLowerCase() === t.department.toLowerCase())) {
-    /* Home department changed alone: keep it a member. */
-    t.departmentMemberships = [t.department, ...t.departmentMemberships];
+      && !t.departmentMemberships.some((d) => d.toLowerCase() === next.department.toLowerCase())) {
+    next.departmentMemberships = [next.department, ...t.departmentMemberships];
     changed.push('departmentMemberships');
   }
   if (b.assignments !== undefined) {
@@ -4370,18 +4491,19 @@ app.put('/api/teachers/:id', async (req, res) => {
     if (assignments === null) return res.status(400).json({ ok: false, error: 'Invalid assignments — each assignment needs a department, session and shift.' });
     const assignRefErr = assignmentRefError(assignments);
     if (assignRefErr) return res.status(400).json({ ok: false, error: assignRefErr });
-    if (JSON.stringify(assignments) !== JSON.stringify(t.assignments || [])) { t.assignments = assignments; changed.push('assignments'); }
+    if (JSON.stringify(assignments) !== JSON.stringify(t.assignments || [])) { next.assignments = assignments; changed.push('assignments'); }
   }
   if (b.permissions !== undefined && b.permissions && typeof b.permissions === 'object') {
-    const next = { ...teacherPermissions(t), ...pickPermissions(b.permissions) };
-    if (JSON.stringify(next) !== JSON.stringify(teacherPermissions(t))) { t.permissions = next; changed.push('permissions'); }
+    const nextPerms = { ...teacherPermissions(t), ...pickPermissions(b.permissions) };
+    if (JSON.stringify(nextPerms) !== JSON.stringify(teacherPermissions(t))) { next.permissions = nextPerms; changed.push('permissions'); }
   }
   let activationEvent = null;
   if (b.active !== undefined && typeof b.active === 'boolean' && b.active !== (t.active !== false)) {
-    t.active = b.active;
+    next.active = b.active;
     activationEvent = b.active ? 'teacher-reactivate' : 'teacher-deactivate';
   }
-  if (changed.includes('email')) delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
+  Object.assign(t, next);
+  if (changed.includes('email')) { delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken; }
   if (activationEvent === 'teacher-deactivate') {
     delete t.passwordResetOtp; delete t.passwordReset; delete t.passwordResetToken;
     await addAudit({
@@ -4477,6 +4599,30 @@ app.get('/api/teachers/:id/future-counts', ah(async (req, res) => {
   res.json({ ok: true, lectures, timetableEntries });
 }));
 
+/* B6/B7: relink teaching assignment to the NEW teacher (find or
+   auto-create via the timetable auto-link), clash-check the new
+   teacher, and move live session ownership on reassign. */
+async function relinkAssignmentFor(scopeLike, to) {
+  const probe = { ...scopeLike, teacherId: to.teacherId, teacherName: to.name, teachingAssignmentId: null };
+  const subject = (scopeLike.subjectId ? db().subjects.find((x) => x.id === scopeLike.subjectId) : null)
+    || db().subjects.find((x) => eqCI(x.name, scopeLike.subject)) || null;
+  if (subject && !probe.subjectId) probe.subjectId = subject.id;
+  await autoLinkTimetableAllocation(probe, subject);
+  return { offeringId: probe.offeringId || scopeLike.offeringId || null, teachingAssignmentId: probe.teachingAssignmentId || null };
+}
+function updateSessionOwners(lectureId, to) {
+  const d = db();
+  (d.attendanceSessions || []).forEach((s) => { if (s.lectureId === lectureId) { s.teacherId = to.teacherId; s.teacherName = to.name; } });
+  (d.digitalSessions || []).forEach((s) => { if (s.lectureId === lectureId) { s.teacherId = to.teacherId; } });
+  (d.fingerprintSessions || []).forEach((s) => { if (s.lectureId === lectureId) { s.teacherId = to.teacherId; s.teacherName = to.name; } });
+}
+function timetableTeacherClash(entry, toTeacherId) {
+  return timetableList().find((e) => e.id !== entry.id && e.active !== false && e.status !== 'archived'
+    && e.teacherId === toTeacherId && e.day === entry.day
+    && e.effectiveFrom <= entry.effectiveTo && entry.effectiveFrom <= e.effectiveTo
+    && e.startTime < entry.endTime && entry.startTime < e.endTime
+    && !groupsDisjoint(e, entry)) || null;
+}
 app.post('/api/teachers/:id/reassign-future', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const from = findTeacher(req.params.id);
@@ -4492,8 +4638,12 @@ app.post('/api/teachers/:id/reassign-future', ah(async (req, res) => {
   for (const l of await records.listLectures()) {
     if (l.teacherId !== from.teacherId || lectureStatus(l) !== 'Scheduled' || l.date < today) continue;
     if (!teacherCoversScope(to, { department: l.department, programme: l.programme, session: l.session, semester: l.semester, shift: l.shift, groupId: l.groupId || null, subject: l.subject, offeringId: l.offeringId || null }, reassignTeachingAssignments)) { skippedLectures++; continue; }
+    const clash = (await lectureSlotConflicts({ ...l, teacherId: to.teacherId, teacherName: to.name }, l.id)).some((c) => c.type === 'teacher-clash');
+    if (clash) { skippedLectures++; continue; }
     try {
-      await records.updateLecture(l.id, { teacherId: to.teacherId, teacherName: to.name });
+      const link = await relinkAssignmentFor(l, to);
+      await records.updateLecture(l.id, { teacherId: to.teacherId, teacherName: to.name, ...link });
+      updateSessionOwners(l.id, to);
       movedLectures++;
     } catch (err) {
       if (err && err.code === 11000) skippedLectures++; // another lecture owns that key for the target
@@ -4504,7 +4654,10 @@ app.post('/api/teachers/:id/reassign-future', ah(async (req, res) => {
   for (const e of timetableList()) {
     if (e.teacherId !== from.teacherId || e.active === false || (e.effectiveTo && e.effectiveTo < today)) continue;
     if (!teacherCoversScope(to, { department: e.department, programme: e.programme, session: e.session, semester: e.semester, shift: e.shift, groupId: e.groupId || null, subject: e.subject, offeringId: e.offeringId || null }, reassignTeachingAssignments)) { skippedEntries++; continue; }
+    if (timetableTeacherClash(e, to.teacherId)) { skippedEntries++; continue; }
+    const link = await relinkAssignmentFor(e, to);
     e.teacherId = to.teacherId; e.teacherName = to.name;
+    e.offeringId = link.offeringId; e.teachingAssignmentId = link.teachingAssignmentId;
     movedEntries++;
   }
   await addAudit({
@@ -4633,11 +4786,21 @@ app.post('/api/subjects/:id/archive', ah(async (req, res) => {
   const sub = (db().subjects || []).find((x) => x.id === req.params.id);
   if (!sub) return res.status(404).json({ ok: false, error: 'Subject not found.' });
   const archive = !(req.body && req.body.restore === true);
+  let forced = null;
+  if (archive && sub.active !== false) {
+    const deps = await activeDependants('subjects', sub);
+    if (Object.keys(deps).length) {
+      const force = req.body && req.body.force === true;
+      const reason = String((req.body && req.body.reason) || '').trim();
+      if (!force || !reason) return dependantsRefusal(res, 'Subject', sub.name, deps);
+      forced = { deps, reason };
+    }
+  }
   sub.active = !archive;
   sub.archivedAt = archive ? new Date().toISOString() : null;
   sub.updatedAt = new Date().toISOString();
   await addAudit({ type: archive ? 'subject-archive' : 'subject-restore', ...auditActor(req),
-    reason: `Subject ${archive ? 'archived' : 'restored'}: ${sub.name}${sub.code ? ` (${sub.code})` : ''}` });
+    reason: `Subject ${archive ? 'archived' : 'restored'}: ${sub.name}${sub.code ? ` (${sub.code})` : ''}${forced ? ` — FORCED with dependants ${JSON.stringify(forced.deps)}: ${forced.reason}` : ''}` });
   store.persist();
   res.json({ ok: true, subject: sub });
 }));
@@ -4798,11 +4961,23 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
     add('Duplicate lecture identity (same class/subject/teacher/date/slot)', (() => {
       const seen = new Map(); const bad = [];
       for (const l of lectures || []) {
-        const k = [l.date, l.department, l.session, l.shift, l.subject, l.teacherId, l.groupId || '', l.slotKey || l.period || l.startTime || ''].join('|');
+        const k = records.lectureKeyOf(l);
         if (seen.has(k)) bad.push(k); else seen.set(k, 1);
       }
       return [...new Set(bad)];
     })(), 'Two lectures share one identity. Cancel the mistaken duplicate lecture with a reason; marked attendance stays in history.');
+    add('Lectures sharing a no-slot identity (same class/subject/teacher/date, different slots)', (() => {
+      /* Identity v3 is an OWNER decision (not done here): until then a
+         no-slot marking lookup that matches several lectures is
+         refused rather than guessed. This check lists the ambiguity. */
+      const byBase = new Map();
+      for (const l of lectures || []) {
+        const base = records.lectureBaseKeyOf(l);
+        if (!byBase.has(base)) byBase.set(base, new Set());
+        byBase.get(base).add(records.lectureKeyOf(l));
+      }
+      return [...byBase.entries()].filter(([, keys]) => keys.size > 1).map(([base]) => base);
+    })(), 'Same subject twice in one day: mark from My Lectures (the exact lecture) instead of the class roster. A permanent identity-v3 migration needs the owner approval first.');
     add('Timetable entries pointing at a missing room', (() => {
       const roomIds = new Set((((d.academic || {}).rooms) || []).map((r) => r.id));
       return (d.timetable || []).filter((e) => e.roomId && roomIds.size && !roomIds.has(e.roomId)).map((e) => e.roomId);
@@ -5103,8 +5278,79 @@ const LECTURE_STATUSES = ['Scheduled', 'Open', 'Closed', 'Cancelled'];
 /* A record created before the lifecycle existed carries no status: it
    was held and marked under the old flow, so it reads as Closed. */
 const lectureStatus = (l) => (l && LECTURE_STATUSES.includes(l.status) ? l.status : 'Closed');
+/* A6 lazy auto-close: an Open lecture closes at
+   min(endTime + grace, 23:59:59 PKT on the opened day) — checked
+   lazily on mark/scan/check-in paths (no cron dependency). Grace:
+   settings.autoCloseGraceMinutes, default 30, bounded 0..240.
+   Settled guard: a lecture deliberately opened/reopened AFTER
+   end+grace (Open = live now, same-day reopen) runs to 23:59:59 of
+   the opened day instead of closing under the teacher. */
+function autoCloseDeadline(lecture) {
+  const openedDay = pktDateOf(lecture.reopenedAt || lecture.openedAt) || lecture.date || todayStr();
+  const dayEnd = new Date(`${openedDay}T23:59:59+05:00`).getTime();
+  if (!lecture.endTime || !/^\d{2}:\d{2}/.test(lecture.endTime)) return dayEnd;
+  const graceRaw = Number((db().settings || {}).autoCloseGraceMinutes);
+  const grace = Number.isFinite(graceRaw) ? Math.min(240, Math.max(0, graceRaw)) : 30;
+  const endGrace = new Date(`${lecture.date}T${lecture.endTime.slice(0, 5)}:00+05:00`).getTime() + grace * 60000;
+  const lastOpened = Date.parse(lecture.reopenedAt || lecture.openedAt || '');
+  if (Number.isFinite(lastOpened) && lastOpened > endGrace) return dayEnd;
+  return Math.min(endGrace, dayEnd);
+}
+async function maybeAutoCloseLecture(req, lecture) {
+  if (!lecture || lectureStatus(lecture) !== 'Open') return lecture;
+  if (Date.now() <= autoCloseDeadline(lecture)) return lecture;
+  const updated = await records.updateLecture(lecture.id, {
+    status: 'Closed', closedBy: 'system', closedByName: 'Auto-close',
+    closedAt: new Date().toISOString(), autoClosed: true,
+  });
+  /* Close every live session kind for the lecture. (GPS session
+     REOPEN is Phase 2 — not touched here.) */
+  const d = db();
+  (d.digitalSessions || []).forEach((s) => { if (s.lectureId === lecture.id && s.status === 'Open') { s.status = 'Closed'; s.closedAt = new Date().toISOString(); s.closedBy = 'system'; } });
+  (d.attendanceSessions || []).forEach((s) => { if (s.lectureId === lecture.id && s.status === 'Active') { s.status = 'Ended'; s.endedAt = new Date().toISOString(); s.endedBy = 'system'; } });
+  (d.fingerprintSessions || []).forEach((s) => { if (s.lectureId === lecture.id && s.status === 'Active') { s.status = 'Ended'; s.endedAt = new Date().toISOString(); s.endedBy = 'system'; } });
+  await addAudit({ type: 'lecture-auto-close', actorRole: 'system', actorId: 'system', actorName: 'Auto-close',
+    lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: `Lecture auto-closed: ${lecture.subject} (${lecture.date}) passed its end time + grace / opened-day deadline; digital, Dynamic QR and fingerprint sessions closed.` });
+  if (typeof backfillLeaveForLecture === 'function') await backfillLeaveForLecture(updated);
+  store.persist();
+  return updated;
+}
+/* B5 shared marking transition for card / fingerprint / Dynamic QR /
+   digital check-in: NEVER overwrites Leave; Absent -> Present/Late
+   transitions; the original method/time are preserved on the record
+   and in the audit. Returns { outcome, record }. */
+async function applyMarkingTransition({ req, lecture, student, existing, newStatus, method, extra = {}, reason }) {
+  if (existing && existing.status === 'Leave') return { outcome: 'leave-protected', record: existing };
+  if (existing && existing.status === newStatus) return { outcome: 'already', record: existing };
+  if (existing) {
+    const record = await records.updateAttendance(existing.id, {
+      status: newStatus, method, attendanceSource: method, markedAt: new Date().toISOString(), ...extra,
+      originalMethod: existing.originalMethod || existing.method || 'Unknown',
+      originalMarkedAt: existing.originalMarkedAt || existing.markedAt || null,
+      originalStatus: existing.originalStatus || existing.status,
+    });
+    await addAudit({ type: 'attendance-correction', ...(req ? auditActor(req) : { actorRole: 'system', actorId: 'system', actorName: 'System' }),
+      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
+      lectureId: lecture.id, ...lectureSnapshot(lecture),
+      oldStatus: existing.status, newStatus,
+      originalMethod: record.originalMethod, originalMarkedAt: record.originalMarkedAt,
+      reason: reason || `Attendance changed from ${existing.status} to ${newStatus} (${method})` });
+    return { outcome: 'updated', record };
+  }
+  const { record, inserted } = await records.insertAttendance({
+    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
+    status: newStatus, method, attendanceSource: method, markedAt: new Date().toISOString(), ...extra,
+  });
+  return { outcome: inserted ? 'inserted' : 'already', record };
+}
 const dayNameOf = (dateStr) => DAY_NAMES[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
-const isDateStr = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(new Date(`${s}T12:00:00Z`).getTime());
+const isDateStr = (s) => {
+  /* A5: strict calendar date — 2026-02-31 must not roll over to March. */
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const d = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
 const isTimeStr = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || ''));
 const addDays = (dateStr, n) => { const d = new Date(`${dateStr}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const GENERATION_HORIZON_DAYS = 30;
@@ -5145,6 +5391,14 @@ function groupRange(name) {
   return one ? [Number(one[1]), Number(one[1])] : null;
 }
 function groupsDisjoint(a, b) {
+  /* A1: the split-class exemption applies ONLY inside one exact class
+     (same department + programme + session + semester + shift). Two
+     grouped entries of DIFFERENT classes are never exempted from
+     teacher/room conflict checks by their group names. */
+  const prog = (x) => x.programme || x.program || '';
+  if (!eqCI(a.department, b.department) || !eqCI(prog(a), prog(b))
+    || !eqCI(a.session, b.session) || !eqCI(a.semester, b.semester)
+    || !eqCI(a.shift, b.shift)) return false;
   if (!a.groupId || !b.groupId || a.groupId === b.groupId) return false;
   const ra = groupRange(a.groupName); const rb = groupRange(b.groupName);
   if (ra && rb) return ra[1] < rb[0] || rb[1] < ra[0];
@@ -5413,7 +5667,7 @@ async function validateTimetable(b, selfId, opts = {}) {
     if (!pendingPair) await autoLinkTimetableAllocation(entry, subject);
     return { entry, warning };
   }
-  const overlapping = timetableList().filter((e) => e.id !== selfId && e.active !== false &&
+  const overlapping = timetableList().filter((e) => e.id !== selfId && e.active !== false && e.status !== 'archived' &&
     e.day === entry.day &&
     e.effectiveFrom <= entry.effectiveTo && entry.effectiveFrom <= e.effectiveTo &&
     e.startTime < entry.endTime && entry.startTime < e.endTime);
@@ -5677,7 +5931,9 @@ app.get('/api/timetable', ah(async (req, res) => {
    Drafts are NEVER visible here — only Admin/HOD see drafts. */
 app.get('/api/timetable/mine', ah(async (req, res) => {
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Not signed in.' });
-  const published = timetableList().filter((e) => e.active !== false && entryPublished(e));
+  const todayMine = todayStr();
+  const published = timetableList().filter((e) => e.active !== false && entryPublished(e) && e.status !== 'archived'
+    && (!e.effectiveFrom || e.effectiveFrom <= todayMine) && (!e.effectiveTo || e.effectiveTo >= todayMine));
   let list = [];
   if (req.actor.role === 'teacher') {
     list = published.filter((e) => e.teacherId === req.actor.id);
@@ -5937,6 +6193,7 @@ app.post('/api/timetable/publish', ah(async (req, res) => {
     }
   }
   store.persist();
+  if (!(await flushMutation(res))) return;
   const plan = await creditHourPlan({});
   const creditWarnings = plan.rows.filter((r) => r.warning && drafts.some((d) => r.entryIds.includes(d.id)))
     .map((r) => ({ severity: 'warning', type: r.shortfallUnits > 0 ? 'credit-hour-shortage' : 'credit-hour-excess',
@@ -6021,6 +6278,46 @@ app.put('/api/timetable/:id', ah(async (req, res) => {
   res.json({ ok: true, entry, generation, changed: changed.length > 0, warning: v.warning || null });
 }));
 
+/* B8: ACTIVE/future dependants only (history never blocks). */
+async function activeDependants(kind, rec) {
+  const today = todayStr();
+  const deps = {};
+  const add = (k, n) => { if (n > 0) deps[k] = n; };
+  const meta = ACADEMIC_KINDS[kind];
+  const fieldOf = { departments: 'department', programmes: 'programme', sessions: 'session', semesters: 'semester', shifts: 'shift' };
+  if (meta && meta.studentField) add('active students', db().students.filter((x) => isActive(x) && eqCI(x[meta.studentField], rec.name)).length);
+  if (kind === 'groups') add('active students', db().students.filter((x) => isActive(x) && x.groupId === rec.id).length);
+  const lectures = await records.listLectures();
+  const future = lectures.filter((l) => l.date >= today && ['Scheduled', 'Open'].includes(lectureStatus(l)));
+  if (fieldOf[kind]) add('future lectures', future.filter((l) => eqCI(l[fieldOf[kind]], rec.name)).length);
+  if (kind === 'subjects') add('future lectures', future.filter((l) => l.subjectId === rec.id || eqCI(l.subject, rec.name)).length);
+  if (kind === 'groups') add('future lectures', future.filter((l) => l.groupId === rec.id).length);
+  if (kind === 'rooms') add('future lectures', future.filter((l) => l.roomId === rec.id).length);
+  const tt = timetableList().filter((e) => e.active !== false && e.status !== 'archived' && (!e.effectiveTo || e.effectiveTo >= today));
+  if (fieldOf[kind]) add('active timetable entries', tt.filter((e) => eqCI(e[fieldOf[kind]], rec.name)).length);
+  if (kind === 'subjects') add('active timetable entries', tt.filter((e) => e.subjectId === rec.id || eqCI(e.subject, rec.name)).length);
+  if (kind === 'groups') add('active timetable entries', tt.filter((e) => e.groupId === rec.id).length);
+  if (kind === 'rooms') add('active timetable entries', tt.filter((e) => e.roomId === rec.id).length);
+  const offerings = (await records.listOfferings()).filter((o) => o.active !== false);
+  if (fieldOf[kind]) add('active offerings', offerings.filter((o) => eqCI(o[fieldOf[kind]], rec.name)).length);
+  if (kind === 'subjects') add('active offerings', offerings.filter((o) => o.subjectId === rec.id).length);
+  if (kind === 'groups') add('active offerings', offerings.filter((o) => o.groupId === rec.id).length);
+  const tas = (await records.listTeachingAssignments()).filter((a) => a.active !== false);
+  if (fieldOf[kind]) add('active teaching assignments', tas.filter((a) => eqCI(a[fieldOf[kind]], rec.name)).length);
+  if (kind === 'subjects') add('active teaching assignments', tas.filter((a) => a.subjectId === rec.id).length);
+  if (kind === 'departments') {
+    add('active teachers', db().teachers.filter((t) => t.active !== false && eqCI(t.department, rec.name)).length);
+    add('active programmes', academicList('programmes').filter((p) => p.active !== false && eqCI(p.department, rec.name)).length);
+    add('active subjects', db().subjects.filter((s) => s.active !== false && eqCI(s.department, rec.name)).length);
+  }
+  if (kind === 'shifts') add('active teachers', db().teachers.filter((t) => t.active !== false && eqCI(t.shift, rec.name)).length);
+  return deps;
+}
+function dependantsRefusal(res, label, name, deps) {
+  const list = Object.entries(deps).map(([k, v]) => `${v} ${k}`);
+  return res.status(409).json({ ok: false, dependants: deps, dependantsList: list,
+    error: `Cannot deactivate ${label} "${name}" — it still has ${list.join(', ')}. Reassign/remove them first, or send force with a reason to deactivate anyway.` });
+}
 for (const action of ['deactivate', 'reactivate']) {
   app.post(`/api/timetable/:id/${action}`, ah(async (req, res) => {
     if (!requireTimetableManage(req, res)) return;
@@ -6177,13 +6474,14 @@ function ttSemesterSheet(entries, meta) {
 }
 
 function ttFilterEntries(q, { publishedOnly = false } = {}) {
-  let list = timetableList().filter((e) => e.active !== false);
+  /* B6: archived entries are out unless explicitly requested. */
+  let list = timetableList().filter((e) => e.active !== false && (q.status === 'archived' || e.status !== 'archived'));
   if (publishedOnly) list = list.filter(entryPublished);
   for (const f of ['session', 'semester', 'shift', 'department', 'programme', 'teacherId', 'day', 'room']) {
     if (q[f]) list = list.filter((e) => ttSame(e[f], q[f]));
   }
   if (q.group) list = list.filter((e) => ttSame(e.groupName, q.group) || e.groupId === q.group);
-  if (q.status) list = list.filter((e) => (entryPublished(e) ? 'published' : 'draft') === q.status);
+  if (q.status) list = list.filter((e) => (e.status === 'archived' ? 'archived' : entryPublished(e) ? 'published' : 'draft') === q.status);
   if (q.faculty) {
     const deptNames = academicList('departments').filter((d) => d.facultyId === q.faculty || ttSame(d.facultyName, q.faculty)).map((d) => d.name);
     list = list.filter((e) => deptNames.some((n) => ttSame(n, e.department)));
@@ -6219,7 +6517,7 @@ app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+    res.setHeader('Content-Disposition', contentDisposition(`${fname}.pdf`));
     doc.pipe(res);
     doc.fontSize(15).font('Helvetica-Bold').text(title, { align: 'center' });
     doc.fontSize(10).font('Helvetica').text(`Teaching weeks: ${plan.teachingWeeks} · 1 credit hour = ${plan.lectureUnitsPerCreditHour} lecture units`, { align: 'center' });
@@ -6232,7 +6530,7 @@ app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
   }
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="${fname}.csv"`);
+  res.setHeader('Content-Disposition', contentDisposition(`${fname}.csv`));
   res.send('\ufeff' + [[title], [`Teaching weeks ${plan.teachingWeeks}; 1 credit hour = ${plan.lectureUnitsPerCreditHour} lecture units`], head, ...lines].map((l) => l.map(esc).join(',')).join('\r\n'));
 }));
 
@@ -6327,11 +6625,25 @@ app.post('/api/timetable/copy', ah(async (req, res) => {
   if (!source.length) return res.status(400).json({ ok: false, error: 'No published entries found in the source timetable.' });
   const effectiveFrom = String(req.body.effectiveFrom || todayStr());
   const effectiveTo = String(req.body.effectiveTo || addDays(effectiveFrom, 120));
-  let created = 0; const skipped = [];
+  if (!isDateStr(effectiveFrom) || !isDateStr(effectiveTo) || effectiveTo < effectiveFrom)
+    return res.status(400).json({ ok: false, error: 'Copy effective dates must be real calendar dates, From on or before To.' });
+  let created = 0; const skipped = []; const groupWarnings = [];
   for (const e of source) {
+    /* B6: map the group to the target scope's same-name group; report
+       (never silently drop) when no such group exists there. */
+    let groupId = null;
+    if (e.groupId || e.groupName) {
+      const targetScope = { department: to.department || e.department, programme: to.programme || e.programme,
+        session: to.session, semester: to.semester, shift: to.shift || e.shift };
+      const g = academicList('groups').find((x) => x.active !== false && eqCI(x.name, e.groupName)
+        && eqCI(x.department, targetScope.department) && eqCI(x.programme, targetScope.programme)
+        && eqCI(x.session, targetScope.session) && eqCI(x.semester, targetScope.semester) && eqCI(x.shift, targetScope.shift));
+      if (g) groupId = g.id;
+      else groupWarnings.push({ subject: e.subject, day: e.day, groupName: e.groupName || '', reason: `No group "${e.groupName || ''}" exists in the target class — copied as whole-class; create the group and edit the draft if needed.` });
+    }
     const body = { ...e, session: to.session, semester: to.semester, shift: to.shift || e.shift,
       department: to.department || e.department, programme: to.programme || e.programme,
-      groupId: null, offeringId: null, teachingAssignmentId: null,
+      groupId, groupName: groupId ? e.groupName : '', offeringId: null, teachingAssignmentId: null,
       effectiveFrom, effectiveTo, status: 'draft' };
     const v = await validateTimetable(body, null, { skipConflicts: true });
     if (v.error) { skipped.push({ subject: e.subject, day: e.day, reason: v.error }); continue; }
@@ -6345,7 +6657,7 @@ app.post('/api/timetable/copy', ah(async (req, res) => {
   await addAudit({ type: 'timetable-copy', ...auditActor(req),
     reason: `Timetable copied as draft: ${from.session} Sem ${from.semester} ${from.shift} → ${to.session} Sem ${to.semester} ${to.shift || from.shift}: ${created} draft entries created, ${skipped.length} skipped (validation).` });
   store.persist();
-  res.json({ ok: true, created, skipped });
+  res.json({ ok: true, created, skipped, groupWarnings });
 }));
 
 /* Printable semester sheet. Students/teachers only ever get their
@@ -6396,7 +6708,7 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}.pdf"`);
+    res.setHeader('Content-Disposition', contentDisposition(`${fname}.pdf`));
     doc.pipe(res);
     doc.fontSize(15).font('Helvetica-Bold').text(sheet.college.toUpperCase(), { align: 'center' });
     doc.fontSize(11).text(`${sheet.programme || 'BS'} — Semester ${sheet.semester} (${sheet.shift}) · Session ${sheet.session}${sheet.version ? ` · Version ${sheet.version}` : ''}${sheet.publishedAt ? ` · Published ${String(sheet.publishedAt).slice(0, 10)}` : ''}`, { align: 'center' });
@@ -6461,7 +6773,7 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
     ws.eachRow((row) => { row.alignment = { wrapText: true, vertical: 'top' }; });
     const buf = await wb.xlsx.writeBuffer();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}.xlsx"`);
+    res.setHeader('Content-Disposition', contentDisposition(`${fname}.xlsx`));
     res.send(Buffer.from(buf));
     return;
   }
@@ -6475,7 +6787,7 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
       ['', 'FRIDAY TIMING', '', '', '', '', ...sheet.periods.map((p, i) => sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}-${sheet.fridayPeriods[i].end}` : '')],
     ];
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}-${sheet.day}.csv"`);
+    res.setHeader('Content-Disposition', contentDisposition(`${fname}-${sheet.day}.csv`));
     return res.send('\ufeff' + dayLines.map((l) => l.map(esc).join(',')).join('\r\n'));
   }
   const lines = [
@@ -6486,7 +6798,7 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
     ['', 'FRIDAY TIMING', '', '', ...sheet.periods.map((p, i) => sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}-${sheet.fridayPeriods[i].end}` : '')],
   ];
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="${fname}.csv"`);
+  res.setHeader('Content-Disposition', contentDisposition(`${fname}.csv`));
   res.send('\ufeff' + lines.map((l) => l.map(esc).join(',')).join('\r\n'));
 }));
 
@@ -6551,6 +6863,7 @@ async function cronDailyHandler(req, res) {
     return res.status(401).json({ ok: false, error: 'Invalid cron secret.' });
   }
   const report = await runDailyMaintenance();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, ...report });
 }
 app.get('/api/cron/daily', ah(cronDailyHandler));
@@ -6686,7 +6999,7 @@ app.get('/api/teacher-attendance/export', ah(async (req, res) => {
   for (const r of all) lines.push([r.date, r.teacherId, r.teacherName, r.department, r.status, r.remarks || '', r.markedByName || r.markedBy || ''].map(esc).join(','));
   await addAudit({ type: 'teacher-attendance-export', ...auditActor(req), reason: `Teacher attendance exported for ${month} (${all.length} records)` });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="rollsync-teacher-attendance-${month}.csv"`);
+  res.setHeader('Content-Disposition', contentDisposition(`rollsync-teacher-attendance-${month}.csv`));
   res.send('﻿' + lines.join('\n'));
 }));
 
@@ -6705,6 +7018,34 @@ app.get('/api/holidays', (req, res) => {
   res.json({ ok: true, holidays: list });
 });
 
+/* B6 holiday sweep: activating cancels untouched Scheduled lectures
+   on the date; deactivating/deleting regenerates published entries
+   so lectures can exist again. */
+async function holidaySweepCancel(req, holiday) {
+  let autoCancelled = 0;
+  for (const l of await records.listLectures()) {
+    if (l.date !== holiday.date || lectureStatus(l) !== 'Scheduled') continue;
+    const recs = await records.attendanceForLecture(l.id);
+    if (recs.length) continue;
+    await records.updateLecture(l.id, {
+      status: 'Cancelled', cancelReason: 'Holiday', cancelledBy: req.actor.id, cancelledAt: new Date().toISOString(),
+    });
+    autoCancelled++;
+    await addAudit({ type: 'lecture-cancel', ...auditActor(req), lectureId: l.id, ...lectureSnapshot(l), reason: 'Holiday' });
+  }
+  return autoCancelled;
+}
+async function holidayRegenerate(date) {
+  if (date < todayStr()) return 0;
+  let created = 0;
+  for (const e of timetableList()) {
+    if (e.active === false || e.status === 'archived' || !entryPublished(e)) continue;
+    if (e.effectiveFrom > date || e.effectiveTo < date || dayNameOf(date) !== e.day) continue;
+    const out = await generateLecturesForEntry(e);
+    created += out.created || 0;
+  }
+  return created;
+}
 app.post('/api/holidays', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const b = req.body || {};
@@ -6719,22 +7060,7 @@ app.post('/api/holidays', ah(async (req, res) => {
   db().counters.holiday = (db().counters.holiday || 0) + 1;
   const holiday = { id: `HOL-${db().counters.holiday}`, date, name, active: true };
   holidaysList().push(holiday);
-  /* Auto-cancel: Scheduled lectures on this date with no attendance
-     records at all. */
-  let autoCancelled = 0;
-  for (const l of await records.listLectures()) {
-    if (l.date !== date || lectureStatus(l) !== 'Scheduled') continue;
-    const recs = await records.attendanceForLecture(l.id);
-    if (recs.length) continue;
-    await records.updateLecture(l.id, {
-      status: 'Cancelled', cancelReason: 'Holiday', cancelledBy: req.actor.id, cancelledAt: new Date().toISOString(),
-    });
-    autoCancelled++;
-    await addAudit({
-      type: 'lecture-cancel', ...auditActor(req),
-      lectureId: l.id, ...lectureSnapshot(l), reason: 'Holiday',
-    });
-  }
+  const autoCancelled = await holidaySweepCancel(req, holiday);
   await addAudit({
     type: 'holiday-create', ...auditActor(req), count: autoCancelled,
     reason: `Holiday created: ${name} on ${date} — ${autoCancelled} untouched Scheduled lecture(s) auto-cancelled`,
@@ -6748,14 +7074,18 @@ app.put('/api/holidays/:id', ah(async (req, res) => {
   const holiday = holidaysList().find((h) => h.id === req.params.id);
   if (!holiday) return res.status(404).json({ ok: false, error: 'Holiday not found' });
   const b = req.body || {};
+  const wasActive = holiday.active !== false;
   if (b.name !== undefined && String(b.name).trim()) holiday.name = String(b.name).trim();
   if (b.active !== undefined && typeof b.active === 'boolean') holiday.active = b.active;
+  let autoCancelled = 0; let regenerated = 0;
+  if (!wasActive && holiday.active !== false) autoCancelled = await holidaySweepCancel(req, holiday);
+  if (wasActive && holiday.active === false) regenerated = await holidayRegenerate(holiday.date);
   await addAudit({
-    type: 'holiday-update', ...auditActor(req),
-    reason: `Holiday updated: ${holiday.name} on ${holiday.date} — active: ${holiday.active !== false}`,
+    type: 'holiday-update', ...auditActor(req), count: autoCancelled + regenerated,
+    reason: `Holiday updated: ${holiday.name} on ${holiday.date} — active: ${holiday.active !== false}${autoCancelled ? `; ${autoCancelled} untouched Scheduled lecture(s) auto-cancelled` : ''}${regenerated ? `; ${regenerated} lecture(s) regenerated` : ''}`,
   });
   store.persist();
-  res.json({ ok: true, holiday });
+  res.json({ ok: true, holiday, autoCancelled, regenerated });
 }));
 
 app.delete('/api/holidays/:id', ah(async (req, res) => {
@@ -6771,10 +7101,12 @@ app.delete('/api/holidays/:id', ah(async (req, res) => {
     return res.status(409).json({ ok: false, deleteBlocked: true, dependencies: { 'lectures cancelled for this holiday': cancelled },
       error: `Cannot delete holiday "${holiday.name}" — ${cancelled} lecture(s) were cancelled because of it. Use Deactivate instead.` });
   }
+  const wasActive = holiday.active !== false;
   db().holidays = holidaysList().filter((h) => h.id !== holiday.id);
-  await addAudit({ type: 'holiday-delete', ...auditActor(req), reason: `Holiday deleted (mistaken record): ${holiday.name} on ${holiday.date}` });
+  const regenerated = wasActive ? await holidayRegenerate(holiday.date) : 0;
+  await addAudit({ type: 'holiday-delete', ...auditActor(req), reason: `Holiday deleted (mistaken record): ${holiday.name} on ${holiday.date}${regenerated ? `; ${regenerated} lecture(s) regenerated` : ''}` });
   store.persist(); await store.saveNow();
-  res.json({ ok: true, deleted: { id: holiday.id, name: holiday.name, date: holiday.date } });
+  res.json({ ok: true, deleted: { id: holiday.id, name: holiday.name, date: holiday.date }, regenerated });
 }));
 
 /* ------------------------- Lecture lifecycle ------------------------ */
@@ -6946,6 +7278,7 @@ app.post('/api/lectures/:id/close', ah(async (req, res) => {
   /* Phase 5: closure finalises the register — anyone this lecture
      pushed below the threshold gets his (single, unstacked) warning. */
   for (const s of roster) { if (isActive(s)) await maybeWarnLowAttendance(s.id); }
+  await backfillLeaveForLecture(updated);
   const automaticAttendance = await daCloseAutomaticSession(req, updated);
   res.json({ ok: true, lecture: updated, counts, markedAbsent, automaticAttendance });
 }));
@@ -7020,10 +7353,15 @@ app.post('/api/lectures/:id/reassign', ah(async (req, res) => {
   if (!teacherCoversScope(to, { department: lecture.department, programme: lecture.programme, session: lecture.session, semester: lecture.semester, shift: lecture.shift, groupId: lecture.groupId || null, subject: lecture.subject, offeringId: lecture.offeringId || null, date: lecture.date }, await loadTeachingAssignments())) {
     return res.status(400).json({ ok: false, error: `Teacher ${to.name} (${to.teacherId}) is not assigned to this class (${lecture.department}, ${lecture.session}, ${lecture.shift}${lecture.subject ? `, ${lecture.subject}` : ''}) — update his assignments first, or choose another teacher.` });
   }
+  const clash = (await lectureSlotConflicts({ ...lecture, teacherId: to.teacherId, teacherName: to.name }, lecture.id))
+    .filter((c) => c.type === 'teacher-clash');
+  if (clash.length) return res.status(409).json({ ok: false, error: `Cannot reassign — ${clash.map((c) => c.message).join(' ')}`, conflicts: clash });
   const oldName = lecture.teacherName || lecture.teacherId;
   let updated;
   try {
-    updated = await records.updateLecture(lecture.id, { teacherId: to.teacherId, teacherName: to.name });
+    const link = await relinkAssignmentFor(lecture, to);
+    updated = await records.updateLecture(lecture.id, { teacherId: to.teacherId, teacherName: to.name, ...link });
+    updateSessionOwners(lecture.id, to);
   } catch (err) {
     if (err && err.code === 11000) return res.status(409).json({ ok: false, error: 'Another lecture with the same class, subject, date and teacher already exists — this lecture cannot be moved.' });
     throw err;
@@ -7108,6 +7446,7 @@ app.post('/api/lectures/makeup', ah(async (req, res) => {
   if (!reason) return res.status(400).json({ ok: false, error: 'A reason is required for a makeup lecture (for example: lecture missed due to a holiday).' });
   const slot = slotFieldsError(b);
   if (slot.error) return res.status(400).json({ ok: false, error: slot.error });
+  if (slot.date < todayStr()) return res.status(400).json({ ok: false, error: 'A makeup lecture cannot be scheduled in the past — choose today or a future date.' });
   let base = null;
   if (b.basedOnLectureId) {
     base = await records.getLectureById(String(b.basedOnLectureId));
@@ -7196,6 +7535,8 @@ app.post('/api/lectures/makeup', ah(async (req, res) => {
 /* Shared reschedule engine (direct Admin action + approved teacher
    request). Returns { lecture } or { status, error, conflicts }. */
 async function performLectureReschedule(req, lecture, slot, roomRef, reason) {
+  if (!isDateStr(slot.date) || slot.date < todayStr())
+    return { status: 400, error: 'A lecture cannot be rescheduled into the past — choose today or a future date.' };
   const status = lectureStatus(lecture);
   if (status !== 'Scheduled') {
     return { status: 409, error: `A ${status.toLowerCase()} lecture cannot be rescheduled — only a Scheduled lecture can move.` };
@@ -7551,7 +7892,13 @@ function approvedLeaveCovers(studentId, date) {
    APPROVED leave for that date immediately get their Leave record — the
    approval may have happened before the lecture was ever opened. */
 async function backfillLeaveForLecture(lecture) {
+  /* B2: Leave rows are synthesized only for a lecture that was
+     actually held (Closed, or already marked). A Scheduled/Open
+     lecture gets its Leave rows when it closes — stats already
+     exclude approved-leave dates meanwhile. */
   if (!lecture || lectureStatus(lecture) === 'Cancelled') return;
+  if (lectureStatus(lecture) !== 'Closed'
+    && !(await records.attendanceForLecture(lecture.id)).length) return;
   const eligible = db().students.filter(
     (x) => x.department === lecture.department && x.session === lecture.session && x.shift === lecture.shift && isActive(x)
   );
@@ -7613,6 +7960,16 @@ async function rosterFor(lecture) {
    assignment check on the request's own scope fields. Returns
    { lecture } (null when none exists yet) or { failed: true } after
    sending an error response. */
+/* No-slot ambiguity: several lectures share the base identity (same
+   subject twice in a day). Refuse rather than guess which one the
+   teacher means — identity-v3 migration is an owner decision. */
+async function ambiguousNoSlotLectures(key) {
+  const base = records.lectureBaseKeyOf({ ...key, groupId: key.groupId || '' });
+  const matches = (await records.listLectures()).filter((l) => records.lectureBaseKeyOf(l) === base);
+  const slots = new Set(matches.map((l) => records.lectureKeyOf(l)));
+  return slots.size > 1 ? matches : [];
+}
+const AMBIGUOUS_MSG = 'This subject has more than one lecture today — open the exact lecture from My Lectures and mark there.';
 async function findMarkingLecture(req, res, b, teacherId) {
   if (b.lectureId) {
     const lecture = await records.getLectureById(String(b.lectureId));
@@ -7625,10 +7982,15 @@ async function findMarkingLecture(req, res, b, teacherId) {
     return { lecture };
   }
   if (!(await requireTeacherScope(req, res, { department: b.department, programme: b.programme || b.program, session: b.session, semester: b.semester, shift: b.shift, groupId: b.groupId || null, subject: b.subject, offeringId: b.offeringId || null, date: b.date }))) return { failed: true };
-  const lecture = await records.findLectureByKey({
+  const key = {
     date: b.date || todayStr(), department: b.department, session: b.session, shift: b.shift, subject: b.subject, teacherId,
     groupId: b.groupId || null,
-  });
+  };
+  if ((await ambiguousNoSlotLectures(key)).length) {
+    res.status(409).json({ ok: false, code: 'AMBIGUOUS_LECTURE', error: AMBIGUOUS_MSG });
+    return { failed: true };
+  }
+  const lecture = await records.findLectureByKey(key);
   return { lecture: lecture || null };
 }
 
@@ -7637,16 +7999,44 @@ async function findMarkingLecture(req, res, b, teacherId) {
    (Phase 4) — the Super Admin, marking on a teacher's behalf, is never
    toggled. The lecture is born Open (the teacher is holding it now). */
 async function createInstantLecture(req, res, b, teacherId) {
+  /* A5: an instant lecture is for TODAY (Asia/Karachi). A future date
+     is refused; a past date is a backdate — Admin/HOD only, with an
+     explicit reason, audited. Teachers cannot backdate. */
+  const date = b.date || todayStr();
+  if (!isDateStr(date)) {
+    res.status(400).json({ ok: false, error: 'Lecture date must be a real calendar date (YYYY-MM-DD).' });
+    return null;
+  }
+  if (date > todayStr()) {
+    res.status(400).json({ ok: false, error: 'A lecture cannot be created for a future date — schedule it in the timetable, or create a makeup lecture.' });
+    return null;
+  }
+  const backdateReason = String(b.backdateReason || '').trim();
+  if (date < todayStr()) {
+    if (req.actor.role === 'teacher') {
+      res.status(403).json({ ok: false, error: 'Attendance for a past date cannot be created by a teacher — ask the Admin/HOD to backdate it with a reason.' });
+      return null;
+    }
+    if (!backdateReason) {
+      res.status(400).json({ ok: false, error: 'A backdate reason is required to create attendance for a past date.' });
+      return null;
+    }
+  }
   if (req.actor.role === 'teacher' && !actorCan(req, 'canCreateLectures')) {
     res.status(403).json({ ok: false, error: 'Creating lectures directly is switched off for your account — mark attendance from a scheduled lecture in My Lectures, or ask the Super Admin.' });
     return null;
   }
-  return findOrCreateLecture({
-    date: b.date || todayStr(), department: b.department, session: b.session, shift: b.shift, subject: b.subject, teacherId,
+  const lecture = await findOrCreateLecture({
+    date, department: b.department, session: b.session, shift: b.shift, subject: b.subject, teacherId,
     programme: b.programme || b.program || null, semester: b.semester || null,
     groupId: b.groupId || null, groupName: b.groupName || '',
     offeringId: b.offeringId || null, teachingAssignmentId: b.teachingAssignmentId || null,
   });
+  if (date < todayStr() && lecture) {
+    await addAudit({ type: 'lecture-backdate-create', ...auditActor(req), lectureId: lecture.id,
+      ...lectureSnapshot(lecture), reason: `Backdated instant lecture for ${date}: ${backdateReason}` });
+  }
+  return lecture;
 }
 
 /* The lifecycle gate shared by scan / mark-all-absent (and the
@@ -7690,6 +8080,8 @@ app.post('/api/lectures/roster', ah(async (req, res) => {
   /* GAP-006: a teacher opens only lectures in his assigned scopes. */
   if (!(await requireTeacherScope(req, res, { department: b.department, programme: b.programme || b.program, session: b.session, semester: b.semester, shift: b.shift, groupId: b.groupId || null, subject: b.subject, offeringId: b.offeringId || null, date: b.date }))) return;
   const date = b.date || todayStr();
+  if ((await ambiguousNoSlotLectures({ date, department: b.department, session: b.session, shift: b.shift, subject: b.subject, teacherId, groupId: b.groupId || null })).length)
+    return res.status(409).json({ ok: false, code: 'AMBIGUOUS_LECTURE', error: AMBIGUOUS_MSG });
   const existing = await records.findLectureByKey({ date, department: b.department, session: b.session, shift: b.shift, subject: b.subject, teacherId, groupId: b.groupId || null });
   const scopeStudents = db().students.filter((x) => stats.sameScope({
     department: b.department, programme: b.programme || b.program || null,
@@ -7728,6 +8120,7 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
     lecture = await createInstantLecture(req, res, b, teacherId);
     if (!lecture) return;
   }
+  lecture = await maybeAutoCloseLecture(req, lecture);
   const status = lectureStatus(lecture);
   const existing = await records.findAttendance(lecture.id, student.id);
   /* Lifecycle gate (Phase 4): a Scheduled lecture must be opened first;
@@ -7756,7 +8149,10 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
     if (!reason)
       return res.status(400).json({ ok: false, error: 'A reason is required to change attendance that is already marked.' });
     const oldStatus = existing.status;
-    const record = await records.updateAttendance(existing.id, { status: newStatus });
+    const record = await records.updateAttendance(existing.id, { status: newStatus,
+      originalMethod: existing.originalMethod || existing.method || 'Unknown',
+      originalMarkedAt: existing.originalMarkedAt || existing.markedAt || null,
+      originalStatus: existing.originalStatus || existing.status });
     await addAudit({
       type: 'attendance-correction', ...auditActor(req),
       studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
@@ -7849,6 +8245,7 @@ app.post('/api/attendance/scan', ah(async (req, res) => {
     lecture = await createInstantLecture(req, res, b, teacherId);
     if (!lecture) return;
   }
+  lecture = await maybeAutoCloseLecture(req, lecture);
   /* Phase 4: a scan is a mark — accepted only while the lecture is
      Open (a scan-correction on a Closed lecture is refused too; use
      the manual correction flow with a reason instead). */
@@ -7857,16 +8254,13 @@ app.post('/api/attendance/scan', ah(async (req, res) => {
   if (rec && rec.status === 'Present') {
     return res.json({ ok: true, alreadyMarked: true, lecture, record: rec, studentName: student.name, message: `${student.name} is already marked present for this lecture.` });
   }
+  if (rec && rec.status === 'Leave') {
+    return res.status(409).json({ ok: false, error: `Approved leave is recorded for ${student.name} in this lecture — the QR card scan does not overwrite it. Ask the Admin/HOD if this is wrong.` });
+  }
   if (rec) {
-    // Was marked something else earlier (e.g. Absent) and the student has
-    // now presented his card — correct it and audit the change.
     const oldStatus = rec.status;
-    rec = await records.updateAttendance(rec.id, { status: 'Present' });
-    await addAudit({
-      type: 'attendance-correction', ...auditActor(req),
-      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
-      lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus, newStatus: 'Present', reason: 'Student presented QR card in the lecture (scan)',
-    });
+    const out = await applyMarkingTransition({ req, lecture, student, existing: rec, newStatus: 'Present', method: 'QR', reason: 'Student presented QR card in the lecture (scan)' });
+    rec = out.record;
     notifyStudent(student, {
       type: 'attendance-corrected',
       title: 'Attendance corrected',
@@ -7907,6 +8301,7 @@ app.post('/api/attendance/mark-all-absent', ah(async (req, res) => {
     lecture = await createInstantLecture(req, res, b, teacherId);
     if (!lecture) return;
   }
+  lecture = await maybeAutoCloseLecture(req, lecture);
   /* Phase 4: this endpoint no longer closes the lecture — closing is
      the explicit Close action. It stays usable only while the lecture
      is Open, exactly like every other marking operation. */
@@ -8171,7 +8566,7 @@ app.get('/api/reports/daily-register', ah(async (req, res) => {
     const lines = [['Roll No', 'Student Name', ...columns.map((c) => `${c.label} ${c.subject} ${c.startTime}`), 'Present', 'Late', 'Absent', 'Leave'].map(esc).join(',')];
     rows.forEach((r) => lines.push([r.collegeRoll, r.name, ...r.cells.map((c) => c || '—'), r.present, r.late, r.absent, r.leave].map(esc).join(',')));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="daily-register-${date}.csv"`);
+    res.setHeader('Content-Disposition', contentDisposition(`daily-register-${date}.csv`));
     return res.send(`\ufeff${lines.join('\n')}`);
   }
   res.json({ ok: true, date, columns, rows });
@@ -8215,7 +8610,7 @@ app.get('/api/reports/monthly-register', ah(async (req, res) => {
     const lines = [['Roll No', 'Student Name', ...columns.map((c) => `${c.date} ${c.subject}`), 'Present', 'Late', 'Absent', 'Leave', 'Percentage'].map(esc).join(',')];
     rows.forEach((r) => lines.push([r.collegeRoll, r.name, ...r.cells.map((c) => c || '—'), r.present, r.late, r.absent, r.leave, r.percentage == null ? '' : `${r.percentage}%`].map(esc).join(',')));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="monthly-register-${month}.csv"`);
+    res.setHeader('Content-Disposition', contentDisposition(`monthly-register-${month}.csv`));
     return res.send(`\ufeff${lines.join('\n')}`);
   }
   res.json({ ok: true, month, columns, rows });
@@ -8472,7 +8867,8 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
   const session = d.fingerprintSessions.find((s) => s.id === String(b.sessionId || ''));
   if (!session || session.status !== 'Active') return reject(409, 'Attendance session is not active — ask the teacher to start fingerprint attendance.');
   if (session.deviceId !== dev.id) return reject(403, 'This reader is not assigned to the active session.');
-  const lecture = await records.getLectureById(session.lectureId);
+  let lecture = await records.getLectureById(session.lectureId);
+  if (lecture) lecture = await maybeAutoCloseLecture(req, lecture);
   if (!lecture || lectureStatus(lecture) !== 'Open') return reject(409, 'Lecture is closed — attendance can no longer be marked.');
   const biometricUserId = String(b.biometricUserId || '').trim();
   const enrollment = d.fingerprintEnrollments.find((e) => e.biometricUserId === biometricUserId && e.status === 'Enrolled');
@@ -8494,12 +8890,11 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
   const start = lecture.startTime && /^\d{2}:\d{2}/.test(lecture.startTime)
     ? new Date(`${lecture.date}T${lecture.startTime.slice(0, 5)}:00+05:00`) : null;
   if (start && Number.isFinite(lateAfter) && lateAfter >= 0 && Date.now() > start.getTime() + lateAfter * 60000) attendanceStatus = 'Late';
-  const { record, inserted } = await records.insertAttendance({
-    id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
-    status: attendanceStatus, markedBy: session.teacherId, markedByName: lecture.teacherName || session.teacherId,
-    method: 'Fingerprint', attendanceSource: 'Fingerprint', scannerEventId: eventId, deviceId: dev.id,
-    markedAt: new Date().toISOString(),
-  });
+  const fpOut = await applyMarkingTransition({ req: null, lecture, student, existing,
+    newStatus: attendanceStatus, method: 'Fingerprint',
+    extra: { markedBy: session.teacherId, markedByName: lecture.teacherName || session.teacherId, scannerEventId: eventId, deviceId: dev.id },
+    reason: `Fingerprint scan in the lecture (${existing ? `${existing.status} -> ${attendanceStatus}` : attendanceStatus})` });
+  const record = fpOut.record; const inserted = fpOut.outcome !== 'already';
   if (!inserted) {
     logEvent('duplicate', { studentName: student.name, collegeRoll: student.collegeRoll, attendanceStatus: record.status });
     store.persist();
@@ -8844,7 +9239,8 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
   if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Dynamic QR attendance.');
   if (session.status !== 'Active')
     return reject(409, 'SESSION_ENDED', 'Dynamic QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);
-  const lecture = await records.getLectureById(session.lectureId);
+  let lecture = await records.getLectureById(session.lectureId);
+  if (lecture) lecture = await maybeAutoCloseLecture(req, lecture);
   if (!lecture || lectureStatus(lecture) !== 'Open')
     return reject(409, 'LECTURE_NOT_OPEN', 'This lecture is not open — attendance can no longer be marked by QR.', session);
   if (!isActive(student))
@@ -8873,16 +9269,12 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
     /* Marked Absent earlier and the student is now in class scanning
        — correct it, audited, exactly like the QR-card scan flow. */
     const oldStatus = existing.status;
-    const record = await records.updateAttendance(existing.id, { status: attendanceStatus, method: 'Dynamic QR', attendanceSource: 'Dynamic QR', source: 'Dynamic QR', dynamicQrSessionId: session.id, markedAt: new Date(nowMs).toISOString() });
+    const dqOut = await applyMarkingTransition({ req, lecture, student, existing, newStatus: attendanceStatus, method: 'Dynamic QR',
+      extra: { source: 'Dynamic QR', dynamicQrSessionId: session.id }, reason: 'Student scanned the Dynamic QR code in the lecture' });
+    const record = dqOut.record;
     session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
     session.stats.marked++;
     dqPushRecent(session, { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, status: attendanceStatus, result: 'marked', at: new Date(nowMs).toISOString() });
-    await addAudit({
-      type: 'attendance-correction', ...auditActor(req),
-      studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
-      lectureId: lecture.id, ...lectureSnapshot(lecture), oldStatus, newStatus: attendanceStatus,
-      reason: 'Student scanned the Dynamic QR code in the lecture',
-    });
     notifyStudent(student, {
       type: 'attendance-corrected', title: 'Attendance corrected',
       message: `Your attendance for ${lecture.subject} (${lecture.date}) was changed from ${oldStatus} to ${attendanceStatus}.`,
@@ -9181,6 +9573,7 @@ app.post('/api/digital-attendance/devices/register', daRegisterLock, ah(async (r
   }
   await daSecurityEvent(req, 'device-registered', { studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll, deviceId: dev.id, reason: `Attendance device registered for ${student.name} (${student.collegeRoll}) on ${platform}.` });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, device: daDeviceView(dev) });
 }));
 
@@ -9197,6 +9590,7 @@ app.post('/api/digital-attendance/devices/:id/revoke', ah(async (req, res) => {
   dev.revocationReason = String((req.body || {}).reason || 'Revoked').slice(0, 300);
   await daSecurityEvent(req, 'device-revoked', { studentId: dev.studentId, studentName: dev.studentName, collegeRoll: dev.collegeRoll, deviceId: dev.id, reason: `Attendance device ${dev.id} revoked for ${dev.studentName} (${dev.collegeRoll}): ${dev.revocationReason}` });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, device: daDeviceView(dev) });
 }));
 
@@ -9222,6 +9616,7 @@ app.post('/api/digital-attendance/devices/:id/:action(suspend|activate)', ah(asy
   if (student) notifyStudent(student, { type: 'device-control', title: action === 'suspend' ? 'Attendance device suspended' : 'Attendance device re-activated',
     message: action === 'suspend' ? 'Your registered attendance device was suspended by Admin/HOD and cannot check in. Contact the Admin/HOD office.' : 'Your registered attendance device is active again.', relatedId: dev.id });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, device: daDeviceView(dev) });
 }));
 
@@ -9340,6 +9735,7 @@ app.post('/api/digital-attendance/devices/:id/replacement/:action', ah(async (re
   const student = db().students.find((x) => x.id === newDev.studentId);
   if (student) notifyStudent(student, { type: 'device-recovery', title: `Device replacement ${recovery.status}`, message: action === 'approve' ? 'Your new attendance device is now active. The old device can no longer mark attendance.' : 'Your device replacement request was rejected. Your current device stays active.', relatedId: recovery.id });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, recoveryRequest: recovery, device: daDeviceView(newDev) });
 }));
 app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => {
@@ -9367,6 +9763,7 @@ app.post('/api/digital-attendance/recovery/:id/:action', ah(async (req, res) => 
   const student = db().students.find((s) => s.id === recovery.studentId);
   if (student) notifyStudent(student, { type: 'device-recovery', title: `Device replacement ${recovery.status}`, message: action === 'approve' ? 'Your new attendance device is now active. The old device can no longer mark attendance.' : 'Your device replacement request was rejected. Your current device stays active.', relatedId: recovery.id });
   store.persist();
+  if (!(await flushMutation(res))) return;
   res.json({ ok: true, recoveryRequest: recovery, device: newDev ? daDeviceView(newDev) : null });
 }));
 
@@ -10055,7 +10452,8 @@ async function daHandleCheckIn(req, res) {
   const session = d.digitalSessions.find((s) => s.id === challenge.sessionId);
   if (!session || session.status !== 'Open')
     return reject(409, 'SESSION_NOT_OPEN', 'This attendance session is not open.');
-  const lecture = await records.getLectureById(challenge.lectureId);
+  let lecture = await records.getLectureById(challenge.lectureId);
+  if (lecture) lecture = await maybeAutoCloseLecture(req, lecture);
   if (!lecture || lectureStatus(lecture) !== 'Open' || !stats.sameScope(lecture, student))
     return reject(403, 'NOT_ELIGIBLE', 'You are not eligible for attendance in this lecture.');
   /* The signature must cover THIS location (or its explicit
@@ -10133,7 +10531,8 @@ async function daHandleCheckIn(req, res) {
     } else if (existing && (existing.status === 'Present' || existing.status === 'Late')) {
       attendanceStatus = existing.status;
     } else if (existing) {
-      await records.updateAttendance(existing.id, { status: attendanceStatus, method: 'Verified Digital Attendance', attendanceSource: 'Verified Digital Attendance', source: 'Verified Digital Attendance', digitalSessionId: session.id, markedAt: new Date().toISOString() });
+      await applyMarkingTransition({ req, lecture, student, existing, newStatus: attendanceStatus, method: 'Verified Digital Attendance',
+        extra: { source: 'Verified Digital Attendance', digitalSessionId: session.id }, reason: 'GPS Digital Check-in verified in the lecture' });
     } else {
       const { record } = await records.insertAttendance({
         id: `ATT-${++db().counters.attendance}`, lectureId: lecture.id, studentId: student.id,
@@ -10511,7 +10910,7 @@ app.get('/api/audit/export', ah(async (req, res) => {
   const lines = [headers.map(exportLib.csvEscape).join(',')];
   rows.forEach((r) => lines.push(r.map((c) => exportLib.csvEscape(exportLib.guardCell(c))).join(',')));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="rollsync-audit-log-${todayStr()}.csv"`);
+  res.setHeader('Content-Disposition', contentDisposition(`rollsync-audit-log-${todayStr()}.csv`));
   res.send(`\uFEFF${lines.join('\r\n')}`);
 }));
 
@@ -10876,7 +11275,7 @@ async function scopedStudentPercentages(data, f, subject, teacherId, actorRole) 
     const agg = stats.summarise(stats.studentRowsIndexed(idx, x, rowIndex).filter((r) => stats.sameScope(r.lecture, x)), policy);
     return {
       student: safeStudent(x, { gcRoll: actorRole !== 'teacher', qr: actorRole !== 'teacher' }), present: agg.present, late: agg.late, absent: agg.absent, leave: agg.leave,
-      notMarked: agg.notMarked, total: agg.eligible, percentage: agg.percentage,
+      notMarked: agg.notMarked, total: agg.eligible, attended: agg.attended, percentage: agg.percentage,
     };
   });
 }
@@ -10889,7 +11288,7 @@ app.get('/api/reports/defaulters', ah(async (req, res) => {
   const threshold = defaulterThreshold();
   const data = await dataView();
   const list = (await scopedStudentPercentages(data, f, subject, teacherId, req.actor.role))
-    .filter((x) => x.total > 0 && x.percentage < threshold)
+    .filter((x) => stats.belowThreshold(x.attended, x.total, threshold))
     .sort((a, b) => a.percentage - b.percentage);
   res.json({ ok: true, defaulters: list, threshold });
 }));
@@ -10991,17 +11390,17 @@ app.get('/api/exports/download', async (req, res) => {
   try {
     if (format === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Disposition', contentDisposition(`${filename}`));
       return res.send(exportLib.csvBuffer(prepared));
     }
     if (format === 'xlsx') {
       const buf = await exportLib.xlsxBuffer(prepared);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Disposition', contentDisposition(`${filename}`));
       return res.send(buf);
     }
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', contentDisposition(`${filename}`));
     return exportLib.pdfToResponse(prepared, res, {
       byName: req.actor.name, byRole: req.actor.role,
       at: new Date().toLocaleString('en-GB', { timeZone: 'Asia/Karachi' }),
@@ -11405,7 +11804,16 @@ app.post('/api/leaves', ah(async (req, res) => {
   const b = req.body || {};
   const s = req.actor.record;
   if (!b.fromDate || !b.toDate || !b.reason) return res.status(400).json({ ok: false, error: 'Fill all leave fields' });
+  /* B2: strict calendar dates, bounded range, capped text. */
+  if (!isDateStr(b.fromDate) || !isDateStr(b.toDate))
+    return res.status(400).json({ ok: false, error: 'Leave dates must be real calendar dates (YYYY-MM-DD).' });
   if (b.toDate < b.fromDate) return res.status(400).json({ ok: false, error: 'To Date cannot be before From Date' });
+  if ((new Date(b.toDate) - new Date(b.fromDate)) / 86400000 > 365)
+    return res.status(400).json({ ok: false, error: 'A leave application cannot span more than 366 days — please speak to the college office.' });
+  if (String(b.reason).trim().length > 200 || String(b.reasonDetail || '').trim().length > 2000)
+    return res.status(400).json({ ok: false, error: 'Leave reason is too long (reason max 200 characters, detail max 2000).' });
+  if (b.leaveType !== undefined && b.leaveType !== '' && !LEAVE_TYPES.includes(b.leaveType))
+    return res.status(400).json({ ok: false, error: `Invalid leave type — use one of: ${LEAVE_TYPES.join(', ')}.` });
   /* Phase 5 (Spec 2 Part 12): overlapping applications are refused —
      a new application may not overlap one of the student's own
      Pending or Approved applications. Rejected (or otherwise closed)
@@ -11533,7 +11941,7 @@ app.get('/api/leaves/:id/document', ah(async (req, res) => {
   const buffer = Buffer.from(doc.dataBase64, 'base64');
   res.setHeader('Content-Type', doc.mime);
   res.setHeader('Content-Length', buffer.length);
-  res.setHeader('Content-Disposition', `attachment; filename="${String(doc.fileName).replace(/"/g, '')}"`);
+  res.setHeader('Content-Disposition', contentDisposition(doc.fileName));
   res.setHeader('Cache-Control', 'private, no-store');
   res.send(buffer);
 }));
@@ -11560,6 +11968,8 @@ async function applyLeaveApprovalEffects(req, leave) {
   for (const l of await leaveLecturesFor(st, leave)) {
     const rec = await records.findAttendance(l.id, st.id);
     if (!rec) {
+      /* B2: no synthesized row for a not-yet-held lecture. */
+      if (lectureStatus(l) !== 'Closed') continue;
       await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: l.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', attendanceSource: 'Leave', markedAt: new Date().toISOString() });
     } else if (rec.status === 'Absent') {
       // An Absent recorded before the approval becomes Leave, and
@@ -11636,6 +12046,7 @@ app.post('/api/leaves/:id/decision', ah(async (req, res) => {
      the student must be told why. Mirrors dispute rejection.
      Approval remarks stay optional. */
   const decisionReason = String((req.body && req.body.reason) || '').trim();
+  if (decisionReason.length > 1000) return res.status(400).json({ ok: false, error: 'Remarks are too long (max 1000 characters).' });
   if (decision === 'Rejected' && !decisionReason) {
     return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a leave application — tell the student why.' });
   }
@@ -11747,7 +12158,7 @@ function notificationVisible(n) {
 }
 function ownNotifications(req) {
   return notificationsList()
-    .filter((n) => n.userId === req.actor.id && n.userRole === req.actor.role && notificationVisible(n))
+    .filter((n) => n.userId === req.actor.id && n.userRole === req.actor.role && !n.archivedAt && notificationVisible(n))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1
       : (parseInt(String(b.id).split('-')[1], 10) || 0) - (parseInt(String(a.id).split('-')[1], 10) || 0)));
 }
@@ -11765,7 +12176,7 @@ app.get('/api/notifications', (req, res) => {
 });
 
 app.get('/api/notifications/unread-count', (req, res) => {
-  const unread = notificationsList().filter((n) => n.userId === req.actor.id && n.userRole === req.actor.role && !n.read && notificationVisible(n)).length;
+  const unread = notificationsList().filter((n) => n.userId === req.actor.id && n.userRole === req.actor.role && !n.read && !n.archivedAt && notificationVisible(n)).length;
   res.json({ ok: true, unread });
 });
 
@@ -12216,15 +12627,22 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
   if (decision === 'Rejected' && !remarks) {
     return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a correction request — tell the student why.' });
   }
+  /* A4: validate EVERYTHING before mutating the dispute — a refused
+     decision must leave the request Pending, never half-decided. */
+  const student = studentById(dispute.studentId);
+  let lecture = null; let record = null;
+  if (decision === 'Accepted') {
+    lecture = await records.getLectureById(dispute.lectureId);
+    record = await records.findAttendance(dispute.lectureId, dispute.studentId);
+    if (!record) return res.status(409).json({ ok: false, error: 'The attendance record no longer exists — the request cannot be applied.' });
+  }
+  dispute.originalStatus = record ? record.status : (dispute.originalStatus || dispute.currentStatus || null);
   dispute.status = decision;
   dispute.decidedBy = req.actor.name;
+  dispute.decidedById = req.actor.id;
   dispute.decisionRemarks = remarks;
   dispute.decidedAt = new Date().toISOString();
-  const student = studentById(dispute.studentId);
   if (decision === 'Accepted') {
-    const lecture = await records.getLectureById(dispute.lectureId);
-    const record = await records.findAttendance(dispute.lectureId, dispute.studentId);
-    if (!record) return res.status(409).json({ ok: false, error: 'The attendance record no longer exists — the request cannot be applied.' });
     if (record.status !== dispute.requestedStatus) {
       const oldStatus = record.status;
       await records.updateAttendance(record.id, { status: dispute.requestedStatus });
@@ -12252,6 +12670,12 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
     }
     await maybeWarnLowAttendance(dispute.studentId);
   } else {
+    await addAudit({
+      type: 'dispute-rejected', ...auditActor(req),
+      studentId: dispute.studentId, studentName: dispute.studentName, collegeRoll: dispute.collegeRoll,
+      lectureId: dispute.lectureId, oldStatus: dispute.originalStatus, newStatus: dispute.requestedStatus,
+      reason: `Correction request ${dispute.id} rejected: ${remarks}`,
+    });
     notifyStudent(student, {
       type: 'dispute-decided',
       title: 'Correction request rejected',
@@ -12353,6 +12777,9 @@ app.put('/api/students/:id', ah(async (req, res) => {
     const editRefErr = scopeRefError({ department: st.department, program: st.program, session: b.session !== undefined ? String(b.session).trim() : st.session, shift: b.shift !== undefined ? canonicalShiftName(b.shift) : st.shift });
     if (editRefErr) return res.status(400).json({ ok: false, error: editRefErr });
   }
+  /* B4: validate into `next` first — a later failure (group, photo,
+     email) must never leave a half-applied edit on the live record. */
+  const next = { ...st };
   const changes = [];
   const fields = [
     ['name', b.name], ['collegeRoll', b.collegeRoll], ['gcRoll', b.gcRoll], ['phone', b.phone], ['email', b.email !== undefined ? String(b.email).trim().toLowerCase() : undefined],
@@ -12373,11 +12800,17 @@ app.put('/api/students/:id', ah(async (req, res) => {
     if (field === 'phone' && v !== String(st.phone ?? '')) {
       const canon = canonicalPkPhone(v);
       if (!canon) return res.status(400).json({ ok: false, error: PHONE_ERROR });
-      if (canon !== String(st.phone ?? '')) { changes.push({ field, from: st.phone ?? '', to: canon }); st.phone = canon; }
+      if (canon !== String(st.phone ?? '')) { changes.push({ field, from: st.phone ?? '', to: canon }); next.phone = canon; }
       continue;
     }
     if (field === 'email' && !mfa.isValidEmail(v)) {
       return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
+    }
+    if (field === 'email' && emailTakenByAnother(v, { kind: 'student', id: st.id })) {
+      return res.status(409).json({ ok: false, error: 'This email is already registered to another account.' });
+    }
+    if (field === 'collegeRoll' && !/^[A-Za-z0-9][A-Za-z0-9-]{0,29}$/.test(v)) {
+      return res.status(400).json({ ok: false, error: 'College Roll No. may use letters, numbers and hyphens only (max 30 characters).' });
     }
     if (field === 'semester' && !SEMESTER_VALUES.includes(v)) {
       return res.status(400).json({ ok: false, error: `Invalid semester "${v}" — use one of ${SEMESTER_VALUES.join(', ')}.` });
@@ -12385,7 +12818,7 @@ app.put('/api/students/:id', ah(async (req, res) => {
     if (field === 'collegeRoll' && v !== st.collegeRoll && db().students.some((x) => x.id !== st.id && eqCI(x.collegeRoll, v))) {
       return res.status(409).json({ ok: false, error: `College Roll No. ${v} is already registered to another student.` });
     }
-    if (v !== String(st[field] ?? '')) { changes.push({ field, from: st[field] ?? '', to: v }); st[field] = v; }
+    if (v !== String(st[field] ?? '')) { changes.push({ field, from: st[field] ?? '', to: v }); next[field] = v; }
   }
   /* Phase 10A: class-group assignment (explicit; empty clears it).
      Validated against the student's resulting class scope; keeping
@@ -12394,36 +12827,40 @@ app.put('/api/students/:id', ah(async (req, res) => {
   if (b.groupId !== undefined || b.groupName !== undefined || b.group !== undefined) {
     const resolved = resolveStudentGroup({
       groupId: b.groupId, groupName: b.groupName || b.group,
-      department: st.department, program: st.program, session: st.session, semester: st.semester, shift: st.shift,
+      department: next.department, program: next.program, session: next.session, semester: next.semester, shift: next.shift,
     }, st.groupId);
     if (resolved.error) return res.status(400).json({ ok: false, error: resolved.error });
     const nextId = resolved.group ? resolved.group.id : null;
     const nextName = resolved.group ? resolved.group.name : '';
     if (nextId !== (st.groupId ?? null)) {
       changes.push({ field: 'group', from: st.groupName || '', to: nextName });
-      st.groupId = nextId; st.groupName = nextName;
+      next.groupId = nextId; next.groupName = nextName;
     }
   }
   /* Optional photo replace/remove from the edit form (2026-12-12). */
   if (b.photo) {
     const vp = validateStudentPhoto(b.photo);
     if (vp.error) return res.status(400).json({ ok: false, error: vp.error });
-    st.photo = studentPhotoRecord(vp, req.actor.id);
+    next.photo = studentPhotoRecord(vp, req.actor.id);
     changes.push({ field: 'photo', from: '', to: 'updated' });
   } else if (b.photoRemove === true && st.photo) {
-    delete st.photo;
+    delete next.photo;
     changes.push({ field: 'photo', from: 'present', to: 'removed' });
   }
   let deactivated = false;
   if (b.active !== undefined && typeof b.active === 'boolean' && b.active !== (st.active !== false)) {
     changes.push({ field: 'active', from: st.active !== false, to: b.active });
-    st.active = b.active;
-    if (b.active) delete st.deactivatedAt; else { st.deactivatedAt = new Date().toISOString(); deactivated = true; }
+    next.active = b.active;
+    if (b.active) { closeDeactivationPeriod(next); delete next.deactivatedAt; }
+    else { next.deactivatedAt = new Date().toISOString(); openDeactivationPeriod(next); deactivated = true; }
   }
   if (!changes.length) return res.json({ ok: true, student: safeStudent(st, { gcRoll: req.actor.role !== 'teacher', qr: req.actor.role !== 'teacher' }), changed: false });
   /* Phase 7: an edit that moves any of the five enrollment scope
      fields appends an enrollment-history entry (from = the values
      before this edit, reconstructed from the change list). */
+  /* All validation passed — apply atomically, then audit. */
+  Object.assign(st, next);
+  if (b.photoRemove === true) delete st.photo;
   const SCOPE_FIELDS = ['department', 'program', 'semester', 'session', 'shift'];
   if (changes.some((c) => SCOPE_FIELDS.includes(c.field))) {
     if (!Array.isArray(st.enrollmentHistory)) st.enrollmentHistory = [];
@@ -13570,6 +14007,47 @@ app.post('/api/admin/demo-data/remove', ah(async (req, res) => {
     || demoOfferingIds.has(l.offeringId) || demoAssignmentIds.has(l.teachingAssignmentId));
   const demoLectureIds = new Set(demoLectures.map((l) => l.id));
   const demoAttendance = attendance.filter((a) => demoLectureIds.has(a.lectureId));
+  /* B10 preflight: refuse (remove NOTHING) when non-demo records
+     reference demo records — removal must never take real history
+     with it. */
+  const demoStudents0 = (db().students || []).filter((x) => x.demoData);
+  const demoTeachers0 = (db().teachers || []).filter((x) => x.demoData);
+  const demoStudentIds0 = new Set(demoStudents0.map((x) => x.id));
+  const demoTeacherIds0 = new Set(demoTeachers0.map((x) => x.teacherId));
+  const demoSubjectIds = new Set((db().subjects || []).filter((x) => x.demoData).map((x) => x.id));
+  const demoGroupIds = new Set(academicList('groups').filter((x) => x.demoData).map((x) => x.id));
+  const demoRoomIds = new Set(academicList('rooms').filter((x) => x.demoData).map((x) => x.id));
+  const blockers = [];
+  const nonDemoLectures = demoLectures.filter((l) => !l.demoData);
+  if (nonDemoLectures.length) blockers.push(`${nonDemoLectures.length} non-demo lecture(s) reference demo offering/assignment/timetable records`);
+  const realAttendance = demoAttendance.filter((a) => !demoStudentIds0.has(a.studentId));
+  if (realAttendance.length) blockers.push(`${realAttendance.length} attendance record(s) of non-demo students sit on demo lectures`);
+  const realInDemoGroups = (db().students || []).filter((x) => !x.demoData && demoGroupIds.has(x.groupId));
+  if (realInDemoGroups.length) blockers.push(`${realInDemoGroups.length} non-demo student(s) are in demo groups`);
+  const realEntries = timetableList().filter((e) => !e.demoData && (demoTeacherIds0.has(e.teacherId)
+    || demoSubjectIds.has(e.subjectId) || demoGroupIds.has(e.groupId) || demoRoomIds.has(e.roomId)
+    || demoOfferingIds.has(e.offeringId) || demoAssignmentIds.has(e.teachingAssignmentId)));
+  if (realEntries.length) blockers.push(`${realEntries.length} non-demo timetable entr(ies) reference demo teacher/subject/group/room/offering/assignment`);
+  const realLectures2 = lectures.filter((l) => !l.demoData && (demoTeacherIds0.has(l.teacherId)
+    || demoSubjectIds.has(l.subjectId) || demoGroupIds.has(l.groupId)));
+  if (realLectures2.length) blockers.push(`${realLectures2.length} non-demo lecture(s) reference a demo teacher/subject/group`);
+  const realDisputes = (db().disputes || []).filter((d) => !demoStudentIds0.has(d.studentId) && demoTeacherIds0.has(d.teacherId));
+  if (realDisputes.length) blockers.push(`${realDisputes.length} dispute(s) of non-demo students reference demo teachers`);
+  if (blockers.length) {
+    await addAudit({ type: 'demo-data-remove-refused', ...auditActor(req),
+      reason: `Demo data removal REFUSED (preflight): ${blockers.join('; ')} — nothing removed` });
+    store.persist();
+    return res.status(409).json({ ok: false, blockers,
+      error: `Demo data cannot be removed safely — ${blockers.join('; ')}. Nothing was removed. Unlink the real records first.` });
+  }
+  /* B10 snapshot for all-or-nothing restore on save failure. */
+  const mainSnapshot = {
+    timetable: db().timetable, students: db().students, teachers: db().teachers,
+    subjects: db().subjects, leaves: db().leaves, disputes: db().disputes,
+    notifications: db().notifications,
+    academic: structuredClone(db().academic || {}),
+  };
+  const removedRecords = { attendance: demoAttendance, lectures: demoLectures, teachingAssignments: demoAssignments, offerings: demoOfferings };
   const removed = {};
   removed.attendance = await records.removeRecordsByIds('attendance', demoAttendance.map((a) => a.id));
   removed.lectures = await records.removeRecordsByIds('lectures', demoLectures.map((l) => l.id));
@@ -13648,7 +14126,21 @@ app.post('/api/admin/demo-data/remove', ah(async (req, res) => {
     reason: `Demo data removed (only demo-marked records): ${JSON.stringify(removed)}${retained.length ? `; retained because still referenced: ${retained.join(', ')}` : ''}`,
   });
   store.persist();
-  await store.saveNow();
+  const saved = await store.saveNow();
+  if (saved && saved.ok === false) {
+    /* Restore main document + re-insert removed records (best
+       effort; preflight above is the primary guard). */
+    Object.assign(db(), mainSnapshot);
+    try {
+      for (const o of removedRecords.offerings) await records.createOffering(o);
+      for (const a of removedRecords.teachingAssignments) await records.createTeachingAssignment(a);
+      for (const l of removedRecords.lectures) await records.createLecture(l);
+      for (const a of removedRecords.attendance) await records.insertAttendance(a);
+    } catch { /* reported below */ }
+    store.persist();
+    return res.status(saved.stale ? 409 : 503).json({ ok: false,
+      error: 'Demo data removal could not be saved — the removal was rolled back. Please try again.' });
+  }
   res.json({ ok: true, before, removed, retained, demo: await demoCounts(), totals: await demoTotals() });
 }));
 
@@ -14756,14 +15248,34 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
     });
     /* Phase 7 (G-26): a RENAME cascades the old name to the new one
        across every name-based reference, so historical joins never
-       split. Only exact matches move; attendance records reference
-       lecture ids, so totals are untouched by construction. */
+       split. A2: matches are CASE-INSENSITIVE (owner rule: everything
+       except passwords), so a legacy 'information technology' value
+       moves with the 'Information Technology' rename too. Attendance
+       records reference lecture ids, so totals are untouched. */
     if (next.name !== oldName) {
       const renameIn = (arr, field) => {
         let n = 0;
-        (arr || []).forEach((x) => { if (x[field] === oldName) { x[field] = next.name; n++; } });
+        (arr || []).forEach((x) => { if (x[field] != null && x[field] !== '' && eqCI(x[field], oldName)) { x[field] = next.name; n++; } });
         return n;
       };
+      const renameInList = (arr, field) => {
+        let n = 0;
+        (arr || []).forEach((x) => {
+          if (Array.isArray(x[field])) x[field] = x[field].map((v) => { if (eqCI(v, oldName)) { n++; return next.name; } return v; });
+        });
+        return n;
+      };
+      /* Teacher legacy assignment scopes + responsibilities. */
+      const renameTeacherScopes = (field) => {
+        let n = 0;
+        (db().teachers || []).forEach((t) => {
+          (t.assignments || []).forEach((a) => { if (a[field] != null && eqCI(a[field], oldName)) { a[field] = next.name; n++; } });
+          (t.responsibilities || []).forEach((r) => { if (r[field] != null && eqCI(r[field], oldName)) { r[field] = next.name; n++; } });
+        });
+        return n;
+      };
+      /* Exam thresholds carry denormalised scope + subject names. */
+      const renameExamThresholds = (field) => renameIn(examData().examThresholds, field);
       const cascade = {};
       const lectures = await records.listLectures();
       /* Phase 10B: offerings carry denormalised scope names; a
@@ -14771,7 +15283,7 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
       const renameOfferings = async (field, idField) => {
         let n = 0;
         for (const o of await records.listOfferings()) {
-          const hit = idField ? o[idField] === rec.id : o[field] === oldName;
+          const hit = idField ? o[idField] === rec.id : (o[field] != null && eqCI(o[field], oldName));
           if (hit) { await records.updateOffering(o.id, { [field]: next.name }); n++; }
         }
         return n;
@@ -14779,7 +15291,7 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
       const renameTeachingAssignments = async (field, idField) => {
         let n = 0;
         for (const a of await records.listTeachingAssignments()) {
-          const hit = idField ? a[idField] === rec.id : a[field] === oldName;
+          const hit = idField ? a[idField] === rec.id : (a[field] != null && eqCI(a[field], oldName));
           if (hit) { await records.updateTeachingAssignment(a.id, { [field]: next.name }); n++; }
         }
         return n;
@@ -14787,7 +15299,7 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
       const renameLectures = async (field) => {
         let n = 0;
         for (const l of lectures) {
-          if (l[field] === oldName) { await records.updateLecture(l.id, { [field]: next.name }); n++; }
+          if (l[field] != null && eqCI(l[field], oldName)) { await records.updateLecture(l.id, { [field]: next.name }); n++; }
         }
         return n;
       };
@@ -14800,17 +15312,21 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
         cascade.groups = renameIn(academicList('groups'), 'department');
         cascade.offerings = await renameOfferings('department');
         cascade.teachingAssignments = await renameTeachingAssignments('department');
+        cascade.programmeDepartments = renameIn(academicList('programmes'), 'department');
+        cascade.admins = renameIn(db().admins, 'department');
+        cascade.teacherAssignmentScopes = renameTeacherScopes('department');
+        cascade.examThresholds = renameExamThresholds('department');
         let memberships = 0;
         (db().teachers || []).forEach((t) => {
           if (Array.isArray(t.departmentMemberships)) {
-            t.departmentMemberships = t.departmentMemberships.map((d) => { if (d === oldName) { memberships++; return next.name; } return d; });
+            t.departmentMemberships = t.departmentMemberships.map((d) => { if (eqCI(d, oldName)) { memberships++; return next.name; } return d; });
           }
         });
         cascade.teacherMemberships = memberships;
         /* University platform: responsibility scopes name departments. */
         let respDept = 0;
         (db().teachers || []).forEach((t) => (t.responsibilities || []).forEach((r) => {
-          if (r.department === oldName) { r.department = next.name; respDept++; }
+          if (eqCI(r.department, oldName)) { r.department = next.name; respDept++; }
         }));
         cascade.responsibilities = respDept;
       } else if (kind === 'programmes') {
@@ -14819,10 +15335,15 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
         cascade.lectures = await renameLectures('programme');
         cascade.offerings = await renameOfferings('programme');
         cascade.teachingAssignments = await renameTeachingAssignments('programme');
+        cascade.groups = renameIn(academicList('groups'), 'programme');
+        cascade.subjectProgramme = renameIn(db().subjects, 'programme');
+        cascade.subjectProgrammes = renameInList(db().subjects, 'programmes');
+        cascade.teacherAssignmentScopes = renameTeacherScopes('programme') + renameTeacherScopes('program');
+        cascade.examThresholds = renameExamThresholds('programme');
         /* University platform: responsibility scopes name programmes. */
         let respProg = 0;
         (db().teachers || []).forEach((t) => (t.responsibilities || []).forEach((r) => {
-          if (r.program === oldName) { r.program = next.name; respProg++; }
+          if (eqCI(r.program, oldName)) { r.program = next.name; respProg++; }
         }));
         cascade.responsibilities = respProg;
       } else if (kind === 'sessions') {
@@ -14831,15 +15352,24 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
         cascade.timetable = renameIn(timetableList(), 'session');
         cascade.offerings = await renameOfferings('session');
         cascade.teachingAssignments = await renameTeachingAssignments('session');
+        cascade.groups = renameIn(academicList('groups'), 'session');
+        cascade.subjects = renameIn(db().subjects, 'session');
+        cascade.teacherAssignmentScopes = renameTeacherScopes('session');
+        cascade.examThresholds = renameExamThresholds('session');
       } else if (kind === 'semesters') {
         /* Student semester values are '7th'-style while academic
            names may be '7th Semester' — renameIn only moves values
            EXACTLY equal to the old name, as specified. */
         cascade.students = renameIn(db().students, 'semester');
         cascade.subjects = renameIn(db().subjects, 'semester');
+        cascade.subjectTypicalSemesters = renameIn(db().subjects, 'typicalSemester');
+        cascade.lectures = await renameLectures('semester');
         cascade.timetable = renameIn(timetableList(), 'semester');
+        cascade.groups = renameIn(academicList('groups'), 'semester');
         cascade.offerings = await renameOfferings('semester');
         cascade.teachingAssignments = await renameTeachingAssignments('semester');
+        cascade.teacherAssignmentScopes = renameTeacherScopes('semester');
+        cascade.examThresholds = renameExamThresholds('semester');
       } else if (kind === 'subjects') {
         cascade.lectures = await renameLectures('subject');
         cascade.timetable = renameIn(timetableList(), 'subject');
@@ -14847,13 +15377,14 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
         (db().teachers || []).forEach((t) => {
           (t.assignments || []).forEach((a) => {
             if (Array.isArray(a.subjects)) {
-              a.subjects = a.subjects.map((s) => { if (s === oldName) { assignmentEntries++; return next.name; } return s; });
+              a.subjects = a.subjects.map((s) => { if (eqCI(s, oldName)) { assignmentEntries++; return next.name; } return s; });
             }
           });
         });
         cascade.teacherAssignments = assignmentEntries;
         cascade.offerings = await renameOfferings('subjectName', 'subjectId');
         cascade.teachingAssignments = await renameTeachingAssignments('subjectName', 'subjectId');
+        cascade.examThresholds = renameExamThresholds('subject');
       } else if (kind === 'shifts') {
         cascade.students = renameIn(db().students, 'shift');
         cascade.teachers = renameIn(db().teachers, 'shift');
@@ -14861,22 +15392,29 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
         cascade.timetable = renameIn(timetableList(), 'shift');
         let assignmentEntries = 0;
         (db().teachers || []).forEach((t) => {
-          (t.assignments || []).forEach((a) => { if (a.shift === oldName) { a.shift = next.name; assignmentEntries++; } });
+          (t.assignments || []).forEach((a) => { if (eqCI(a.shift, oldName)) { a.shift = next.name; assignmentEntries++; } });
         });
         cascade.teacherAssignments = assignmentEntries;
         cascade.groups = renameIn(academicList('groups'), 'shift');
         cascade.periodTemplates = renameIn(academicList('periodTemplates'), 'shift');
         cascade.offerings = await renameOfferings('shift');
         cascade.teachingAssignments = await renameTeachingAssignments('shift');
+        cascade.examThresholds = renameExamThresholds('shift');
       } else if (kind === 'rooms') {
-        cascade.timetable = renameIn(timetableList(), 'room');
+        let roomN = 0;
+        timetableList().forEach((e) => {
+          if (e.roomId === rec.id || (!e.roomId && eqCI(e.room, oldName))) { e.room = next.name; roomN++; }
+        });
+        cascade.timetable = roomN;
       } else if (kind === 'groups') {
         let n = 0;
         (db().students || []).forEach((x) => { if (x.groupId === rec.id) { x.groupName = next.name; n++; } });
         cascade.students = n;
         cascade.offerings = await renameOfferings('groupName', 'groupId');
         cascade.teachingAssignments = await renameTeachingAssignments('groupName', 'groupId');
-        cascade.timetable = renameIn(timetableList(), 'groupName');
+        let ttGroups = 0;
+        timetableList().forEach((e) => { if (e.groupId === rec.id) { e.groupName = next.name; ttGroups++; } });
+        cascade.timetable = ttGroups;
       }
       await addAudit({
         type: 'academic-rename', ...auditActor(req),
@@ -14900,11 +15438,21 @@ for (const action of ['deactivate', 'reactivate']) {
     if (!rec) return res.status(404).json({ ok: false, error: `${meta.label} not found.` });
     const target = action === 'reactivate';
     if ((rec.active !== false) === target) return res.json({ ok: true, record: rec, changed: false });
+    let forced = null;
+    if (action === 'deactivate') {
+      const deps = await activeDependants(kind, rec);
+      if (Object.keys(deps).length) {
+        const force = req.body && req.body.force === true;
+        const reason = String((req.body && req.body.reason) || '').trim();
+        if (!force || !reason) return dependantsRefusal(res, meta.label, rec.name, deps);
+        forced = { deps, reason };
+      }
+    }
     rec.active = target;
     const dependencies = await academicDependencies(kind, rec);
     await addAudit({
       type: `academic-${action}`, ...auditActor(req),
-      reason: `${meta.label} ${action}d: ${rec.name} (history preserved: ${JSON.stringify(dependencies)})`,
+      reason: `${meta.label} ${action}d: ${rec.name} (history preserved: ${JSON.stringify(dependencies)})${forced ? ` — FORCED with dependants ${JSON.stringify(forced.deps)}: ${forced.reason}` : ''}`,
     });
     store.persist();
     res.json({ ok: true, record: rec, changed: true, dependencies });
@@ -14953,7 +15501,7 @@ const semesterNumber = (s) => {
   const m = /^(\d+)/.exec(String(s || '').trim());
   return m ? Number(m[1]) : null;
 };
-const examDateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`));
+const examDateOk = (v) => isDateStr(v);
 function examEventById(id) { return examData().examEvents.find((e) => e.id === id) || null; }
 function examSlipById(id) { return examData().examSlips.find((s) => s.id === id) || null; }
 /* Threshold priority (owner 2026-12-19): HOD/Admin decides and
@@ -15017,7 +15565,7 @@ async function examEligibility(event, filter = {}) {
         attended: agg.attended, percentage: agg.percentage, threshold: decided.threshold,
         thresholdSource: decided.source, thresholdLocked: decided.locked,
         thresholdSetBy: decided.setByName,
-        eligible: agg.eligible === 0 || agg.percentage >= decided.threshold,
+        eligible: agg.eligible === 0 || stats.meetsThreshold(agg.attended, agg.eligible, decided.threshold),
       };
     }).sort((a, b) => a.subject.localeCompare(b.subject));
     const total = stats.summarise(filter.subject ? rows.filter((r) => r.lecture.subject === filter.subject) : rows, policy);
@@ -15028,7 +15576,7 @@ async function examEligibility(event, filter = {}) {
     };
     const failedSubjects = subjects.filter((s) => !s.eligible).map((s) => s.subject);
     const eligible = filter.consolidatedThreshold !== undefined && filter.consolidatedThreshold !== null
-      ? consolidated.held > 0 && consolidated.percentage >= filter.consolidatedThreshold
+      ? consolidated.held > 0 && stats.meetsThreshold(consolidated.attended, consolidated.held, filter.consolidatedThreshold)
       : subjects.length > 0 && failedSubjects.length === 0;
     return {
       studentId: student.id, studentName: student.name, collegeRoll: student.collegeRoll,
@@ -15638,7 +16186,7 @@ function examSlipPdf(slip, res) {
   const student = studentById(slip.studentId) || {};
   const doc = new PDFDocument({ size: 'A4', margin: 48 });
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="exam-slip-${slip.collegeRoll}-v${slip.version}.pdf"`);
+  res.setHeader('Content-Disposition', contentDisposition(`exam-slip-${slip.collegeRoll}-v${slip.version}.pdf`));
   doc.pipe(res);
   doc.fontSize(18).fillColor('#0f2a4a').text('Govt. Graduate College Samanabad, Faisalabad', { align: 'center' });
   doc.fontSize(13).fillColor('#0e7c7b').text('Exam Authorization Slip — RollSync', { align: 'center' });
@@ -15722,7 +16270,7 @@ app.get('/api/exam/events/:id/report.csv', ah(async (req, res) => {
     r.slipId, r.slipVersion, r.slipStatus, r.reviewStatus, r.verificationCode,
   ].map((v) => esc(exportLib.guardCell(v))).join(',')));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="exam-eligibility-${event.id}.csv"`);
+  res.setHeader('Content-Disposition', contentDisposition(`exam-eligibility-${event.id}.csv`));
   res.send(lines.join('\n'));
 }));
 app.get('/api/exam/events/:id/report.pdf', ah(async (req, res) => {
@@ -15733,7 +16281,7 @@ app.get('/api/exam/events/:id/report.pdf', ah(async (req, res) => {
   const PDFDocument = require('pdfkit');
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36 });
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="exam-eligibility-${event.id}.pdf"`);
+  res.setHeader('Content-Disposition', contentDisposition(`exam-eligibility-${event.id}.pdf`));
   doc.pipe(res);
   doc.fontSize(15).fillColor('#0f2a4a').text(`Exam Eligibility — ${event.name}`, { align: 'center' });
   doc.fontSize(10).fillColor('#333333')
@@ -15864,4 +16412,5 @@ app.monitoring = monitoring;
 // Exposed for the Phase A tests: flag/secret/cookie primitives.
 app.demoLogins = demoLogins;
 app.secretBox = secretBox;
+app._phase1 = { maybeAutoCloseLecture, autoCloseDeadline, groupsDisjoint, isDateStr, contentDisposition, applyMarkingTransition };
 app.cookieAuth = cookieAuth;

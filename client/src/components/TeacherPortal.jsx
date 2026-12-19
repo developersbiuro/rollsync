@@ -4,7 +4,7 @@ import { Modal, PaginationControls } from './ui.jsx';
 /* Perf: jsQR (~130 KB) loads only when the scanner opens. */
 let jsQRPromise = null;
 const loadJsQR = () => (jsQRPromise ||= import('jsqr').then((m) => m.default));
-import { api, DEPARTMENTS, SESSIONS, SHIFTS, PROGRAMS, DEFAULT_PROGRAM, SEMESTER_VALUES, academicLists, groupsForScope, programmesForDepartment, semestersForProgramme, semesterMaxForProgramme, fixSemesterFor } from '../api.js';
+import { api, DEPARTMENTS, SESSIONS, SHIFTS, PROGRAMS, DEFAULT_PROGRAM, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, semesterMaxForProgramme, fixSemesterFor } from '../api.js';
 const QrCard = lazy(() => import('./QrCard.jsx'));
 import LeaveLetter, { LeaveDocumentButton } from './LeaveLetter.jsx';
 import WhatsAppButton from './WhatsAppButton.jsx';
@@ -878,9 +878,9 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
 }
 
-const CSV_FIELDS = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
+const CSV_FIELDS = ['name', 'collegeRoll', 'phone', 'email', 'department', 'program', 'semester', 'session', 'shift'];
 const CSV_GC_ROLL = ['gcRoll']; // optional — new students receive it later
-const CSV_OPTIONAL = ['program', 'semester', 'group']; // optional columns — program defaults to BS-IT, semester to 7th, group names the class group
+const CSV_OPTIONAL = []; // program + semester are required (no silent defaults); there is no group column
 
 /* Bulk import with PREVIEW: rows are parsed and validated on screen first —
    duplicates (against the system and inside the file) and incomplete rows
@@ -997,7 +997,7 @@ export function CsvImport({ data, refresh, onDone }) {
   return (
     <div style={{ marginTop: 22, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <h3>Import Students from CSV</h3>
-      <p className="muted">CSV columns: <b>name, collegeRoll, phone, email, department, session, shift</b> (first row = header). Optional <b>gcRoll</b> (leave blank if not issued yet — add it later from Edit), <b>program</b> (e.g. BS-IT, ADP-CS — defaults to {DEFAULT_PROGRAM}), <b>semester</b> (1st–8th — defaults to 7th) and <b>group</b> (class group name, e.g. 1-3) columns are also accepted. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
+      <p className="muted">CSV columns: <b>name, collegeRoll, phone, email, department, program, semester, session, shift</b> (first row = header; program e.g. BS-IT and semester 1st–8th are required — no defaults are applied). Optional <b>gcRoll</b> (leave blank if not issued yet — add it later from Edit). The file is imported atomically: if any row fails, nothing is imported. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ gap: 8 }}>
         <label className="btn ghost" style={{ textAlign: 'center', margin: 0, display: 'inline-block' }}>
@@ -1024,11 +1024,11 @@ export function CsvImport({ data, refresh, onDone }) {
         <div style={{ marginTop: 12 }}>
           <p><b>{readyCount}</b> row(s) ready to import, <b>{badCount}</b> row(s) with errors (these will be skipped).</p>
           <div style={{ maxHeight: 320, overflow: 'auto' }}>
-            <table><thead><tr><th>Row</th><th>Name</th><th>College Roll</th><th>GC Roll</th><th>Email</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Group</th><th>Status</th></tr></thead>
+            <table><thead><tr><th>Row</th><th>Name</th><th>College Roll</th><th>GC Roll</th><th>Email</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Status</th></tr></thead>
               <tbody>{preview.map((p) => (
                 <tr key={p.row} style={p.ok ? {} : { background: '#fef2f2' }}>
                   <td>{p.row}</td><td>{p.values.name}</td><td>{p.values.collegeRoll}</td><td>{p.values.gcRoll || '—'}</td><td>{p.values.email}</td>
-                  <td>{p.values.department}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td><td>{p.values.group || '—'}</td>
+                  <td>{p.values.department}</td><td>{p.values.program}</td><td>{p.values.semester}</td><td>{p.values.session}</td><td>{p.values.shift}</td>
                   <td>{p.ok ? <span className="chip present">Ready</span> : <span className="chip absent">{p.error}</span>}</td>
                 </tr>))}
               </tbody></table>
@@ -1055,7 +1055,6 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
     name: student.name || '', collegeRoll: student.collegeRoll || '', gcRoll: student.gcRoll || '',
     phone: formatPkPhone(student.phone), email: student.email || '', department: student.department || '', program: student.program || DEFAULT_PROGRAM,
     semester: student.semester || '7th', session: student.session || '', shift: student.shift || '',
-    groupId: student.groupId || '',
     active: student.active !== false,
   });
   const [err, setErr] = useState('');
@@ -1142,16 +1141,6 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
             <select value={form.shift} onChange={(e) => set('shift', e.target.value)} required>
               <option value="">Select…</option>
               {academicLists(data).shifts.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
-          </div>
-          <div>
-            <label>Class Group</label>
-            <select value={form.groupId} onChange={(e) => set('groupId', e.target.value)}>
-              <option value="">No group (whole class)</option>
-              {groupsForScope(data, form).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              {student.groupId && !groupsForScope(data, form).some((g) => g.id === student.groupId) && (
-                <option value={student.groupId}>{student.groupName || student.groupId} (current)</option>
-              )}
             </select>
           </div>
           {canChangeStatus && (
@@ -1476,15 +1465,6 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
               <select value={form.shift} onChange={(e) => set('shift', e.target.value)} required>
                 <option value="">Select…</option>
                 {academicLists(data).shifts.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </div>
-          )}
-          {kind === 'student' && (
-            <div>
-              <label>Class Group (optional)</label>
-              <select value={form.groupId} onChange={(e) => set('groupId', e.target.value)}>
-                <option value="">No group (whole class)</option>
-                {groupsForScope(data, form).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
             </div>
           )}

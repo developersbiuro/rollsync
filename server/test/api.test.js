@@ -1436,7 +1436,7 @@ test('phase3 academic structure: CRUD, duplicate rejection, deactivate-instead-o
   // lectures depending on it — deactivation succeeds, reports the
   // dependencies, keeps every record, and there is NO delete route.
   const cs = boot.json.academic.departments.find((d) => d.name === 'Computer Science');
-  const deact = await req('POST', `/api/academic/departments/${cs.id}/deactivate`, { token: tokens.admin, body: {} });
+  const deact = await req('POST', `/api/academic/departments/${cs.id}/deactivate`, { token: tokens.admin, body: { force: true, reason: 'test deactivation with dependants' } });
   assert.equal(deact.status, 200, JSON.stringify(deact.json));
   assert.equal(deact.json.record.active, false);
   assert.ok(deact.json.dependencies.students >= 2, 'students depending on the department are reported');
@@ -2254,17 +2254,16 @@ test('phase6 csv import: template download, exact imported/duplicate/failed coun
   assert.equal((await req('GET', '/api/students/import-template', { token: tokens.student })).status, 403);
   // Mixed file: 1 valid, 1 duplicate of an existing student, 1 repeat inside the file, 1 missing a field
   const rows = [
-    { name: 'Csv Count One', collegeRoll: '239201', gcRoll: '113921', phone: '0300-1111111', email: 's239201@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Dup Existing', collegeRoll: '232838', gcRoll: '113536', phone: '0300-2222222', email: 's232838@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Dup In File', collegeRoll: '239201', gcRoll: '113921', phone: '0300-3333333', email: 's239201@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
-    { name: 'Csv Missing Phone', collegeRoll: '239202', gcRoll: '113922', phone: '', email: 's239202@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Count One', collegeRoll: '239201', gcRoll: '113921', phone: '0300-1111111', email: 's239201@example.com', department: SCOPE.department, program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Dup Existing', collegeRoll: '232838', gcRoll: '113536', phone: '0300-2222222', email: 's232838@example.com', department: SCOPE.department, program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Dup In File', collegeRoll: '239201', gcRoll: '113921', phone: '0300-3333333', email: 's239201@example.com', department: SCOPE.department, program: 'BS-IT', semester: '7th', session: SCOPE.session, shift: SCOPE.shift },
+    { name: 'Csv Missing Phone', collegeRoll: '239202', gcRoll: '113922', phone: '', email: 's239202@example.com', department: SCOPE.department, session: SCOPE.session, shift: SCOPE.shift, program: 'BS-IT', semester: '7th' },
   ];
   const r = await req('POST', '/api/students/bulk', { token: tokens.admin, body: { students: rows } });
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.imported, 1, 'exactly one valid row imports');
+  assert.equal(r.json.imported, 0, 'atomic import: mixed file imports none');
   assert.equal(r.json.duplicates, 2, 'existing + in-file duplicates counted separately');
   assert.equal(r.json.failed, 1, 'the incomplete row counts as failed');
-  assert.equal(r.json.skipped, 3);
+  assert.equal(r.json.skipped, 4);
   // Error report: exactly the rejected rows, with file row numbers (header = row 1) and reasons
   const rejected = r.json.results.filter((x) => !x.ok).map((x, i) => ({ row: [3, 4, 5][i], values: rows[[1, 2, 3][i]], error: x.error }));
   const rep = await req('POST', '/api/students/import-error-report', { token: tokens.admin, body: { rows: rejected } });
@@ -3078,7 +3077,7 @@ test('phase7 cascade strict + relationships: complete seeding, unassigned progra
   assert.equal(tempDept.status, 200, JSON.stringify(tempDept.json));
   const tempProg = await req('POST', '/api/academic/programmes', { ...ADM, body: { name: 'BS Temp Probe', department: 'Temp Dept Probe' } });
   assert.equal(tempProg.status, 200, JSON.stringify(tempProg.json));
-  const deactivate = await req('POST', `/api/academic/departments/${tempDept.json.record.id}/deactivate`, { ...ADM, body: {} });
+  const deactivate = await req('POST', `/api/academic/departments/${tempDept.json.record.id}/deactivate`, { ...ADM, body: { force: true, reason: 'test' } });
   assert.equal(deactivate.status, 200, JSON.stringify(deactivate.json));
   const childOfInactive = await req('POST', '/api/students', { ...ADM, body: stu({ collegeRoll: '239973', gcRoll: '119973', department: 'Temp Dept Probe', program: 'BS Temp Probe' }) });
   assert.equal(childOfInactive.status, 400, 'a student cannot be saved under a deactivated department');

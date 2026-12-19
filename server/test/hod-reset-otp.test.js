@@ -311,8 +311,11 @@ test('registration email: required + validated for student, teacher, HOD and CSV
       { ...studentBody, name: 'Bulk Bad Email', collegeRoll: '910004', gcRoll: '910104', email: 'nope' },
     ] },
   });
-  assert.equal(bulk.status, 200);
-  assert.equal(bulk.json.imported, 1);
+  assert.equal(bulk.json.imported, 0, 'atomic import');
+  const bulkOk = await req('POST', '/api/students/bulk', { token, body: { students: [
+    { ...studentBody, name: 'Bulk Email', collegeRoll: '910003', gcRoll: '910103', email: 'bulk@example.com' },
+  ] } });
+  assert.equal(bulkOk.json.imported, 1);
   assert.match(bulk.json.results[0].error, /email/);
   assert.match(bulk.json.results[2].error, /Invalid email/);
   const tpl = await req('GET', '/api/students/import-template', { token });

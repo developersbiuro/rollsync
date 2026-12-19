@@ -44,9 +44,13 @@ test('GC Roll optional: register, CSV, edit later, activation paths', async () =
     { name: 'Csv Two', collegeRoll: '930007', gcRoll: '930107', phone: '0300-9300007', email: 'csv2@example.com', ...SCOPE },
     { name: 'Csv Three', collegeRoll: '930008', gcRoll: '930107', phone: '0300-9300008', email: 'csv3@example.com', ...SCOPE },
   ] } });
-  assert.equal(bulk.status, 200, JSON.stringify(bulk.json));
-  assert.equal(bulk.json.imported, 2);
+  assert.equal(bulk.json.imported, 0, 'atomic import: one bad row imports none');
   assert.equal(bulk.json.results[2].ok, false);
+  const bulk2 = await req('POST', '/api/students/bulk', { token: admin, body: { students: [
+    { name: 'Csv One', collegeRoll: '930006', phone: '0300-9300006', email: 'csv1@example.com', ...SCOPE },
+    { name: 'Csv Two', collegeRoll: '930007', gcRoll: '930107', phone: '0300-9300007', email: 'csv2@example.com', ...SCOPE },
+  ] } });
+  assert.equal(bulk2.json.imported, 2, JSON.stringify(bulk2.json));
 
   // Activation with empty GC Roll must NOT match an empty record.
   const actEmpty = await req('POST', '/api/auth/student-activate', { body: { collegeRoll: '930001', gcRoll: '', newPassword: 'NewPass#1' } });

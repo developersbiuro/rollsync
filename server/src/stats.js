@@ -38,6 +38,16 @@ function policyOf(db) {
 function pct(attended, eligible) {
   return eligible ? Math.round((attended / eligible) * 1000) / 10 : 0;
 }
+/* A7: threshold decisions use the EXACT ratio, never the rounded
+   display percentage (74.96% displays as 75.0 but is below 75).
+   Exactly at the threshold meets it (75% is NOT a defaulter). */
+function meetsThreshold(attended, eligible, threshold) {
+  if (!eligible) return false;
+  const t = Number(threshold);
+  if (!Number.isFinite(t)) return false;
+  return Number(attended) * 10000 >= Math.round(t * 100) * Number(eligible);
+}
+const belowThreshold = (attended, eligible, threshold) => eligible > 0 && !meetsThreshold(attended, eligible, threshold);
 
 const scopeKey = (x) => `${x.department}|${x.session}|${x.shift}`;
 /* Phase 10C exact class scope: legacy lectures (no programme/semester/
@@ -103,6 +113,11 @@ function isEligible(idx, student, lecture) {
   const leaveSet = idx.leaveDates.get(student.id);
   if (leaveSet && leaveSet.has(lecture.date)) return false;
   if (student.deactivatedAt && lecture.date > String(student.deactivatedAt).slice(0, 10)) return false;
+  /* B3: lectures inside a past deactivation period never re-enter the
+     denominator after reactivation. */
+  for (const p of student.deactivationPeriods || []) {
+    if (p && p.from && lecture.date > p.from && (!p.to || lecture.date < p.to)) return false;
+  }
   return true;
 }
 
@@ -410,7 +425,7 @@ function runReportQuery(db, filters = {}, actorTeacherId = null) {
       present: totalsAgg.present, late: totalsAgg.late, absent: totalsAgg.absent,
       leave: totalsAgg.leave, notMarked: totalsAgg.notMarked,
       eligible: totalsAgg.eligible, percentage: totalsAgg.percentage,
-      defaulters: summary.filter((s) => s.eligible > 0 && s.percentage < threshold).length,
+      defaulters: summary.filter((s) => belowThreshold(s.attended, s.eligible, threshold)).length,
     },
     threshold,
     policy,
@@ -480,7 +495,7 @@ function classWiseAttendance(db, { threshold = 75, studentVisible = null, subjec
         b.lectureIds.push(r.lecture.id);
       });
       const agg = countsAgg(mine, policy);
-      if (agg.eligible > 0 && agg.percentage < threshold) cls.defaulters++;
+      if (belowThreshold(agg.attended, agg.eligible, threshold)) cls.defaulters++;
       bySubject.forEach((b, subject) => {
         if (!cls.subjects.has(subject)) {
           cls.subjects.set(subject, { subject, code: codeOf(subject, s.department), lectureIds: new Set(), counts: emptyCounts(), defaulters: 0 });
@@ -489,7 +504,7 @@ function classWiseAttendance(db, { threshold = 75, studentVisible = null, subjec
         b.lectureIds.forEach((id) => e.lectureIds.add(id));
         ['present', 'late', 'absent', 'leave', 'notMarked', 'eligible'].forEach((k) => { e.counts[k] += b.counts[k]; });
         const sagg = countsAgg(b.counts, policy);
-        if (sagg.eligible > 0 && sagg.percentage < threshold) e.defaulters++;
+        if (belowThreshold(sagg.attended, sagg.eligible, threshold)) e.defaulters++;
       });
     });
   const out = [...classes.values()].map((cls) => {
@@ -560,7 +575,7 @@ function teacherWiseAttendance(db, { threshold = 75, teacherVisible = null, idx:
     });
     perEntry.forEach((b, key) => {
       const agg = countsAgg(b.counts, policy);
-      if (agg.eligible > 0 && agg.percentage < threshold) {
+      if (belowThreshold(agg.attended, agg.eligible, threshold)) {
         teachers.get(b.teacherId).entries.get(key).defaulters++;
       }
     });
@@ -588,4 +603,4 @@ function teacherWiseAttendance(db, { threshold = 75, teacherVisible = null, idx:
   return { threshold, teachers: out };
 }
 
-module.exports = { pct, scopeKey, sameScope, eachDate, buildIndex, isEligible, studentRows, makeRowIndex, studentRowsIndexed, summarise, studentStats, runReportQuery, policyOf, classWiseAttendance, teacherWiseAttendance };
+module.exports = { pct, meetsThreshold, belowThreshold, scopeKey, sameScope, eachDate, buildIndex, isEligible, studentRows, makeRowIndex, studentRowsIndexed, summarise, studentStats, runReportQuery, policyOf, classWiseAttendance, teacherWiseAttendance };
