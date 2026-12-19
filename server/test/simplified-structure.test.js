@@ -44,7 +44,7 @@ test('sidebar has no Subject Offerings / Teaching Assignments; Academics is Setu
   const appJsx = fs.readFileSync(path.join(__dirname, '../../client/src/App.jsx'), 'utf8');
   assert.ok(!appJsx.includes("label: 'Subject Offerings'"), 'offerings removed from nav');
   assert.ok(!appJsx.includes("label: 'Teaching Assignments'"), 'assignments removed from nav');
-  for (const label of ['Academic Sessions & Semesters', 'Subject Catalogue', 'Timetable & Classrooms', 'Student Promotion', 'QR Cards (Fallback)']) {
+  for (const label of ['Departments, Programs & Semesters', 'Subject Catalogue', 'Timetable & Classrooms', 'Student Promotion', 'QR Cards (Fallback)']) {
     assert.ok(appJsx.includes(`label: '${label}'`), `${label} still in nav`);
   }
 });

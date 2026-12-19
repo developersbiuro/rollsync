@@ -519,12 +519,14 @@ export function Dashboard({ data, teacher = null, goTo }) {
    close, after confirmation). Closed lectures reopen only by the
    Super Admin, with a reason; Cancel needs a reason too. Both are
    audit-logged by the server. */
-function LifecycleLectures({ teacher = null, data = null }) {
+function LifecycleLectures({ teacher = null, data = null, admin = null }) {
   const [rows, setRows] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const isAdmin = !teacher;
+  const isHod = !!(admin && admin.role === 'hod'); // owner: HOD sees only his own lectures
+  const [lecScope, setLecScope] = useState(null);
   /* Phase 7 (C19c): server-backed lecture filters. */
   const [fDate, setFDate] = useState('');
   const [fStatus, setFStatus] = useState('');
@@ -556,12 +558,12 @@ function LifecycleLectures({ teacher = null, data = null }) {
       if (isAdmin && fDept) p.set('department', fDept);
       if (isAdmin && fSession) p.set('session', fSession);
       if (isAdmin && fShift) p.set('shift', fShift);
-      if (isAdmin && fTeacher) p.set('teacherId', fTeacher);
+      if (isAdmin && !isHod && fTeacher) p.set('teacherId', fTeacher);
       p.set('page', String(lecPage)); p.set('pageSize', String(lecPageSize));
       p.set('sort', lecSort); p.set('order', lecOrder);
       const qs = p.toString();
       const r = await api.get(`/api/lectures/mine${qs ? `?${qs}` : ''}`);
-      setRows(r.lectures); if (r.summary) setLecSummary(r.summary);
+      setRows(r.lectures); if (r.summary) setLecSummary(r.summary); if (r.scope) setLecScope(r.scope);
       setLecTotal(r.total != null ? r.total : (r.lectures || []).length);
     } catch (ex) { setErr(ex.message); setRows([]); }
   }
@@ -698,8 +700,9 @@ function LifecycleLectures({ teacher = null, data = null }) {
   const subjectLabel = (l) => (l.subjectCode && l.subjectCode !== l.subject ? `${l.subjectCode} — ${l.subject}` : l.subject);
   return (
     <div className="card" style={{ marginBottom: 16 }}>
-      <h3>{teacher ? 'My Teaching Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
-      <p className="muted">Your lectures in order — <b>1st Lecture, 2nd Lecture, 3rd Lecture…</b> within Morning and Evening, with period number and time. Open a lecture when the class starts — attendance can only be marked while it is Open — and Close it when the class ends.</p>
+      <h3>{teacher || isHod ? 'My Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
+      <p className="muted">{isHod ? 'Only your own lectures are shown here — no other teacher\'s lectures. ' : ''}Your lectures in order — <b>1st Lecture, 2nd Lecture, 3rd Lecture…</b> within Morning and Evening, with period number and time. Open a lecture when the class starts — attendance can only be marked while it is Open — and Close it when the class ends.</p>
+      {isHod && lecScope && !lecScope.linked && <div className="error">Your HOD account is not linked to a teacher record yet, so no lectures can be shown. Ask the Super Admin to link your teacher record in HOD Management.</div>}
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
       {teacher && lecSummary && (
@@ -740,18 +743,18 @@ function LifecycleLectures({ teacher = null, data = null }) {
               <option value="">All Shifts</option>
               {academicLists(data).shifts.map((s) => <option key={s} value={s}>{s}</option>)}
             </select></div>
-          <div><label>Teacher</label>
+          {!isHod && <div><label>Teacher</label>
             <select value={fTeacher} onChange={(e) => setFTeacher(e.target.value)}>
               <option value="">All Teachers</option>
               {lecTeachers.map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
-            </select></div>
+            </select></div>}
         </>)}
       </div>
       {rows === null ? <p className="muted">Loading…</p> : grouped.map((g) => (
         <div key={`${g.date}|${g.shift}`} style={{ marginTop: 14 }}>
           <h4 style={{ margin: '0 0 6px' }}>{g.shift ? `${g.shift} — ` : ''}{g.date}</h4>
           <div className="tbl-wrap">
-            <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th>{isAdmin && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
+            <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th>{isAdmin && !isHod && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
               <tbody>{g.lectures.map((l, i) => (
                 <tr key={l.id}>
                   <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
@@ -759,7 +762,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
                   <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
                   <td>{l.department}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
                   <td>{l.room || '—'}</td>
-                  {isAdmin && <td>{l.teacherName}</td>}
+                  {isAdmin && !isHod && <td>{l.teacherName}</td>}
                   <td>{l.marked}/{l.total}</td>
                   <td><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
@@ -769,7 +772,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
                     {l.status === 'Closed' && (isAdmin || (l.reopenDeadline && l.reopenDeadline.canReopenToday)) && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
-                    {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && (
+                    {isAdmin && !isHod && (l.status === 'Scheduled' || l.status === 'Open') && (
                       <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6, alignItems: 'center' }}>
                         <select value={reassignTo[l.id] || ''} onChange={(e) => setReassignTo((m) => ({ ...m, [l.id]: e.target.value }))} aria-label="New teacher for this lecture">
                           <option value="">Reassign to…</option>
@@ -803,7 +806,7 @@ function LifecycleLectures({ teacher = null, data = null }) {
 /* ------------------------------ Lectures ------------------------------ */
 /* Read-only lecture list for one date (from the real register data).
    Teachers see only their own lectures; the Super Admin sees all. */
-export function LecturesView({ teacher = null, data = null }) {
+export function LecturesView({ teacher = null, data = null, admin = null }) {
   const [date, setDate] = useState(todayLocal());
   const [lectures, setLectures] = useState(null);
   useEffect(() => {
@@ -817,7 +820,7 @@ export function LecturesView({ teacher = null, data = null }) {
   const rows = (lectures || []).map((l) => ({ ...l, ...lectureProgress(l) }));
   return (
     <div>
-      <LifecycleLectures teacher={teacher} data={data} />
+      <LifecycleLectures teacher={teacher} data={data} admin={admin} />
       {teacher && (
         <Suspense fallback={<div className="card">Loading attendance…</div>}>
           {/* Owner 2026-12-19: Digital Check-in + Dynamic QR merged

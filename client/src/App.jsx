@@ -54,12 +54,11 @@ const NAV = {
      navigation only — their routes/data are preserved. */
   admin: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'faculty', tab: 'faculty', label: 'Departments & Programs', icon: 'cap', group: 'People Management' },
     { id: 'students', tab: 'students', label: 'Student Management', icon: 'userPlus', group: 'People Management' },
     { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'People Management' },
     { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'People Management' },
     { id: 'subjects', tab: 'subjects', label: 'Subject Catalogue', icon: 'book', group: 'Academic Management' },
-    { id: 'academic', tab: 'academic', label: 'Academic Sessions & Semesters', icon: 'sliders', group: 'Academic Management' },
+    { id: 'academic', tab: 'academic', label: 'Departments, Programs & Semesters', icon: 'cap', group: 'Academic Management' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable & Classrooms', icon: 'calendar', group: 'Academic Management' },
     { id: 'promotion', tab: 'promotion', label: 'Student Promotion', icon: 'cap', group: 'Academic Management' },
     { id: 'examination', tab: 'examination', label: 'Examination Management', icon: 'file', group: 'Academic Management' },
@@ -371,7 +370,8 @@ export default function App() {
       const items = (NAV[session.type] || []).filter((item) => item.id !== 'hods'
         || (session.type === 'admin' && session.admin && session.admin.role === 'superadmin'));
       const alias = session.type === 'student'
-        ? { subjects: 'academics', semester: 'academics', apply: 'leave', myleaves: 'leave', leaves: 'leave', news: 'announcements', 'digital-checkin': 'checkin', 'scan-qr': 'checkin', card: 'profile' } : {};
+        ? { subjects: 'academics', semester: 'academics', apply: 'leave', myleaves: 'leave', leaves: 'leave', news: 'announcements', 'digital-checkin': 'checkin', 'scan-qr': 'checkin', card: 'profile' }
+        : session.type === 'admin' ? { faculty: 'academic' } : {};
       const routeId = route ? (alias[route.id] || route.id) : null;
       const item = route && route.role === session.type
         ? (routeId === 'checkin' ? { id: 'checkin', tab: 'digital-checkin' } : items.find((i) => i.id === routeId)) : null;
@@ -511,7 +511,7 @@ export default function App() {
       dashboard: session.type === 'student' ? null : '/api/dashboard/home',
       teachers: '/api/admin/teachers', hods: '/api/admins',
       offerings: '/api/offerings', teaching: '/api/teaching-assignments',
-      timetable: '/api/timetable', news: '/api/news', announcements: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', faculty: '/api/faculties',
+      timetable: '/api/timetable', news: '/api/news', announcements: '/api/news', leaves: '/api/leaves', corrections: '/api/disputes', notifications: '/api/notifications?limit=50', audit: '/api/audit?limit=200&offset=0', records: '/api/reports/query', academic: '/api/faculties',
       'teacher-attendance': '/api/teacher-attendance', settings: '/api/settings',
       lectures: '/api/lectures/mine',
       academics: '/api/student/academics', security: session.type === 'student' ? '/api/digital-attendance/my-device' : '/api/auth/security',

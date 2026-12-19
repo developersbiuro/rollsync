@@ -1991,10 +1991,10 @@ function HodManagement({ data }) {
   const [requests, setRequests] = useState([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '', email: '' });
+  const [form, setForm] = useState({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '' });
   const [newPw, setNewPw] = useState({});
   const [editId, setEditId] = useState('');
-  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '', email: '' });
+  const [editForm, setEditForm] = useState({ name: '', department: '', phone: '', email: '', teacherId: '' });
   const [issued, setIssued] = useState(null); // { code, name, loginId, expiresAt } — shown once
   const departments = academicLists(data).departments;
 
@@ -2013,7 +2013,7 @@ function HodManagement({ data }) {
     try {
       const r = await api.post('/api/admins', form);
       setMsg(`HOD account created for ${r.admin.name} (${r.admin.loginId}) — he/she signs in with the initial password and must set a new one at first login.`);
-      setForm({ name: '', loginId: '', department: '', password: '', phone: '', email: '' });
+      setForm({ name: '', loginId: '', department: '', password: '', phone: '', email: '', teacherId: '' });
       load();
     } catch (ex) { setErr(ex.message); }
   }
@@ -2054,7 +2054,7 @@ function HodManagement({ data }) {
   }
   function startEdit(a) {
     setEditId(a.id);
-    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '' });
+    setEditForm({ name: a.name, department: a.department || '', phone: formatPkPhone(a.phone), email: a.email || '', teacherId: a.teacherId || '' });
     setMsg(''); setErr('');
   }
   async function saveEdit(a) {
@@ -2094,7 +2094,7 @@ function HodManagement({ data }) {
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <div className="tbl-wrap">
-          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Email (reset OTP)</th><th>Phone</th><th>Home Department</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
+          <table><thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Email (reset OTP)</th><th>Phone</th><th>Home Department</th><th>Linked Teacher</th><th>Status</th><th>Last Login</th><th>Reset Password</th><th>Actions</th></tr></thead>
             <tbody>{(admins || []).map((a) => (
               <React.Fragment key={a.id}>
                 <tr>
@@ -2103,6 +2103,7 @@ function HodManagement({ data }) {
                   <td>{a.email || '—'}</td>
                   <td>{formatPkPhone(a.phone) || '—'}</td>
                   <td>{a.department || '—'}</td>
+                  <td>{a.teacherId || <span className="muted">Auto (email/name)</span>}</td>
                   <td>{a.active === false ? <span style={{ color: 'var(--red, #c0392b)' }}><b>Deactivated</b></span> : <span style={{ color: 'var(--green, #1e8449)' }}><b>Active</b></span>}</td>
                   <td>{a.lastLogin ? new Date(a.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
                   <td>{a.role === 'superadmin' ? <span className="muted">—</span> : (
@@ -2134,6 +2135,11 @@ function HodManagement({ data }) {
                         <input type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} placeholder="e.g. hod@example.com" required /></div>
                       <div><label>Phone (optional)</label>
                         <PhoneInput value={editForm.phone} onChange={(v) => setEditForm((f) => ({ ...f, phone: v }))} /></div>
+                      <div><label>Linked Teacher (own lectures/timetable)</label>
+                        <select value={editForm.teacherId} onChange={(e) => setEditForm((f) => ({ ...f, teacherId: e.target.value }))}>
+                          <option value="">Auto-match by email / phone / name</option>
+                          {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
+                        </select></div>
                       <button className="btn small amber" onClick={() => saveEdit(a)}>Save</button>
                       <button className="btn small ghost" onClick={() => setEditId('')}>Cancel</button>
                     </div>
@@ -2165,6 +2171,11 @@ function HodManagement({ data }) {
               <input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="e.g. hod@example.com" required /></div>
             <div><label>Phone (optional)</label>
               <PhoneInput value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} /></div>
+            <div><label>Linked Teacher (own lectures/timetable)</label>
+              <select value={form.teacherId} onChange={(e) => setForm((f) => ({ ...f, teacherId: e.target.value }))}>
+                <option value="">Auto-match by email / phone / name</option>
+                {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
+              </select></div>
             <button className="btn amber">Add HOD</button>
           </div>
         </form>
@@ -2426,7 +2437,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {(tab === 'students' || tab === 'register') && <Register data={data} refresh={refresh} role="admin" preset={preset} />}
       {tab === 'subjects' && <SubjectCatalogue refresh={refresh} />}
       {tab === 'promotion' && <StudentPromotionPage data={data} refresh={refresh} />}
-      {tab === 'lectures' && <LecturesView data={data} />}
+      {tab === 'lectures' && <LecturesView data={data} admin={admin} />}
       {tab === 'timetable' && (<><TimetableManagement data={data} /><TimetableBuilder data={data} /><HolidaysCard /></>)}
       {tab === 'examination' && <AdminExamination data={data} />}
       {tab === 'teacher-attendance' && <TeacherAttendanceSection />}
@@ -2437,7 +2448,6 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'leaves' && (<><AdminTeacherLeaveQueue data={data} /><Leaves approverName="Super Admin" isAdmin data={data} /></>)}
       {tab === 'academic' && (<><AcademicStructure data={data} refresh={refresh} /><FacultiesCard data={data} refresh={refresh} /></>)}
       {tab === 'settings' && <Settings onReset={resetDemo} msg={msg} data={data} refresh={refresh} />}
-      {tab === 'faculty' && (<><FacultiesCard data={data} refresh={refresh} /><AcademicStructure data={data} refresh={refresh} /></>)}
       {tab === 'corrections' && <AttendanceCorrections />}
       {tab === 'records' && <AttendanceRecords />}
       {tab === 'notifications' && <NotificationsPage />}

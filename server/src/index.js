@@ -1070,6 +1070,44 @@ function adminById(id) {
   return (db().admins || []).find((x) => x.id === id) || null;
 }
 
+/* Owner 2026-12-19: an HOD who also teaches sees ONLY his own
+   lectures/timetable (Super Admin sees all; HOD stays college-wide
+   admin everywhere else). The HOD admin record links to his teacher
+   record: explicit teacherId first (Super Admin sets it in HOD
+   Management), else a UNIQUE match on email, phone, or name
+   (titles like Prof./Dr. ignored). No unique match = no linked
+   teacher, so his lecture/timetable lists are honestly empty —
+   never another teacher's. */
+function normPersonName(n) {
+  return String(n || '').toLowerCase().replace(/\b(prof|professor|dr|mr|mrs|ms|miss|sir|madam)\b\.?/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+}
+function hodLinkedTeacherId(record) {
+  if (!record || record.role !== 'hod') return null;
+  const teachers = (db().teachers || []).filter((t) => t.active !== false);
+  if (record.teacherId) {
+    const hit = teachers.find((t) => eqCI(t.teacherId, record.teacherId));
+    if (hit) return hit.teacherId;
+  }
+  const unique = (list) => (list.length === 1 ? list[0].teacherId : null);
+  if (record.email) { const r = unique(teachers.filter((t) => t.email && eqCI(t.email, record.email))); if (r) return r; }
+  const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^92/, '0');
+  if (record.phone) { const r = unique(teachers.filter((t) => t.phone && digits(t.phone) === digits(record.phone))); if (r) return r; }
+  const nm = normPersonName(record.name);
+  if (nm) { const r = unique(teachers.filter((t) => normPersonName(t.name) === nm)); if (r) return r; }
+  return null;
+}
+const isHodActor = (req) => !!(req.actor && req.actor.role === 'admin' && req.actor.record && req.actor.record.role === 'hod');
+/* Forced own-teacher scope: teacher = himself, HOD = linked teacher
+   (sentinel when unlinked so nothing leaks), Super Admin = null (all,
+   may still filter by ?teacherId=). */
+function ownTeacherScope(req) {
+  if (!req.actor) return null;
+  if (req.actor.role === 'teacher') return req.actor.id;
+  if (isHodActor(req)) return hodLinkedTeacherId(req.actor.record) || '__no_linked_teacher__';
+  return null;
+}
+
 /* Phase 2 security (DP-B): email-OTP MFA helpers (owner 2026-12-11:
    no authenticator app — the second factor is a 6-digit OTP emailed
    to the account's address; mfa.js holds the primitives, mailer.js
@@ -3990,8 +4028,13 @@ app.post('/api/admins', async (req, res) => {
   if (!hodEmail) return res.status(400).json({ ok: false, error: 'Missing field: email — the HOD email is required for password-reset OTP.' });
   if (!mfa.isValidEmail(hodEmail)) return res.status(400).json({ ok: false, error: 'Email address does not look valid.' });
   const initialSecret = String(b.password);
+  const linkedTeacherId = String(b.teacherId || '').trim();
+  if (linkedTeacherId && !(db().teachers || []).some((t) => eqCI(t.teacherId, linkedTeacherId))) {
+    return res.status(400).json({ ok: false, error: 'Linked teacher not found — choose an existing teacher record or leave it blank.' });
+  }
   const a = {
     id: loginId, loginId, name, role: 'hod', department, phone: hodPhone, email: hodEmail,
+    teacherId: linkedTeacherId ? (db().teachers.find((t) => eqCI(t.teacherId, linkedTeacherId)) || {}).teacherId : null,
     password: hashPassword(initialSecret),
     active: true, mustChangePassword: true,
     createdAt: new Date().toISOString(), lastLogin: null,
@@ -4029,6 +4072,14 @@ app.put('/api/admins/:id', async (req, res) => {
     const canon = rawPhone ? canonicalPkPhone(rawPhone) : '';
     if (rawPhone && !canon) return res.status(400).json({ ok: false, error: PHONE_ERROR });
     if (canon !== String(t.phone || '')) { t.phone = canon; changed.push('phone'); }
+  }
+  if (b.teacherId !== undefined) {
+    const tid = String(b.teacherId || '').trim();
+    if (tid && !(db().teachers || []).some((t) => eqCI(t.teacherId, tid))) {
+      return res.status(400).json({ ok: false, error: 'Linked teacher not found — choose an existing teacher record or leave it blank.' });
+    }
+    const resolved = tid ? (db().teachers.find((t) => eqCI(t.teacherId, tid)) || {}).teacherId : null;
+    if (resolved !== (t.teacherId || null)) { t.teacherId = resolved; changed.push('linked teacher'); }
   }
   if (b.email !== undefined) {
     const email = String(b.email || '').trim().toLowerCase();
@@ -5566,13 +5617,16 @@ app.get('/api/timetable', ah(async (req, res) => {
   /* Phase 6: optional exact-match filters — the weekly grid views
      (by teacher / by class) read their slice through these. */
   const q = req.query || {};
+  const hodOwn = ownTeacherScope(req); // HOD: own timetable only (owner 2026-12-19)
   let list = timetableList();
+  if (hodOwn) list = list.filter((e) => e.teacherId === hodOwn);
   for (const f of ['teacherId', 'department', 'programme', 'session', 'semester', 'shift']) {
     if (q[f]) list = list.filter((e) => String(e[f] || '') === String(q[f]));
   }
-  const approvalQueue = timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'pending');
+  const approvalQueue = timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'pending' && (!hodOwn || e.teacherId === hodOwn));
   res.json({ ok: true, timetable: list, publications: timetablePublications().slice(-20).reverse(),
-    draftCount: timetableList().filter((e) => e.active !== false && !entryPublished(e)).length,
+    scope: { hodOwnOnly: isHodActor(req), teacherId: hodOwn },
+    draftCount: timetableList().filter((e) => e.active !== false && !entryPublished(e) && (!hodOwn || e.teacherId === hodOwn)).length,
     approvalRequired: timetableApprovalRequired(),
     approvalQueue: { pending: approvalQueue, pendingCount: approvalQueue.length,
       approvedCount: timetableList().filter((e) => e.active !== false && e.status === 'draft' && e.approvalStatus === 'approved').length,
@@ -5595,7 +5649,8 @@ app.get('/api/timetable/mine', ah(async (req, res) => {
       && same(e.semester, st.semester) && same(e.shift, st.shift)
       && (!e.groupId || e.groupId === st.groupId));
   } else if (req.actor.role === 'admin') {
-    list = published;
+    const hodOwn = ownTeacherScope(req);
+    list = hodOwn ? published.filter((e) => e.teacherId === hodOwn) : published;
   }
   const order = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 7 };
   /* Period fix (owner 2026-12-19): entries saved without a period
@@ -6045,6 +6100,26 @@ function ttSemesterSheet(entries, meta) {
   }
   const rows = [...rowMap.values()].sort((a, b) => `${a.programme}`.localeCompare(`${b.programme}`))
     .map((r) => ({ ...r, room: Object.entries(r.rooms).sort((x, y) => y[1] - x[1])[0]?.[0] || '', rooms: undefined }));
+  /* Official sheet (owner spec): SUBJECT rows x period columns.
+     One row per subject+teacher+class; cells carry the day so the
+     Mon-Sat day selector can filter without another request. */
+  const subjMap = new Map();
+  for (const e of entries) {
+    const k = [e.subjectCode || e.subject, e.subject, e.teacherId, e.department, e.programme].join('|');
+    if (!subjMap.has(k)) {
+      const subj = (db().subjects || []).find((x) => (e.subjectId && x.id === e.subjectId) || x.name === e.subject) || {};
+      subjMap.set(k, { subject: e.subject, subjectCode: e.subjectCode || subj.code || e.subject,
+        creditHours: subj.creditHours ?? null, lectureType: e.lectureType || 'Theory',
+        teacherId: e.teacherId, teacherName: e.teacherName || e.teacherId,
+        department: e.department, programme: e.programme, room: e.room || '', cells: {} });
+    }
+    const row = subjMap.get(k);
+    const per = periodOf(e);
+    const ck = per === null ? 'custom' : String(per);
+    if (!row.cells[ck]) row.cells[ck] = [];
+    row.cells[ck].push({ entryId: e.id, day: e.day, room: e.room || '', startTime: e.startTime, endTime: e.endTime, status: e.status });
+  }
+  const subjectRows = [...subjMap.values()].sort((a, b) => `${a.programme}|${a.subjectCode}`.localeCompare(`${b.programme}|${b.subjectCode}`));
   const pubs = timetablePublications().filter((p) => (p.scopeKeys || []).includes(ttScopeKey(meta)));
   const latest = pubs[pubs.length - 1] || null;
   return {
@@ -6056,7 +6131,7 @@ function ttSemesterSheet(entries, meta) {
     publishedAt: latest ? latest.at : null,
     publishedBy: latest ? latest.by : null,
     approvedBy: latest ? (latest.approvedBy || null) : null,
-    periods, fridayPeriods, rows,
+    periods, fridayPeriods, rows, subjectRows, day: meta.day || '',
     entryCount: entries.length,
   };
 }
@@ -6081,11 +6156,13 @@ function ttFilterEntries(q, { publishedOnly = false } = {}) {
    targets vs scheduled/completed units + workload/utilization. */
 app.get('/api/timetable/credit-plan', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  res.json({ ok: true, ...(await creditHourPlan(req.query || {})) });
+  const q = { ...(req.query || {}) }; const hodOwn = ownTeacherScope(req); if (hodOwn) q.teacherId = hodOwn;
+  res.json({ ok: true, ...(await creditHourPlan(q)) });
 }));
 app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const plan = await creditHourPlan(req.query || {});
+  const q = { ...(req.query || {}) }; const hodOwn = ownTeacherScope(req); if (hodOwn) q.teacherId = hodOwn;
+  const plan = await creditHourPlan(q);
   const report = String(req.query.report || 'allocation');
   const format = String(req.query.format || 'csv').toLowerCase();
   let head; let lines; let title;
@@ -6122,8 +6199,10 @@ app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
 /* Admin/HOD Timetable Management dashboard. */
 app.get('/api/timetable/management', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const q = req.query || {};
-  const all = timetableList().filter((e) => e.active !== false);
+  const q = { ...(req.query || {}) };
+  const hodOwn = ownTeacherScope(req); // HOD: own timetable only
+  if (hodOwn) q.teacherId = hodOwn;
+  const all = timetableList().filter((e) => e.active !== false && (!hodOwn || e.teacherId === hodOwn));
   const filtered = ttFilterEntries(q);
   const conflicts = ttConflictScan(filtered);
   const [offerings, assignments] = await Promise.all([records.listOfferings(), records.listTeachingAssignments()]);
@@ -6168,6 +6247,7 @@ app.get('/api/timetable/management', ah(async (req, res) => {
     unassignedOfferings: unassigned.slice(0, 50).map((o) => ({ id: o.id, subject: o.subjectName, programme: o.programme, semester: o.semester, session: o.session, shift: o.shift })),
     recentPublications: timetablePublications().slice(-10).reverse(),
     creditPlan: await creditHourPlan(q),
+    scope: { hodOwnOnly: isHodActor(req), teacherId: hodOwn },
   });
 }));
 
@@ -6232,10 +6312,12 @@ app.post('/api/timetable/copy', ah(async (req, res) => {
    own scope; Admin/HOD may request any (incl. draft preview). */
 function ttSheetForActor(req, q) {
   const meta = { session: String(q.session || ''), semester: String(q.semester || ''), shift: String(q.shift || ''),
-    department: String(q.department || ''), programme: String(q.programme || ''), status: String(q.status || 'published') };
+    department: String(q.department || ''), programme: String(q.programme || ''), status: String(q.status || 'published'),
+    day: ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].includes(String(q.day || '')) ? String(q.day) : '' };
   let entries;
   if (req.actor.role === 'admin') {
-    entries = ttFilterEntries({ ...meta, status: meta.status === 'all' ? '' : meta.status });
+    const hodOwn = ownTeacherScope(req);
+    entries = ttFilterEntries({ ...meta, status: meta.status === 'all' ? '' : meta.status, ...(hodOwn ? { teacherId: hodOwn } : {}) });
   } else if (req.actor.role === 'student') {
     const st = req.actor.record || {};
     meta.session = st.session; meta.semester = st.semester; meta.shift = st.shift; meta.status = 'published';
@@ -6247,6 +6329,7 @@ function ttSheetForActor(req, q) {
     entries = ttFilterEntries(meta, { publishedOnly: true }).filter((e) => e.teacherId === req.actor.id);
     if (!meta.session && entries[0]) { meta.session = entries[0].session; meta.semester = entries[0].semester; meta.shift = entries[0].shift; }
   } else return null;
+  if (meta.day) entries = entries.filter((e) => e.day === meta.day);
   if (!meta.session || !meta.semester || !meta.shift) return { error: 'Session, semester and shift are required.' };
   return { sheet: ttSemesterSheet(entries, meta), entries };
 }
@@ -6267,7 +6350,8 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
   const { sheet } = r;
   const format = String(req.query.format || 'csv').toLowerCase();
   const fname = `RollSync-Timetable-${sheet.session}-Sem${sheet.semester}-${sheet.shift}`.replace(/[^A-Za-z0-9-]+/g, '-');
-  const cellText = (lines) => (lines || []).map((c) => `${c.subjectCode}${c.groupName ? ` (${c.groupName})` : ''} ${c.teacherName}`).join('\n');
+  const cellText = (lines) => (lines || []).map((c) => `${c.subjectCode} ${c.teacherName}`).join('\n');
+  const subjCell = (lines) => (lines || []).map((c) => `${c.day.slice(0, 3)} ${c.startTime}–${c.endTime}${c.room ? ` Room ${c.room}` : ''}`).join('\n');
   if (format === 'pdf') {
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
@@ -6295,9 +6379,19 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
       });
       doc.y = yy + h;
     };
-    drawRow(cols.map((c) => c.label), true);
-    sheet.rows.forEach((row, i) => drawRow([String(i + 1), row.programme, row.room,
-      ...sheet.periods.map((p) => cellText(row.cells[String(p.number)]))], false));
+    if (sheet.day) {
+      doc.fontSize(11).font('Helvetica-Bold').text(`${sheet.day} — subject-wise timetable`, { align: 'center' }); doc.moveDown(0.4);
+      cols[1].label = 'Subject'; cols[2].label = 'Class / Teacher';
+      drawRow(cols.map((c) => c.label), true);
+      (sheet.subjectRows || []).forEach((row, i) => drawRow([String(i + 1),
+        `${row.subjectCode} — ${row.subject}${row.creditHours ? ` (${row.creditHours} Cr Hr)` : ''}`,
+        `${row.programme} · ${row.teacherName}`,
+        ...sheet.periods.map((p) => subjCell(row.cells[String(p.number)]))], false));
+    } else {
+      drawRow(cols.map((c) => c.label), true);
+      sheet.rows.forEach((row, i) => drawRow([String(i + 1), row.programme, row.room,
+        ...sheet.periods.map((p) => cellText(row.cells[String(p.number)]))], false));
+    }
     if (sheet.fridayPeriods.length) {
       drawRow(['', 'FRIDAY TIMING', '', ...sheet.periods.map((p, i) => {
         const f = sheet.fridayPeriods[i];
@@ -6332,6 +6426,18 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
     return;
   }
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  if (sheet.day) {
+    const dayLines = [
+      [sheet.college], [`Semester ${sheet.semester} (${sheet.shift})`, `Session ${sheet.session}`, sheet.day, sheet.version ? `Version ${sheet.version}` : ''],
+      ['No.', 'Subject Code', 'Subject', 'Credit Hours', 'Programme', 'Teacher', ...sheet.periods.map((p) => `Period ${p.number} (${p.start}-${p.end})`)],
+      ...(sheet.subjectRows || []).map((row, i) => [i + 1, row.subjectCode, row.subject, row.creditHours ?? '', row.programme, row.teacherName,
+        ...sheet.periods.map((p) => subjCell(row.cells[String(p.number)]))]),
+      ['', 'FRIDAY TIMING', '', '', '', '', ...sheet.periods.map((p, i) => sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}-${sheet.fridayPeriods[i].end}` : '')],
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}-${sheet.day}.csv"`);
+    return res.send('\ufeff' + dayLines.map((l) => l.map(esc).join(',')).join('\r\n'));
+  }
   const lines = [
     [sheet.college], [`Semester ${sheet.semester} (${sheet.shift})`, `Session ${sheet.session}`, sheet.version ? `Version ${sheet.version}` : '', sheet.publishedAt ? `Published ${String(sheet.publishedAt).slice(0, 10)}` : ''],
     ['No.', 'Programme', 'Department', 'Room', ...sheet.periods.map((p) => `Period ${p.number} (${p.start}-${p.end})`)],
@@ -6641,7 +6747,7 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
   /* Phase 7 (G-22): generation-on-read — top up stale horizons
      before reading (system-attributed; see extendGenerationHorizon). */
   await extendGenerationHorizon({ actor: { role: 'admin', id: 'system', name: 'System (generation-on-read)' } });
-  const teacherId = req.actor.role === 'teacher' ? req.actor.id : String(req.query.teacherId || '');
+  const teacherId = ownTeacherScope(req) || String(req.query.teacherId || '');
   const today = todayStr();
   /* Phase 7 filters: status keeps its existing comma-list meaning;
      when a single exact status is given it behaves the same. Plus
@@ -6686,7 +6792,8 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
     pendingRequests: (db().attendanceCorrectionRequests || []).filter((r) => r.status === 'Pending' && (!teacherId || r.teacherId === teacherId)).length
       + (db().lectureRescheduleRequests || []).filter((r) => r.status === 'Pending' && (!teacherId || r.teacherId === teacherId)).length,
   };
-  res.json({ ok: true, lectures: out, summary, total: lecPg.total, page: lecPg.page, pageSize: lecPg.pageSize, totalPages: lecPg.totalPages });
+  res.json({ ok: true, lectures: out, summary, total: lecPg.total, page: lecPg.page, pageSize: lecPg.pageSize, totalPages: lecPg.totalPages,
+    scope: { hodOwnOnly: isHodActor(req), teacherId: teacherId || null, linked: !isHodActor(req) || teacherId !== '__no_linked_teacher__' } });
 }));
 
 /* Load a lecture for a lifecycle action and authorise the actor: the
@@ -8000,7 +8107,7 @@ app.get('/api/reports/daily-register', ah(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const date = String(req.query.date || todayStr());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ ok: false, error: 'Date must be YYYY-MM-DD.' });
-  const teacherId = req.actor.role === 'teacher' ? req.actor.id : String(req.query.teacherId || '');
+  const teacherId = ownTeacherScope(req) || String(req.query.teacherId || '');
   const lectures = (await records.listLectures())
     .filter((l) => l.date === date && ['Open', 'Closed'].includes(lectureStatus(l)) && (!teacherId || l.teacherId === teacherId))
     .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')) || (a.period || 0) - (b.period || 0));
@@ -8034,7 +8141,7 @@ app.get('/api/reports/monthly-register', ah(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const month = String(req.query.month || todayStr().slice(0, 7));
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ ok: false, error: 'Month must be YYYY-MM.' });
-  const teacherId = req.actor.role === 'teacher' ? req.actor.id : String(req.query.teacherId || '');
+  const teacherId = ownTeacherScope(req) || String(req.query.teacherId || '');
   const lectures = (await records.listLectures())
     .filter((l) => l.date.startsWith(month) && ['Open', 'Closed'].includes(lectureStatus(l))
       && (!teacherId || l.teacherId === teacherId)
@@ -10704,7 +10811,7 @@ app.get('/api/reports/register', ah(async (req, res) => {
   const date = req.query.date || todayStr();
   const f = { department: req.query.department || '', session: req.query.session || '', shift: req.query.shift || '' };
   const subject = req.query.subject || '';
-  const teacherId = req.actor.role === 'teacher' ? req.actor.id : '';
+  const teacherId = ownTeacherScope(req) || '';
   const lectures = (await records.listLectures())
     .filter((l) => l.date === date && inScope(l, f) && (!subject || l.subject === subject) && (!teacherId || l.teacherId === teacherId))
     .sort((a, b) => a.subject.localeCompare(b.subject));

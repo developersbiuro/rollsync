@@ -330,7 +330,6 @@ export function TimetableBuilder({ data }) {
                         <button type="button" key={e.id} className={`tt-entry ${e.status === 'draft' ? 'draft' : ''} ${e.active === false ? 'inactive' : ''}`}
                           onClick={(ev) => { ev.stopPropagation(); openEdit(e); }}>
                           <b>{e.subjectCode || e.subject}</b>
-                          {e.groupName && <span> ({e.groupName})</span>}
                           <br /><span>{e.teacherName}</span>
                           {e.room && <><br /><span className="muted">Room {e.room}</span></>}
                           {e.lectureType === 'Practical' && <><br /><span className="chip none">Practical</span></>}
@@ -377,14 +376,6 @@ export function TimetableBuilder({ data }) {
             <div><label>Shift</label>
               <select value={form.shift} onChange={(e) => set({ shift: e.target.value, groupId: '', offeringId: '', period: '' })}>
                 {(lists.shifts.length ? lists.shifts : SHIFTS).map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
-            <div><label>Group</label>
-              <select value={form.groupId || ''} onChange={(e) => set({ groupId: e.target.value, offeringId: '' })}>
-                <option value="">Whole class</option>
-                {groupChoices.map((g) => <option key={g.id} value={g.id}>Group {g.name}</option>)}
-                {form.groupId && !groupChoices.some((g) => g.id === form.groupId) && (
-                  <option value={form.groupId}>Group {form.groupName || form.groupId}</option>
-                )}
-              </select></div>
           </div>
           <div className="row" style={{ alignItems: 'end' }}>
             <div><label>Subject (university catalogue)</label>
@@ -563,7 +554,7 @@ export function MyTimetable({ role }) {
               <div key={e.id} className="tt-lecture-card">
                 <div className="tt-lc-time">{e.startTime}–{e.endTime}{e.period ? ` · Period ${e.period}` : ''}</div>
                 <div className="tt-lc-subject">{subjectLabel(e)}</div>
-                <div className="muted">{role === 'teacher' ? `${e.programme} · Sem ${e.semester} · ${e.shift}` : e.teacherName}{e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}{e.groupName ? ` · Group ${e.groupName}` : ''}</div>
+                <div className="muted">{role === 'teacher' ? `${e.programme} · Sem ${e.semester} · ${e.shift}` : e.teacherName}{e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}</div>
               </div>
             ))}
           {(entries || []).filter((e) => e.day === DAYS[dayIdx]).length === 0 && (
@@ -601,7 +592,7 @@ export function MyTimetable({ role }) {
                           <div key={e.id} style={{ borderLeft: '3px solid var(--teal,#159b79)', paddingLeft: 6, marginBottom: 6 }}>
                             <b>{e.subjectCode || e.subject}</b><br />{e.subject}<br />
                             <span className="muted">{role === 'teacher' ? `${e.programme} · Sem ${e.semester}` : e.teacherName}
-                            {e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}{e.groupName ? ` · Group ${e.groupName}` : ''}
+                            {e.room ? ` · Room ${e.room}` : ''} · {e.lectureType || 'Theory'}
                             <br />{e.startTime}–{e.endTime}{e.lectureUnits ? ` · ${e.lectureUnits} unit${e.lectureUnits > 1 ? 's' : ''}` : ''}</span>
                           </div>)) : <span className="muted">Free Period{timeFor(day, n) ? <><br />{timeFor(day, n)}</> : null}</span>}
                       </td>;
@@ -620,44 +611,57 @@ export function MyTimetable({ role }) {
 
 /* ===== Semester timetable sheet (printed college layout) ===== */
 export function SemesterSheet({ sheet }) {
+  const [day, setDay] = useState('All');
   if (!sheet) return null;
+  const periods = day === 'Friday' && sheet.fridayPeriods.length ? sheet.fridayPeriods : sheet.periods;
+  const subjectRows = (sheet.subjectRows || []).map((row) => ({
+    ...row,
+    cells: Object.fromEntries(Object.entries(row.cells || {}).map(([k, list]) => [k, day === 'All' ? list : list.filter((c) => c.day === day)])),
+  })).filter((row) => day === 'All' || Object.values(row.cells).some((l) => l.length));
   return (
     <div className="tt-sheet print-area">
       <div className="tt-sheet-head">
         <div className="tt-sheet-sem">BS — Semester {sheet.semester} ({sheet.shift})<br /><span>{sheet.session}</span></div>
         <div className="tt-sheet-college">{sheet.college.toUpperCase()}
           {sheet.publishedAt && <span> ({String(sheet.publishedAt).slice(0, 10).split('-').reverse().join('-')})</span>}
-          <div className="tt-sheet-sub">{sheet.programme || 'All Programmes'}{sheet.department ? ` · ${sheet.department}` : ''} · {sheet.status === 'draft' ? 'Draft preview' : 'Published'}{sheet.version ? ` · Version ${sheet.version}` : ''}</div>
+          <div className="tt-sheet-sub">{sheet.programme || 'All Programmes'}{sheet.department ? ` · ${sheet.department}` : ''} · {sheet.status === 'draft' ? 'Draft preview' : 'Published'}{sheet.version ? ` · Version ${sheet.version}` : ''}{day !== 'All' ? ` · ${day}` : ' · Monday–Saturday'}</div>
         </div>
+      </div>
+      <div className="no-print" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' }} role="tablist" aria-label="Timetable day">
+        {['All', ...DAYS].map((d) => (
+          <button key={d} type="button" role="tab" aria-selected={day === d}
+            className={`btn small ${day === d ? '' : 'ghost'}`} onClick={() => setDay(d)}>{d === 'All' ? 'All Week' : d}</button>
+        ))}
+        {day === 'Friday' && <span className="muted" style={{ alignSelf: 'center' }}>Friday timings shown in the period headers.</span>}
       </div>
       <div className="tbl-wrap">
         <table className="tt-sheet-table">
           <thead>
             <tr>
-              <th>No.</th><th>Programme</th><th>Room</th>
-              {sheet.periods.map((p) => <th key={p.number}>{p.start}–{p.end}<br /><span>{p.number}</span></th>)}
+              <th>No.</th><th>Subject</th><th>Class / Teacher</th>
+              {periods.map((p) => <th key={p.number}>{p.start}–{p.end}<br /><span>Period {p.number}</span></th>)}
             </tr>
           </thead>
           <tbody>
-            {sheet.rows.map((row, i) => (
-              <tr key={`${row.department}|${row.programme}`}>
+            {subjectRows.map((row, i) => (
+              <tr key={`${row.subjectCode}|${row.teacherId}|${row.programme}`}>
                 <td>{i + 1}</td>
-                <td><b>{row.programme}</b><br /><span className="muted">{row.department}</span></td>
-                <td>{row.room || '—'}</td>
-                {sheet.periods.map((p) => (
+                <td><b>{row.subjectCode}</b><br /><span className="muted">{row.subject}{row.creditHours ? ` · ${row.creditHours} Cr Hr` : ''} · {row.lectureType}</span></td>
+                <td>{row.programme}<br /><span className="muted">{row.department} · {row.teacherName}</span></td>
+                {periods.map((p) => (
                   <td key={p.number}>
                     {(row.cells[String(p.number)] || []).map((c) => (
                       <div key={c.entryId} className="tt-sheet-cell">
-                        <b>{c.subjectCode}</b>{c.groupName ? ` (${c.groupName})` : ''} {c.teacherName}
-                        <span className="muted"> · {c.day.slice(0, 3)}{c.room && c.room !== row.room ? ` · Room ${c.room}` : ''}</span>
+                        <b>{day === 'All' ? c.day.slice(0, 3) : ''}</b> {c.startTime}–{c.endTime}
+                        {c.room ? <span className="muted"> · Room {c.room}</span> : null}
                       </div>
                     ))}
                   </td>
                 ))}
               </tr>
             ))}
-            {sheet.rows.length === 0 && <tr><td colSpan={3 + sheet.periods.length}>No timetable entries for this semester yet.</td></tr>}
-            {sheet.fridayPeriods.length > 0 && (
+            {subjectRows.length === 0 && <tr><td colSpan={3 + periods.length}>No timetable entries{day !== 'All' ? ` on ${day}` : ''} for this semester yet.</td></tr>}
+            {sheet.fridayPeriods.length > 0 && day !== 'Friday' && (
               <tr className="tt-friday">
                 <td colSpan={3}>FRIDAY TIMING</td>
                 {sheet.periods.map((p, i) => <td key={p.number}>{sheet.fridayPeriods[i] ? `${sheet.fridayPeriods[i].start}–${sheet.fridayPeriods[i].end}` : ''}</td>)}
@@ -738,7 +742,7 @@ export function TimetableManagement({ data }) {
   return (
     <div className="card">
       <h3>Timetable Management</h3>
-      <p className="muted">Semester-wise timetables: draft, validate, preview and publish. Publishing distributes automatically — every student of that semester/section/group sees it in their portal and teachers see their lectures. Critical conflicts block publishing.</p>
+      <p className="muted">Semester-wise timetables: draft, validate, preview and publish. Publishing distributes automatically — every student of that semester sees it in their portal and teachers see their lectures. Critical conflicts block publishing.</p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
       <div className="tt-stats">
@@ -845,7 +849,7 @@ export function TimetableManagement({ data }) {
                 {(mgmt.creditPlan.rows || []).map((r, i) => (
                   <tr key={i}>
                     <td><b>{r.subjectCode || r.subject}</b><br /><span className="muted">{r.subject} · {r.lectureType}</span></td>
-                    <td>{r.programme} · Sem {r.semester}<br /><span className="muted">{r.session} · {r.shift}{r.groupName ? ` · Group ${r.groupName}` : ''}</span></td>
+                    <td>{r.programme} · Sem {r.semester}<br /><span className="muted">{r.session} · {r.shift}</span></td>
                     <td>{r.creditHours ?? '—'}</td><td>{r.requiredUnits ?? '—'}</td>
                     <td>{r.weeklyUnits}{r.weeklyTarget !== null ? <span className="muted"> / {r.weeklyTarget}</span> : null}</td>
                     <td>{r.scheduledUnits}</td><td>{r.completedUnits}</td><td>{r.remainingUnits ?? '—'}</td>
