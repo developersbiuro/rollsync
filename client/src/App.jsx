@@ -4,10 +4,11 @@ import Login from './components/Login.jsx';
 import AppVersionLine, { isInstalledApp, isStudentApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
 import { ToastProvider, toast } from './components/ui.jsx';
-const DownloadPage = lazy(() => import('./components/DownloadPage.jsx'));
+import { lazyWithRetry } from './lazyRetry.js';
+const DownloadPage = lazyWithRetry(() => import('./components/DownloadPage.jsx'));
 /* Public website for unauthenticated browser visitors — code-split
    like the portals so login / the installed app never download it. */
-const PublicSite = lazy(() => import('./components/PublicSite.jsx'));
+const PublicSite = lazyWithRetry(() => import('./components/PublicSite.jsx'));
 
 /* Public pages by path. Unauthenticated BROWSER visitors see these;
    /login shows the existing Login, the installed app goes straight
@@ -30,9 +31,9 @@ const normalizePath = (pathname) => {
    downloads and parses every section of every portal (the single
    bundle was ~477 KB gzipped). Each portal chunk loads on first
    use and is then served from the immutable asset cache. */
-const TeacherPortal = lazy(() => import('./components/TeacherPortal.jsx'));
-const AdminPortal = lazy(() => import('./components/AdminPortal.jsx'));
-const StudentPortal = lazy(() => import('./components/StudentPortal.jsx'));
+const TeacherPortal = lazyWithRetry(() => import('./components/TeacherPortal.jsx'));
+const AdminPortal = lazyWithRetry(() => import('./components/AdminPortal.jsx'));
+const StudentPortal = lazyWithRetry(() => import('./components/StudentPortal.jsx'));
 import { I } from './components/Dashboard.jsx';
 import { ROLLSYNC_LOGO_SIDEBAR } from './assets/rollsyncLogoSidebar.js';
 import { ROLLSYNC_LOGO_HORIZONTAL } from './assets/rollsyncLogoSide.js';

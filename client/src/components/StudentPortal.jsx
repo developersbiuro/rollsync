@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-const StudentScanQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.StudentScanQr })));
-const StudentDigitalCheckIn = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.StudentDigitalCheckIn })));
+const StudentScanQr = lazyWithRetry(() => import('./DynamicQr.jsx').then((m) => ({ default: m.StudentScanQr })));
+const StudentDigitalCheckIn = lazyWithRetry(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.StudentDigitalCheckIn })));
+import { lazyWithRetry } from '../lazyRetry.js';
 import { HelpButton } from './Help.jsx';
 import { api, LEAVE_REASONS } from '../api.js';
 import QrCard from './QrCard.jsx';
@@ -367,7 +368,18 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
     setTimeout(() => window.print(), 60);
   }
 
-  const load = () => api.get(`/api/student/${student.id}/summary`).then(setSum).catch(() => {});
+  /* Normalize the summary shape: a missing/renamed field must
+     degrade to an empty section, never crash the whole app. */
+  const normalizeSum = (r) => (r && r.student ? {
+    ...r,
+    overall: r.overall || { present: 0, late: 0, absent: 0, leave: 0, total: 0, percentage: 0 },
+    subjects: Array.isArray(r.subjects) ? r.subjects : [],
+    todayLectures: Array.isArray(r.todayLectures) ? r.todayLectures : [],
+    history: Array.isArray(r.history) ? r.history : [],
+    leaves: Array.isArray(r.leaves) ? r.leaves : [],
+    disputes: Array.isArray(r.disputes) ? r.disputes : [],
+  } : null);
+  const load = () => api.get(`/api/student/${student.id}/summary`).then((r) => setSum(normalizeSum(r))).catch(() => {});
   /* The braces matter: an effect must never RETURN the promise — React
      would store it as the cleanup function and crash the whole app
      ("x is not a function") when this component unmounts. */
@@ -389,7 +401,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
     if (attFilters.subject) p.set('subject', attFilters.subject);
     if (attFilters.status) p.set('status', attFilters.status);
     api.get(`/api/student/${student.id}/summary?${p.toString()}`)
-      .then((r) => { if (!cancelled) setFSum(r); })
+      .then((r) => { if (!cancelled) setFSum(normalizeSum(r)); })
       .catch(() => { if (!cancelled) setFSum(null); });
     return () => { cancelled = true; };
   }, [attFilters, student.id]); // eslint-disable-line react-hooks/exhaustive-deps

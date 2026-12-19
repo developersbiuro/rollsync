@@ -56,7 +56,16 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => {
+        /* Keep the previous shell cache too: a page still running
+           the old build must be able to lazy-load its hashed
+           chunks after login — deleting them mid-session crashed
+           the app on the owner's phone (2026-12-19). Older than
+           one generation is still cleaned up. */
+        const shells = keys.filter((k) => k.startsWith('rollsync-shell-') && k !== CACHE);
+        const keep = shells.length ? shells[shells.length - 1] : null;
+        return Promise.all(keys.filter((k) => k !== CACHE && k !== keep).map((k) => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
   );
 });
