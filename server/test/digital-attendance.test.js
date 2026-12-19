@@ -213,11 +213,18 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(rrReject.json.reviewRequest.status, 'Rejected');
   const mock = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 4, capturedAt: nowIso(), mock: true }, 'g-mock');
   assert.equal(mock.json.decision, 'Exception Under Review', JSON.stringify(mock.json));
-  // Coarse accuracy cannot verify someone far away.
-  const farCoarse = await geoCheckIn({ latitude: 31.4554, longitude: 73.135, accuracyM: 60, capturedAt: nowIso() }, 'g-far-coarse');
+  // Coarse accuracy cannot verify someone far away. (Fresh student:
+  // Phase2 G7 caps GPS attempts at 5 per student per lecture.)
+  const stFar = stNoLoc;
+  const kFar = kNoLoc;
+  async function geoCheckInFar(location, key) {
+    const ch = await req('POST', '/api/digital-attendance/check-in/challenge', { token: stFar, body: { sessionId } });
+    return req('POST', '/api/digital-attendance/check-in', { token: stFar, body: { challengeId: ch.json.challengeId, signature: signCheckIn(kFar.privateKey, ch.json.message, location), idempotencyKey: key, location } });
+  }
+  const farCoarse = await geoCheckInFar({ latitude: 31.4554, longitude: 73.135, accuracyM: 60, capturedAt: nowIso() }, 'g-far-coarse');
   assert.equal(farCoarse.json.decision, 'Outside Geofence', JSON.stringify(farCoarse.json));
   // Truly unusable accuracy stays Pending.
-  const unusable = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 300, capturedAt: nowIso() }, 'g-unusable');
+  const unusable = await geoCheckInFar({ latitude: 31.4504, longitude: 73.135, accuracyM: 300, capturedAt: nowIso() }, 'g-unusable');
   assert.equal(unusable.json.decision, 'Pending', JSON.stringify(unusable.json));
   // Indoor-practical: coarse accuracy in the classroom verifies.
   const poor = await geoCheckIn({ latitude: 31.4504, longitude: 73.135, accuracyM: 60, capturedAt: nowIso() }, 'g-poor');
@@ -225,10 +232,13 @@ test('digital attendance: device, signed check-in, replay, recovery, participati
   assert.equal(poor.json.geofence.result, 'inside');
   assert.ok(!JSON.stringify(poor.json).includes('31.4504'), 'raw coordinates must not be stored/returned');
   assert.match(poor.json.message, /Location-based attendance verified/);
-  const noReason = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 15 } });
+  const noReason = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 20 } });
   assert.equal(noReason.status, 400);
-  const edited = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 15, reason: 'Classroom is larger than first measured.' } });
-  assert.equal(edited.json.geofence.radiusM, 15, JSON.stringify(edited.json));
+  /* Phase2 G14: fallback radius is whitelist-only (10/20/30/50). */
+  const badRadius = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 15, reason: 'Classroom is larger than first measured.' } });
+  assert.equal(badRadius.status, 400, JSON.stringify(badRadius.json));
+  const edited = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`, { token: admin, body: { radiusM: 20, reason: 'Classroom is larger than first measured.' } });
+  assert.equal(edited.json.geofence.radiusM, 20, JSON.stringify(edited.json));
   const winSet = await req('POST', '/api/settings', { token: admin, body: { digitalAttendance: { checkInWindow: { openBeforeMinutes: 5, closeAfterMinutes: 15 } } } });
   assert.equal(winSet.status, 200, JSON.stringify(winSet.json));
 

@@ -46,7 +46,7 @@ test('classroom geofence fields/history/monitoring + timeout reconciliation', as
     source: 'manual-map-pin', accuracyM: 12,
   } });
   assert.equal(fence.status, 200, JSON.stringify(fence.json));
-  assert.equal(fence.json.geofence.sourceLabel, 'Admin Verified Manual Map Pin');
+  assert.equal(fence.json.geofence.sourceLabel, 'Classroom fallback — manual map pin (Admin verified pin, not GPS-verified)');
   assert.equal(fence.json.geofence.verificationStatus, 'Admin Verified');
   assert.equal(fence.json.geofence.history.length, 1);
   const edited = await req('PUT', `/api/digital-attendance/geofences/${fence.json.geofence.id}`,

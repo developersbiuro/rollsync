@@ -1144,7 +1144,13 @@ function AcademicStructure({ data, refresh }) {
               </div>
               <div><label>Centre Latitude</label><input type="number" step="any" value={form.latitude} onChange={(e) => set('latitude', e.target.value)} placeholder="31.450400" /></div>
               <div><label>Centre Longitude</label><input type="number" step="any" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} placeholder="73.135000" /></div>
-              <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={form.radiusM} onChange={(e) => set('radiusM', e.target.value)} /></div>
+              <div><label>Radius (metres) — classroom fallback only</label>
+                <select value={[10, 20, 30, 50].includes(Number(form.radiusM)) ? form.radiusM : '10'} onChange={(e) => set('radiusM', e.target.value)}>
+                  <option value="10">10 m — Classroom (default)</option>
+                  <option value="20">20 m — Large room</option>
+                  <option value="30">30 m — Hall</option>
+                  <option value="50">50 m — Big hall</option>
+                </select></div>
               {editingId && <div><label>Reason for centre/radius change</label><input value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="Required if centre or radius changes" /></div>}
             </>
           )}

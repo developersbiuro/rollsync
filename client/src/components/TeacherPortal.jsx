@@ -544,6 +544,8 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
   const [lecTotal, setLecTotal] = useState(0);
   const [lecSummary, setLecSummary] = useState(null);
   const [lecTab, setLecTab] = useState('Default');
+  /* Phase2: radius selector in the Open flow (10 m default). */
+  const [openRadiusM, setOpenRadiusM] = useState(10);
   useEffect(() => { setLecPage(1); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPageSize, lecSort, lecOrder]);
   /* Phase 7 (G-02): per-lecture reassign target (Admin only). */
   const [reassignTo, setReassignTo] = useState({});
@@ -632,16 +634,19 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
     setErr(''); setMsg('');
     try {
       if (action === 'open') {
-        /* Automatic GPS attendance: the 10 m radius is created from
-           the teacher's foreground location at lecture start. */
-        const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
-        const teacherLocation = await captureForegroundLocation();
-        if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
-        const r = await api.post(`/api/lectures/${l.id}/open`, { teacherLocation });
-        const warn = r.automaticAttendance && r.automaticAttendance.warning;
-        setMsg(warn
-          ? `Lecture opened: ${l.subject} (${l.date}). GPS centre pending — ${warn} Use Digital Check-in → Retry / Update Lecture Location.`
-          : `Lecture opened: ${l.subject} (${l.date}). Students notified — they tap Check In within the 10 m radius from your location.`);
+        /* Automatic GPS attendance: the selected radius (10 m
+           default) is created from the opener's foreground
+           location. No GPS (desktop/denied/off) still opens the
+           lecture fallback-only — QR/manual, centre Pending. */
+        const { captureForegroundLocationDetailed } = await import('./DigitalAttendance.jsx');
+        const locResult = await captureForegroundLocationDetailed();
+        const teacherLocation = locResult.fix;
+        const r = await api.post(`/api/lectures/${l.id}/open`, { teacherLocation, radiusM: openRadiusM });
+        const aa = r.automaticAttendance || {};
+        const sess = aa.session || {};
+        setMsg(aa.geofenceConfigured
+          ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
+          : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Use Digital Check-in → Retry / Update Lecture Location.`);
       } else if (action === 'close') {
         try {
           await api.post(`/api/lectures/${l.id}/close`, {});
@@ -660,12 +665,15 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       } else if (action === 'reopen') {
         const reason = window.prompt(`Reopen this closed lecture?\n\n${l.subject} — ${l.date}\nIt goes back to Open and marking resumes.\n\nReason (required, saved in the audit log):`, '') || '';
         if (!reason.trim()) return;
-        const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
-        const teacherLocation = await captureForegroundLocation();
-        if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
-        const r = await api.post(`/api/lectures/${l.id}/reopen`, { reason: reason.trim(), teacherLocation });
-        const warn = r.automaticAttendance && r.automaticAttendance.warning;
-        setMsg(warn ? `Lecture reopened: ${l.subject} (${l.date}). GPS centre pending — ${warn}` : `Lecture reopened: ${l.subject} (${l.date}).`);
+        const { captureForegroundLocationDetailed } = await import('./DigitalAttendance.jsx');
+        const locResult = await captureForegroundLocationDetailed();
+        const teacherLocation = locResult.fix;
+        const r = await api.post(`/api/lectures/${l.id}/reopen`, { reason: reason.trim(), teacherLocation, radiusM: openRadiusM });
+        const aa = r.automaticAttendance || {};
+        const sess = aa.session || {};
+        setMsg(aa.geofenceConfigured
+          ? `Lecture reopened: ${l.subject} (${l.date}) with a fresh GPS session. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''}`
+          : `Lecture reopened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
       }
       load();
     } catch (ex) { setErr(ex.message); }
@@ -710,6 +718,16 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       {teacher && lecSummary && (
         <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open sessions {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Pending requests {lecSummary.pendingRequests}</p>
       )}
+      <div style={{ maxWidth: 360, margin: '6px 0' }}>
+        <label>Attendance radius when opening a lecture (from your location)</label>
+        <select value={openRadiusM} onChange={(e) => setOpenRadiusM(Number(e.target.value))}>
+          <option value={10}>10 m — Classroom (default)</option>
+          <option value={20}>20 m — Large room</option>
+          <option value={30}>30 m — Hall (about 100–150 students)</option>
+          <option value={50}>50 m — Big hall (about 200 students)</option>
+        </select>
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No GPS on this device? The lecture still opens fallback-only (Dynamic QR / manual marking, GPS centre Pending) — an Admin/HOD in the room can set the centre from his own device.</div>
+      </div>
       {teacher && (
         <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>
           {[['Default', '', false], ['Today', '', false], ['Upcoming', 'Scheduled', false], ['Completed', 'Closed', true], ['Cancelled', 'Cancelled', true]].map(([label, st, all]) => (
@@ -1885,6 +1903,7 @@ export function Scanner({ data, teacher }) {
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
   const [camOn, setCamOn] = useState(false);
+  const [openRadiusM, setOpenRadiusM] = useState(10);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
@@ -1906,15 +1925,16 @@ export function Scanner({ data, teacher }) {
   async function openLecture() {
     if (!lecture) return;
     try {
-      const { captureForegroundLocation } = await import('./DigitalAttendance.jsx');
-      const teacherLocation = await captureForegroundLocation();
-      if (!teacherLocation) { setErr('Location is OFF or permission is not allowed — turn ON location (GPS) and allow location permission, then open the lecture again. The lecture cannot open without your location because the attendance radius is created from it.'); return; }
-      const r = await api.post(`/api/lectures/${lecture.id}/open`, { teacherLocation });
+      const { captureForegroundLocationDetailed } = await import('./DigitalAttendance.jsx');
+      const locResult = await captureForegroundLocationDetailed();
+      const teacherLocation = locResult.fix;
+      const r = await api.post(`/api/lectures/${lecture.id}/open`, { teacherLocation, radiusM: openRadiusM });
       setErr('');
-      const warn = r.automaticAttendance && r.automaticAttendance.warning;
-      setStatus(warn
-        ? `✔ Lecture opened — marking is live for ${lecture.subject}. GPS centre pending: ${warn}`
-        : `✔ Lecture opened — marking is live for ${lecture.subject}. Students notified to tap Check In within 10 m of your location.`);
+      const aa = r.automaticAttendance || {};
+      const sess = aa.session || {};
+      setStatus(aa.geofenceConfigured
+        ? `✔ Lecture opened — marking is live for ${lecture.subject}. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified to tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
+        : `✔ Lecture opened — marking is live for ${lecture.subject}. Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
     } catch (ex) { setErr(ex.message); }
     loadRoster();
   }
@@ -2077,7 +2097,17 @@ export function Scanner({ data, teacher }) {
             <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className={`chip ${lecStatus === 'Open' ? 'present' : lecStatus === 'Cancelled' ? 'absent' : lecStatus === 'Closed' ? 'late' : 'none'}`}>Lecture: {lecStatus}</span>
               {lecture.startTime && <span className="muted">{lecture.startTime}–{lecture.endTime}{lecture.room ? ` · Room ${lecture.room}` : ''}{lecture.timetableId ? ' · from Timetable' : ''}</span>}
-              {lecStatus === 'Scheduled' && <button className="btn small green" onClick={openLecture}>Open Lecture</button>}
+              {lecStatus === 'Scheduled' && (
+                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  <select aria-label="Attendance radius" value={openRadiusM} onChange={(e) => setOpenRadiusM(Number(e.target.value))}>
+                    <option value={10}>10 m Classroom</option>
+                    <option value={20}>20 m Large room</option>
+                    <option value={30}>30 m Hall</option>
+                    <option value={50}>50 m Big hall</option>
+                  </select>
+                  <button className="btn small green" onClick={openLecture}>Open Lecture</button>
+                </span>
+              )}
               {lecStatus === 'Open' && <button className="btn small red" onClick={closeLecture}>Close Lecture</button>}
               {lecStatus === 'Scheduled' && <span className="muted">Open the lecture to start marking — marking is refused while it is Scheduled.</span>}
               {lecStatus === 'Closed' && <span className="muted">Marking is locked. You can reopen this lecture today until 11:59 PM; after that use an Attendance Correction Request for Admin/HOD approval.</span>}

@@ -64,22 +64,42 @@ function validFix(pos) {
     capturedAt: new Date(ts).toISOString(),
   };
 }
-export function captureForegroundLocation() {
-  /* Best-fix acquisition: watch up to 20 seconds, keep the most
-     accurate fresh fix (indoor GPS improves over a few seconds).
-     Stops early on an excellent fix (<=10 m) or a usable fix
-     (<=30 m after 8 s). Foreground only, never continuous tracking.
-     Diagnostics (readings/duration/best accuracy) ride along for
-     support — coordinates themselves are never stored server-side. */
+export function captureForegroundLocationDetailed() {
+  /* G5 web location states, kept separate so the screen can say
+     exactly what to fix: unsupported / denied (permission) /
+     unavailable (GPS off or no signal) / timeout / approximate
+     (best fix over ~500 m — usually "Approximate" permission
+     instead of Precise) / ok. Best-fix acquisition: watch up to
+     20 seconds, keep the most accurate fresh fix (indoor GPS
+     improves over a few seconds); stops early on an excellent
+     fix (<=10 m) or a usable fix (<=30 m after 8 s). Foreground
+     only, never continuous tracking. Android's built-in
+     permission dialog is the only prompt — no custom boxes. */
   return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
+    if (!navigator.geolocation) {
+      resolve({ fix: null, state: 'unsupported', message: 'Location is not available in this browser/app — use the teacher QR or manual marking (fallback only).' });
+      return;
+    }
     const startedAt = Date.now();
-    let best = null; let done = false; let readings = 0;
+    let best = null; let done = false; let readings = 0; let lastError = null;
     const finish = () => {
       if (done) return; done = true;
       try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
-      if (best) best.diagnostics = { readings, durationMs: Date.now() - startedAt, bestAccuracyM: best.accuracyM };
-      resolve(best);
+      if (best) {
+        best.diagnostics = { readings, durationMs: Date.now() - startedAt, bestAccuracyM: best.accuracyM };
+        if (best.accuracyM > 500) {
+          resolve({ fix: best, state: 'approximate', accuracyM: best.accuracyM,
+            message: `Your location accuracy is about ${Math.round(best.accuracyM)} m, which looks like Approximate location. Open the app/browser site settings, set Location to Precise, then tap Check In again. This attempt stays Pending, not Absent.` });
+        } else resolve({ fix: best, state: 'ok', accuracyM: best.accuracyM, message: '' });
+        return;
+      }
+      if (lastError && lastError.code === 1) {
+        resolve({ fix: null, state: 'denied', message: 'Location permission is denied. Allow Precise foreground location for RollSync in the system dialog / app settings, then tap Check In again — or use the teacher QR.' });
+      } else if (lastError && lastError.code === 3) {
+        resolve({ fix: null, state: 'timeout', message: 'GPS timed out before a usable fix arrived. Move near a window, wait a few seconds and tap Check In again — or use the teacher QR.' });
+      } else {
+        resolve({ fix: null, state: 'unavailable', message: 'GPS/Location appears OFF or unavailable. Turn Location ON, allow Precise foreground location, move near a window and tap Check In again — or use the teacher QR.' });
+      }
     };
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -89,11 +109,27 @@ export function captureForegroundLocation() {
         if (best && best.accuracyM <= 10) finish();
         else if (best && best.accuracyM <= 30 && Date.now() - startedAt >= 8000) finish();
       },
-      () => { if (!best) finish(); },
+      (err) => {
+        lastError = err;
+        /* Denied will not recover by waiting; unavailable/timeout
+           may (GPS warming up), so keep watching until the cap. */
+        if (err && err.code === 1 && !best) finish();
+      },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
     setTimeout(finish, 20000);
   });
+}
+export async function captureForegroundLocation() {
+  const r = await captureForegroundLocationDetailed();
+  return r.fix;
+}
+/* G8 badge text: radius + allowance = effective radius. */
+export function radiusBadge({ radiusM, allowanceM, effectiveRadiusM, maxEffectiveRadiusM } = {}) {
+  const r = radiusM || 10;
+  if (effectiveRadiusM != null && allowanceM != null)
+    return `${r} m radius + ${allowanceM} m allowance = ${effectiveRadiusM} m effective`;
+  return `${r} m radius + up to 40 m indoor allowance${maxEffectiveRadiusM ? ` (max ${maxEffectiveRadiusM} m effective)` : ''}`;
 }
 /* Canonical location string — must match the server verbatim
    (daCanonicalLocation in server/src/index.js). The check-in
@@ -240,9 +276,10 @@ export function StudentDigitalCheckIn() {
       const ch = await api.post('/api/digital-attendance/check-in/challenge', { sessionId: lecture.sessionId, devicePublicKey: publicSpki });
       if (ch.alreadyVerified) { setMsg(`Already verified for ${ch.subject} today.`); try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ } load(); return; }
       setStage('Getting your current location…');
-      const location = await captureForegroundLocation();
-      if (!location) setMsg('Your GPS signal is not available yet. Turn Location ON, allow precise foreground location, move near a window and try again — this attempt will stay Pending, not Absent.');
-      else if (location.accuracyM > 150) setMsg(`Your GPS accuracy is ${Math.round(location.accuracyM)} m, too poor to verify yet. Move near a window, wait for GPS to improve and tap Check In again, or scan the teacher QR.`);
+      const locResult = await captureForegroundLocationDetailed();
+      const location = locResult.fix;
+      if (locResult.state !== 'ok') setMsg(locResult.message);
+      else if (location && location.accuracyM > 150) setMsg(`Your GPS accuracy is ${Math.round(location.accuracyM)} m, too poor to verify yet (usable up to 150 m). Move near a window, wait for GPS to improve and tap Check In again, or scan the teacher QR.`);
       setStage('Verifying classroom distance…');
       const signature = await signMessage(`${ch.message}:loc:${await locationDigest(location)}`);
       setStage('Confirming attendance with the university server…');
@@ -349,8 +386,9 @@ export function StudentDigitalCheckIn() {
               <b>{l.subject}</b><br />
               <span className="muted">{[l.date, l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
               <br /><span className="muted">{l.geofenceConfigured
-                ? `Lecture location ready (${l.centreSource === 'teacher-location' ? "teacher's location" : 'classroom fallback'}, ${l.radiusM || 10} m radius) — tap Check In.`
-                : 'Lecture location is not ready yet — check-in will stay Pending until your teacher updates the lecture location.'}</span>
+                ? `Lecture location ready (${l.centreSourceLabel || l.centreSource}, ${radiusBadge(l)}${l.centreAccuracyM != null ? `, centre accuracy ${l.centreAccuracyM} m` : ''}) — tap Check In.`
+                : 'Fallback only — Dynamic QR / manual marking. GPS centre is Pending, so a GPS tap will stay Pending until your teacher (or Admin/HOD in the room) updates the lecture location.'}</span>
+              {l.maxAttempts ? <><br /><span className="muted">GPS attempts used: {l.attempts || 0} of {l.maxAttempts}</span></> : null}
               {l.decision && <><br /><span className="chip present">{l.decision}{l.attendanceStatus ? ` · ${l.attendanceStatus}` : ''}</span></>}
               {l.decisionReason && <><br /><span className="muted">{l.decisionReason}</span></>}
             </div>
@@ -422,24 +460,26 @@ export function TeacherDigitalAttendance() {
       /* The 10 m radius is created from the teacher's foreground
          location at lecture start — permission is asked here, in
          the classroom, never in the background. */
-      const teacherLocation = await captureForegroundLocation();
-      if (!teacherLocation) setMsg('Your location could not be read with enough accuracy — the session is open but student check-ins will stay Pending. Allow location permission and use Update Lecture Location.');
+      const locResult = await captureForegroundLocationDetailed();
+      const teacherLocation = locResult.fix;
+      if (!teacherLocation) setMsg(`${locResult.message} The lecture still opens in fallback-only mode (Dynamic QR / manual marking, GPS centre Pending).`);
       const r = await api.post('/api/digital-attendance/sessions', {
         lectureId: lecture.id, teacherLocation, radiusM,
         ...(classroomId ? { roomId: classroomId } : {}),
       });
       setSession(r.session); setCounts(r.counts); refresh(r.session.id);
       if (r.warning) setMsg(r.warning);
-      else if (teacherLocation) setMsg(`Lecture location set — students have been notified to tap Check In within the ${radiusM} m radius.`);
+      else if (teacherLocation) setMsg(`Lecture location set (centre accuracy ${teacherLocation.accuracyM} m${teacherLocation.accuracyM > 30 ? ' — over 30 m, usable up to 150 m but boundary check-ins may stay Pending' : ''}) — students notified to tap Check In within the ${radiusM} m radius plus capped indoor allowance.`);
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   async function updateCentre() {
     setBusy('centre'); setErr(''); setMsg('');
     try {
-      const teacherLocation = await captureForegroundLocation();
-      if (!teacherLocation) { setErr('Location could not be read — allow foreground location permission, turn GPS on, and retry inside the classroom. Check-ins stay Pending until the centre location is captured.'); return; }
+      const locResult = await captureForegroundLocationDetailed();
+      const teacherLocation = locResult.fix;
+      if (!teacherLocation) { setErr(`${locResult.message} Any last good centre is preserved; otherwise QR/manual fallback applies.`); return; }
       const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre`, { teacherLocation, radiusM });
-      setSession(r.session); setMsg(r.message || 'Lecture location updated.'); refresh(session.id);
+      setSession(r.session); setMsg([r.message, r.warning].filter(Boolean).join(' ')); refresh(session.id);
     } catch (ex) { setErr(ex.message); refresh(session.id); } finally { setBusy(''); }
   }
   async function close() {
@@ -453,6 +493,7 @@ export function TeacherDigitalAttendance() {
   if (enabled === null) return <div className="card">Loading…</div>;
   if (!enabled) return <DisabledNotice />;
   return (
+    <div>
     <div className="card">
       <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
       <p className="muted">Opening/starting your lecture creates the GPS session automatically and notifies students. The <b>radius is created from your location</b> — allow foreground location permission in the classroom/hall. Students tap Check In on their registered device and the server verifies each tap; no manual verification per student. A configured classroom centre is fallback only.</p>
@@ -497,8 +538,8 @@ export function TeacherDigitalAttendance() {
         <div>
           <h4>{session.subject} — {session.status}</h4>
           <p className="muted">{session.centreStatus === 'ready'
-            ? `Lecture location ready — ${session.radiusM || 10} m radius from your location${session.centreAccuracyM != null ? ` (accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.`
-            : `Lecture location pending — ${session.centreReason || 'student check-ins will stay Pending until you update the lecture location.'}`}</p>
+            ? `Lecture location ready — ${radiusBadge(session)} from ${session.centreSourceLabel || 'opener location'}${session.centreAccuracyM != null ? ` (centre accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.${session.centreAccuracyWarning ? ` ${session.centreAccuracyWarning}` : ''}${session.wrongPlaceFlag && session.wrongPlaceFlag.flagged ? ` Wrong-place flag: ${session.wrongPlaceFlag.note}` : ''}`
+            : `Fallback only — Dynamic QR / manual marking. GPS centre Pending — ${session.centreReason || 'student GPS check-ins will stay Pending until you (or an Admin/HOD in the room) update the lecture location.'}`}</p>
           {session.status === 'Open' && session.lectureId && (
             <Suspense fallback={<p className="muted">Generating QR code…</p>}>
               <LectureQrPanel lectureId={session.lectureId} />
@@ -532,6 +573,81 @@ export function TeacherDigitalAttendance() {
         </div>
       )}
     </div>
+    <PendingReviewList />
+    </div>
+  );
+}
+
+/* Phase2 G6: Pending review list — teacher (own lectures) and
+   Admin/HOD (all) confirm Present/Late per student or in bulk,
+   with a reason. Manual confirm is never labelled GPS-verified;
+   Leave and Digitally Verified are preserved by the server. */
+export function PendingReviewList() {
+  const [rows, setRows] = useState(null);
+  const [selected, setSelected] = useState({});
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState('');
+  const load = useCallback(() => {
+    api.get('/api/digital-attendance/pending-reviews')
+      .then((r) => setRows(r.pendingReviews || []))
+      .catch((ex) => { setErr(ex.message); setRows([]); });
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  async function confirmOne(row, status) {
+    const reason = window.prompt(`Confirm ${row.studentName} (${row.collegeRoll}) as ${status} for ${row.subject}?\nReason (required, audit log):`, 'Student was present in class; GPS stayed Pending.');
+    if (!reason || !reason.trim()) return;
+    setBusy(row.id); setErr(''); setMsg('');
+    try {
+      await api.post(`/api/digital-attendance/decisions/${row.id}/confirm`, { status, reason: reason.trim() });
+      setMsg(`${row.studentName} confirmed ${status}.`); load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  async function confirmBulk(status) {
+    const ids = Object.keys(selected).filter((id) => selected[id]);
+    if (!ids.length) { setErr('Select at least one Pending student first.'); return; }
+    const reason = window.prompt(`Confirm ${ids.length} selected student(s) as ${status}?\nReason (required, audit log):`, 'Students were present in class; GPS stayed Pending.');
+    if (!reason || !reason.trim()) return;
+    setBusy('bulk'); setErr(''); setMsg('');
+    try {
+      const r = await api.post('/api/digital-attendance/pending-reviews/bulk-confirm', { decisionIds: ids, status, reason: reason.trim() });
+      setMsg(`Bulk confirm: ${r.confirmed} confirmed ${status}${r.failed ? `, ${r.failed} not confirmed (see list — Leave/Verified are preserved)` : ''}.`);
+      setSelected({}); load();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  return (
+    <div className="card">
+      <h3>Pending GPS Review{rows && rows.length ? ` (${rows.length})` : ''}</h3>
+      <p className="muted">Pending / Outside / Under Review check-ins. Confirming records Present/Late manually with a reason — it is <b>not</b> labelled GPS-verified. Approved Leave and Digitally Verified records are never overwritten. Outside GPS is uncertain indoors, not proof of absence.</p>
+      {err && <div className="error" role="alert">{err}</div>}
+      {msg && <div className="success" role="status">{msg}</div>}
+      {rows === null && <p className="muted">Loading…</p>}
+      {rows && rows.length === 0 && <p className="muted">No Pending GPS decisions to review.</p>}
+      {rows && rows.length > 0 && (
+        <p>
+          <button type="button" className="btn" disabled={busy === 'bulk'} onClick={() => confirmBulk('Present')}>Confirm Selected Present</button>{' '}
+          <button type="button" className="btn secondary" disabled={busy === 'bulk'} onClick={() => confirmBulk('Late')}>Confirm Selected Late</button>{' '}
+          <button type="button" className="btn secondary" onClick={load}>Refresh</button>
+        </p>
+      )}
+      {(rows || []).map((r) => (
+        <div className="roster-item" key={r.id}>
+          <div>
+            <label style={{ display: 'inline' }}>
+              <input type="checkbox" checked={!!selected[r.id]} onChange={(e) => setSelected((x) => ({ ...x, [r.id]: e.target.checked }))} />{' '}
+              <b>{r.studentName}</b>
+            </label>{' '}
+            <span className="muted">{r.collegeRoll} · {r.subject} · {r.date} · {r.status} · attempts {r.attempts || 0}/5</span>
+            {r.geofence && <><br /><span className="muted">GPS: {r.geofence.result}{r.geofence.distanceM != null ? `, ${r.geofence.distanceM} m` : ''}{r.geofence.accuracyM != null ? `, accuracy ${r.geofence.accuracyM} m` : ''} · {radiusBadge(r.geofence)}{r.geofence.reason ? ` — ${r.geofence.reason}` : ''}</span></>}
+            {r.reviewRequest && r.reviewRequest.status === 'Pending' && <><br /><span className="muted">Student review request: {r.reviewRequest.reason}</span></>}
+          </div>
+          <span>
+            <button type="button" className="btn" disabled={busy === r.id} onClick={() => confirmOne(r, 'Present')}>Confirm Present</button>{' '}
+            <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => confirmOne(r, 'Late')}>Confirm Late</button>
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -545,9 +661,13 @@ export function AdminDigitalDevices() {
   const [reviewRequests, setReviewRequests] = useState([]);
   const [geoForm, setGeoForm] = useState({ name: '', building: '', buildingId: '', floor: '', roomId: '', roomNumber: '', latitude: '', longitude: '', accuracyM: '', radiusM: '10', policy: 'required', source: 'manual-map-pin' });
   const [rooms, setRooms] = useState([]);
+  const [wrongPlaceFlag, setWrongPlaceFlag] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const load = useCallback(() => {
+    api.get('/api/digital-attendance/status')
+      .then((r) => setWrongPlaceFlag(!!(r.settings && r.settings.wrongPlaceFlagEnabled)))
+      .catch(() => {});
     api.get('/api/digital-attendance/devices')
       .then(setData)
       .catch((ex) => setErr(ex.message));
@@ -658,7 +778,7 @@ export function AdminDigitalDevices() {
           <h3>Proxy Alerts</h3>
           {(data.proxyAlerts || []).map((a) => (
             <div className="roster-item" key={a.id}>
-              <div><b>{a.studentName}</b> <span className="muted">{a.collegeRoll} · {new Date(a.at).toLocaleString()}</span><br />
+              <div><b>{a.studentName}</b> <span className="muted">{a.collegeRoll} · {new Date(a.at).toLocaleString()}{(a.proxyCount || 1) > 1 ? ` · ${a.proxyCount} attempts in 10 minutes (aggregated)` : ''}</span><br />
                 <span className="muted">{a.reason}</span></div>
             </div>
           ))}
@@ -679,6 +799,19 @@ export function AdminDigitalDevices() {
           ))}
         </div>
       )}
+      <PendingReviewList />
+      <div className="card">
+        <h3>Wrong-Place Centre Flag (owner decision)</h3>
+        <p className="muted">Default <b>OFF</b>. When ON, a newly set lecture centre is compared coarsely with the classroom fallback centre and flagged if it looks far away. Flag only — it never blocks opening a lecture or a student check-in, and no coordinates are recorded in the flag. Turn it on only on the owner's decision.</p>
+        <label>
+          <input type="checkbox" checked={wrongPlaceFlag} disabled={busy === 'wrongplace'}
+            onChange={async (e) => {
+              const v = e.target.checked; setBusy('wrongplace'); setErr('');
+              try { await api.post('/api/settings', { digitalAttendance: { wrongPlaceFlagEnabled: v } }); setWrongPlaceFlag(v); }
+              catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+            }} /> Enable wrong-place centre flag
+        </label>
+      </div>
       {monitoring && (
         <div className="card">
           <h3>GPS Monitoring</h3>
@@ -710,7 +843,13 @@ export function AdminDigitalDevices() {
               {rooms.length === 0 && <span className="muted">No rooms yet — add classrooms in Academic Setup (Rooms) first.</span>}</div>
             <div><label>Latitude</label><input type="number" step="any" value={geoForm.latitude} onChange={(e) => setGeoForm((f) => ({ ...f, latitude: e.target.value }))} required placeholder="31.450400" /></div>
             <div><label>Longitude</label><input type="number" step="any" value={geoForm.longitude} onChange={(e) => setGeoForm((f) => ({ ...f, longitude: e.target.value }))} required placeholder="73.135000" /></div>
-            <div><label>Radius (metres)</label><input type="number" min="3" max="500" value={geoForm.radiusM} onChange={(e) => setGeoForm((f) => ({ ...f, radiusM: e.target.value }))} /></div>
+            <div><label>Radius (metres)</label>
+              <select value={geoForm.radiusM} onChange={(e) => setGeoForm((f) => ({ ...f, radiusM: e.target.value }))}>
+                <option value="10">10 m — Classroom (default)</option>
+                <option value="20">20 m — Large room</option>
+                <option value="30">30 m — Hall</option>
+                <option value="50">50 m — Big hall</option>
+              </select></div>
             <div><label>Location Source</label>
               <select value={geoForm.source} onChange={(e) => setGeoForm((f) => ({ ...f, source: e.target.value }))}>
                 <option value="manual-map-pin">Admin Verified Manual Map Pin</option>

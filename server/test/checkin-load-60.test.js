@@ -88,7 +88,9 @@ test('60 students check in simultaneously: all verified once, none lost/duplicat
 
   /* Location not detected / poor accuracy first: Pending, not
      Absent, and the retry below still verifies (no duplicate). */
-  const poor = await tap(students[0], 40, 'poor');
+  /* Settled policy: 40 m accuracy inside the radius verifies
+     (usable to 150 m + capped allowance); truly poor is >150 m. */
+  const poor = await tap(students[0], 300, 'poor');
   assert.equal(poor.json.decision, 'Pending', JSON.stringify(poor.json));
 
   const t0 = Date.now();
