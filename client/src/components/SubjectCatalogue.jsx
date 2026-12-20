@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { Modal, PaginationControls } from './ui.jsx';
+import { Modal, PaginationControls, askConfirm } from './ui.jsx';
 
 /* Dedicated Subject Catalogue (owner spec 2026-12-19). This page
    manages ONLY central subject records from GET /api/subjects —
@@ -55,7 +55,7 @@ export function SubjectCatalogue({ refresh }) {
 
   async function archive(sub) {
     const restore = sub.active === false;
-    if (!window.confirm(restore
+    if (!await askConfirm(restore
       ? `Restore subject "${sub.name}"? It can be selected for new timetable entries again.`
       : `Archive subject "${sub.name}"? Historical timetable, attendance and exam records stay exactly as they are; it just cannot be picked for new timetable entries until restored.`)) return;
     setErr(''); setMsg('');

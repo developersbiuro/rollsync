@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { HelpButton } from './Help.jsx';
-import { Modal, PaginationControls } from './ui.jsx';
+import { Modal, PaginationControls, askConfirm, askPrompt } from './ui.jsx';
 /* Perf: jsQR (~130 KB) loads only when the scanner opens. */
 let jsQRPromise = null;
 const loadJsQR = () => (jsQRPromise ||= import('jsqr').then((m) => m.default));
@@ -256,7 +256,7 @@ export function DeviceApprovals() {
   useEffect(() => { load(); }, []);
   if (!items || items.length === 0) return null;
   const act = async (dev, action) => {
-    if (!window.confirm(`${action === 'approve' ? 'Approve' : 'Reject'} new device for ${dev.studentName} (${dev.collegeRoll})?${action === 'approve' ? ' The old device will stop working for attendance.' : ''}`)) return;
+    if (!await askConfirm(`${action === 'approve' ? 'Approve' : 'Reject'} new device for ${dev.studentName} (${dev.collegeRoll})?${action === 'approve' ? ' The old device will stop working for attendance.' : ''}`)) return;
     try {
       await api.post(`/api/digital-attendance/devices/${dev.id}/replacement/${action}`, {});
       setMsg(`Device ${action}d for ${dev.studentName}.`); load();
@@ -650,20 +650,20 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
      reschedule directly. Slot + reason are asked plainly; the
      server conflict-checks teacher/class/room and answers with a
      readable message when the slot clashes. */
-  function promptSlot(l, title) {
-    const date = window.prompt(`${title}\n\n${l.subject} — currently ${l.date} ${l.startTime || ''}–${l.endTime || ''}\n\nDate (YYYY-MM-DD):`, l.date) || '';
+  async function promptSlot(l, title) {
+    const date = await askPrompt(`${title}\n\n${l.subject} — currently ${l.date} ${l.startTime || ''}–${l.endTime || ''}\n\nDate (YYYY-MM-DD):`, l.date) || '';
     if (!date.trim()) return null;
-    const startTime = window.prompt('Start time (HH:MM, 24-hour):', l.startTime || '16:00') || '';
+    const startTime = await askPrompt('Start time (HH:MM, 24-hour):', l.startTime || '16:00') || '';
     if (!startTime.trim()) return null;
-    const endTime = window.prompt('End time (HH:MM, 24-hour):', l.endTime || '16:50') || '';
+    const endTime = await askPrompt('End time (HH:MM, 24-hour):', l.endTime || '16:50') || '';
     if (!endTime.trim()) return null;
-    const room = window.prompt('Room (exact classroom name from Academic Setup; blank = no room):', l.room || '') || '';
-    const reason = window.prompt('Reason (required, saved in the audit log):', '') || '';
+    const room = await askPrompt('Room (exact classroom name from Academic Setup; blank = no room):', l.room || '') || '';
+    const reason = await askPrompt('Reason (required, saved in the audit log):', '') || '';
     if (!reason.trim()) return null;
     return { date: date.trim(), startTime: startTime.trim(), endTime: endTime.trim(), room: room.trim(), reason: reason.trim() };
   }
   async function makeupLecture(l) {
-    const slot = promptSlot(l, 'Schedule a makeup lecture based on this lecture?');
+    const slot = await promptSlot(l, 'Schedule a makeup lecture based on this lecture?');
     if (!slot) return;
     setErr(''); setMsg('');
     try {
@@ -673,7 +673,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
     } catch (ex) { setErr(ex.message); }
   }
   async function rescheduleLecture(l) {
-    const slot = promptSlot(l, isAdmin ? 'Reschedule this lecture?' : 'Request rescheduling of this lecture? The Admin/HOD will decide.');
+    const slot = await promptSlot(l, isAdmin ? 'Reschedule this lecture?' : 'Request rescheduling of this lecture? The Admin/HOD will decide.');
     if (!slot) return;
     setErr(''); setMsg('');
     try {
@@ -713,17 +713,17 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           setMsg(`Lecture closed: ${l.subject} (${l.date}).`);
         } catch (ex) {
           if (!/not marked yet/.test(ex.message)) throw ex;
-          if (!window.confirm(`${ex.message}\n\nOK = mark the unmarked students Absent and close the lecture.`)) return;
+          if (!await askConfirm(`${ex.message}\n\nOK = mark the unmarked students Absent and close the lecture.`)) return;
           const r = await api.post(`/api/lectures/${l.id}/close`, { markRemainingAbsent: true });
           setMsg(`Lecture closed: ${l.subject} (${l.date}) — ${r.markedAbsent} unmarked student(s) marked Absent.`);
         }
       } else if (action === 'cancel') {
-        const reason = window.prompt(`Cancel this lecture?\n\n${l.subject} — ${l.date}\nA cancelled lecture never counts in attendance percentages.\n\nReason (required, saved in the audit log):`, '') || '';
+        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nA cancelled lecture never counts in attendance percentages. The reason is saved in the audit log.`, '', { title: 'Cancel Lecture', label: 'Reason for cancelling', required: true, confirmLabel: 'Cancel Lecture', danger: true, placeholder: 'Why is this lecture being cancelled?' }) || '';
         if (!reason.trim()) return;
         await api.post(`/api/lectures/${l.id}/cancel`, { reason: reason.trim() });
         setMsg(`Lecture cancelled: ${l.subject} (${l.date}).`);
       } else if (action === 'reopen') {
-        const reason = window.prompt(`Reopen this closed lecture?\n\n${l.subject} — ${l.date}\nIt goes back to Open and marking resumes.\n\nReason (required, saved in the audit log):`, '') || '';
+        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nIt goes back to Open and marking resumes. The reason is saved in the audit log.`, '', { title: 'Reopen Lecture', label: 'Reason for reopening', required: true, confirmLabel: 'Reopen Lecture', placeholder: 'Why is this lecture being reopened?' }) || '';
         if (!reason.trim()) return;
         const { captureForegroundLocationDetailed } = await import('./DigitalAttendance.jsx');
         const locResult = await captureForegroundLocationDetailed();
@@ -860,7 +860,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Scheduled' && <button className="btn green" style={{ minHeight: 44, padding: '10px 22px', fontWeight: 800 }} onClick={() => act(l, 'open')}>Open Lecture</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
-                    {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={() => { if (l.status === 'Open') setQrLecture(l); else if (window.confirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open', { fromGenerateQr: true }); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
+                    {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={async () => { if (l.status === 'Open') setQrLecture(l); else if (await askConfirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open', { fromGenerateQr: true }); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
                     {l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready') && <> <button type="button" className="btn small" style={{ background: '#b45309', borderColor: '#b45309', fontWeight: 800 }} disabled={phoneBusy === l.id} onClick={() => useMyPhone(l)} title="Set the lecture GPS location from your phone">{phoneBusy === l.id ? 'Opening…' : 'Use my phone'}</button></>}
                     {l.status === 'Open' && l.gpsCentre && l.gpsCentre.centreStatus === 'ready' && <> <span className="chip present">{l.gpsCentre.gpsCentreChip}</span></>}
@@ -1448,7 +1448,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
      remove or deactivate students at all (server enforces this too). */
   async function setStudentActive(s, active) {
     const verb = active ? 'Reactivate' : 'Deactivate';
-    if (!window.confirm(`${verb} student "${s.name}" (College Roll ${s.collegeRoll})?\n\n${active
+    if (!await askConfirm(`${verb} student "${s.name}" (College Roll ${s.collegeRoll})?\n\n${active
       ? 'He will be able to be marked again and his QR card will work.'
       : 'His record, QR card and full attendance history are KEPT, but he cannot be marked and his card will not scan until reactivated.'}`)) return;
     setMsg(''); setErr('');
@@ -1744,7 +1744,7 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
   }
   async function promote() {
     if (!ready || isFinal) return;
-    if (!window.confirm(`Promote this class to the next semester?\n\n${sel.department} / ${sel.programme} / ${sel.session} / ${sel.shift}\n${sel.fromSemester} → ${toSemester}\n${count} active student(s) will move to the ${toSemester} semester.\n\nAttendance history, lectures and percentages are NOT changed.`)) return;
+    if (!await askConfirm(`Promote this class to the next semester?\n\n${sel.department} / ${sel.programme} / ${sel.session} / ${sel.shift}\n${sel.fromSemester} → ${toSemester}\n${count} active student(s) will move to the ${toSemester} semester.\n\nAttendance history, lectures and percentages are NOT changed.`)) return;
     setMsg(''); setErr(''); setBusy(true);
     try {
       const r = await api.post('/api/classes/promote-semester', sel);
@@ -1871,7 +1871,7 @@ export function QrCards({ data, refresh, teacher = null }) {
     /* Phase 7 (G-20): the reissue reason is collected and stored with
        the audit entry, instead of an auto-generated text. Cancel on
        the prompt aborts the reissue. */
-    const reason = window.prompt(`Reissue the QR ID card for "${s.name}" (College Roll ${s.collegeRoll})?\n\nUse this when the student's card is lost or damaged. The new card gets a new QR code — the old card and any shared screenshots will stop scanning.\n\nReason (optional):`, '');
+    const reason = await askPrompt(`Reissue the QR ID card for "${s.name}" (College Roll ${s.collegeRoll})?\n\nUse this when the student's card is lost or damaged. The new card gets a new QR code — the old card and any shared screenshots will stop scanning.\n\nReason (optional):`, '');
     if (reason === null) return;
     setMsg(''); setErr('');
     try {
@@ -1883,7 +1883,7 @@ export function QrCards({ data, refresh, teacher = null }) {
 
   async function setCardStatus(s, status) {
     const verb = status === 'Active' ? 'Reactivate' : status === 'Lost' ? 'Mark as Lost' : 'Deactivate';
-    const reason = window.prompt(`${verb} the QR ID card for "${s.name}" (College Roll ${s.collegeRoll}, card v${s.cardVersion || 1}${s.cardIssuanceId ? `, ${s.cardIssuanceId}` : ''})?\n\n${status === 'Active' ? 'The card will scan normally again.' : 'Scans of this card will be refused until it is reactivated or reissued.'}\n\nReason (optional):`, '');
+    const reason = await askPrompt(`${verb} the QR ID card for "${s.name}" (College Roll ${s.collegeRoll}, card v${s.cardVersion || 1}${s.cardIssuanceId ? `, ${s.cardIssuanceId}` : ''})?\n\n${status === 'Active' ? 'The card will scan normally again.' : 'Scans of this card will be refused until it is reactivated or reissued.'}\n\nReason (optional):`, '');
     if (reason === null) return;
     setMsg(''); setErr('');
     try {
@@ -2042,11 +2042,11 @@ export function Scanner({ data, teacher }) {
     const unmarked = roster.filter((s) => !s.status && s.active !== false).length;
     try {
       if (unmarked > 0) {
-        if (!window.confirm(`Close this lecture?\n\n${unmarked} student(s) are not marked yet. They will be marked ABSENT as part of this close.\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
+        if (!await askConfirm(`Close this lecture?\n\n${unmarked} student(s) are not marked yet. They will be marked ABSENT as part of this close.\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
         await api.post(`/api/lectures/${lecture.id}/close`, { markRemainingAbsent: true });
         setStatus(`✔ Lecture closed — ${unmarked} unmarked student(s) marked Absent.`);
       } else {
-        if (!window.confirm(`Close this lecture?\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
+        if (!await askConfirm(`Close this lecture?\n\nAfter closing, you can reopen it today until 11:59 PM; after that only an Attendance Correction Request (Admin/HOD approval) is possible.\n\nContinue?`)) return;
         await api.post(`/api/lectures/${lecture.id}/close`, {});
         setStatus('✔ Lecture closed.');
       }
@@ -2060,7 +2060,7 @@ export function Scanner({ data, teacher }) {
     // requires a reason and writes it to the audit log.
     let reason = '';
     if (student.status && student.status !== st) {
-      reason = window.prompt(`Change ${student.name}'s attendance from ${student.status} to ${st}?\n\nA reason is required — it is saved in the audit log for the Super Admin.`, '') || '';
+      reason = await askPrompt(`Change ${student.name}'s attendance from ${student.status} to ${st}?\n\nA reason is required — it is saved in the audit log for the Super Admin.`, '') || '';
       if (!reason.trim()) { setErr('Correction cancelled — a reason is required to change marked attendance.'); return; }
     }
     try {
@@ -2170,7 +2170,7 @@ export function Scanner({ data, teacher }) {
     // first. It never touches students who are already marked, and
     // deactivated students are never marked. (Phase 4: this no longer
     // closes the lecture — use Close Lecture for that.)
-    if (!window.confirm(`Mark All Unmarked Absent?\n\n${unmarked} unmarked student(s) will be marked ABSENT for this lecture (${scope.subject}). Students already marked keep their status. The lecture stays open.\n\nContinue?`)) return;
+    if (!await askConfirm(`Mark All Unmarked Absent?\n\n${unmarked} unmarked student(s) will be marked ABSENT for this lecture (${scope.subject}). Students already marked keep their status. The lecture stays open.\n\nContinue?`)) return;
     try {
       await api.post('/api/attendance/mark-all-absent', { ...scope, teacherId: teacher.teacherId, date: today(), lectureId });
       setStatus(`All unmarked students marked Absent for this lecture (${unmarked}). The lecture is still open.`);
@@ -2261,7 +2261,7 @@ function LeaveOverrideForm({ leave, onDone }) {
   async function submit() {
     setErr('');
     if (!reason.trim()) { setErr('A reason is required to override a decision.'); return; }
-    if (!window.confirm(`Change this leave from ${leave.status} to ${target}? The attendance effects will follow the new decision.`)) return;
+    if (!await askConfirm(`Change this leave from ${leave.status} to ${target}? The attendance effects will follow the new decision.`)) return;
     setBusy(true);
     try {
       await api.post(`/api/leaves/${leave.id}/override`, { status: target, reason: reason.trim() });

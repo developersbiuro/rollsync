@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 import { HelpButton } from './Help.jsx';
 import { api, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor, groupsForScope } from '../api.js';
 
@@ -127,7 +128,7 @@ export function OfferingsSection({ data, refresh, goTo }) {
 
   async function toggleActive(o) {
     const action = o.active === false ? 'reactivate' : 'deactivate';
-    if (!window.confirm(`${action === 'deactivate' ? 'Deactivate' : 'Reactivate'} the offering "${o.subjectName}" for ${o.classLabel}? History is preserved either way.`)) return;
+    if (!await askConfirm(`${action === 'deactivate' ? 'Deactivate' : 'Reactivate'} the offering "${o.subjectName}" for ${o.classLabel}? History is preserved either way.`)) return;
     setBusy(true); setErr(''); setMsg('');
     try {
       await api.post(`/api/offerings/${o.id}/${action}`, {});

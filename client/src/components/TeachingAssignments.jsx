@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 import { HelpButton } from './Help.jsx';
 import { api, departmentShort, academicLists } from '../api.js';
 
@@ -129,7 +130,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
       await load();
     } catch (ex) {
       if (ex.code === 'WORKLOAD_WARNING' || /Workload warning/.test(ex.message || '')) {
-        if (window.confirm(`${ex.message}\n\nAssign anyway?`)) {
+        if (await askConfirm(`${ex.message}\n\nAssign anyway?`)) {
           setBusy(false);
           return save(null, true);
         }
@@ -181,7 +182,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
       await load();
     } catch (ex) {
       if (ex.code === 'WORKLOAD_WARNING' || /Workload warning/.test(ex.message || '')) {
-        if (window.confirm(`${ex.message}\n\nAssign anyway?`)) {
+        if (await askConfirm(`${ex.message}\n\nAssign anyway?`)) {
           setBusy(false);
           return saveSchedule(true);
         }
@@ -204,7 +205,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
 
   async function toggleActive(a) {
     const action = a.active === false ? 'reactivate' : 'deactivate';
-    if (!window.confirm(`${action === 'deactivate' ? 'Deactivate' : 'Reactivate'} ${a.teacherName} → ${a.subjectLabel} (${a.classLabel})? History is preserved either way.`)) return;
+    if (!await askConfirm(`${action === 'deactivate' ? 'Deactivate' : 'Reactivate'} ${a.teacherName} → ${a.subjectLabel} (${a.classLabel})? History is preserved either way.`)) return;
     setBusy(true); setErr(''); setMsg('');
     try {
       await api.post(`/api/teaching-assignments/${a.id}/${action}`, {});

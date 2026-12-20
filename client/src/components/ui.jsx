@@ -97,6 +97,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
+      <DialogHost />
       <div className="fixed bottom-4 right-4 z-[1200] flex w-[min(92vw,360px)] flex-col gap-2 no-print" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} role={t.type === 'error' ? 'alert' : 'status'}
@@ -150,6 +151,110 @@ export function PaginationControls({ page, totalPages, total, pageSize, onPage, 
           </select>
         </label>
       )}
+    </div>
+  );
+}
+
+
+/* ---------------- In-app dialogs (owner 2026-12-20) ----------------
+   Browser prompt/confirm/alert render blank/unlabelled in the
+   Android WebView (reopen-reason screenshot), so every dialog is a
+   styled English in-app modal. askConfirm -> boolean,
+   askPrompt -> string|null, askAlert -> void. Queued one at a time. */
+function openDialog(detail) {
+  return new Promise((resolve) => {
+    window.dispatchEvent(new CustomEvent('rollsync-dialog', { detail: { ...detail, resolve } }));
+  });
+}
+export function askConfirm(message, opts = {}) { return openDialog({ kind: 'confirm', message, ...opts }); }
+export function askPrompt(message, defaultValue = '', opts = {}) { return openDialog({ kind: 'prompt', message, defaultValue: defaultValue ?? '', ...opts }); }
+export function askAlert(message, opts = {}) { return openDialog({ kind: 'alert', message, ...opts }); }
+
+function parseDialog(d) {
+  const parts = String(d.message || '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
+  let title = d.title || parts.shift() || 'RollSync';
+  let label = d.label || '';
+  const body = [];
+  for (const part of parts) {
+    const lines = part.split('\n').map((x) => x.trim()).filter(Boolean);
+    for (const line of lines) {
+      if (!label && d.kind === 'prompt' && /^(reason|date|start time|end time|room|type the exact name|teaching weeks|why\b.*|note)\b.*:?$/i.test(line) && line.length < 110) label = line.replace(/:$/, '');
+      else body.push(line);
+    }
+  }
+  if (d.kind === 'prompt' && !label) label = /reason/i.test(title) ? 'Reason' : 'Your answer';
+  const required = d.required != null ? d.required : /required/i.test(`${title} ${label} ${body.join(' ')}`);
+  return { title, body, label, required };
+}
+
+function DialogHost() {
+  const [queue, setQueue] = useState([]);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const ref = useRef(null);
+  const current = queue[0] || null;
+  useEffect(() => {
+    const onDialog = (e) => setQueue((q) => [...q, e.detail]);
+    window.addEventListener('rollsync-dialog', onDialog);
+    return () => window.removeEventListener('rollsync-dialog', onDialog);
+  }, []);
+  useEffect(() => {
+    if (current) { setValue(current.defaultValue || ''); setError(''); }
+  }, [current]);
+  const finish = useCallback((result) => {
+    setQueue((q) => { const [head, ...rest] = q; if (head) head.resolve(result); return rest; });
+  }, []);
+  const cancel = useCallback(() => {
+    if (!current) return;
+    finish(current.kind === 'confirm' ? false : current.kind === 'prompt' ? null : undefined);
+  }, [current, finish]);
+  useFocusTrap(ref, !!current, cancel);
+  if (!current) return null;
+  const { title, body, label, required } = parseDialog(current);
+  const danger = current.danger || /\b(delete|deactivate|revoke|remove all|reset all|cancel this lecture|withdraw|archive|end dynamic)/i.test(title);
+  const confirmLabel = current.confirmLabel || (current.kind === 'alert' ? 'OK' : current.kind === 'prompt' ? 'Continue' : danger ? 'Yes, Continue' : 'Confirm');
+  const isReason = /reason|why/i.test(label);
+  const inputType = /date/i.test(label) ? 'date' : /time/i.test(label) ? 'time' : /weeks/i.test(label) ? 'number' : 'text';
+  const submit = () => {
+    if (current.kind === 'prompt') {
+      if (required && !value.trim()) { setError(`${label.replace(/\s*\(.*\)\s*$/, '')} is required.`); return; }
+      finish(value);
+    } else finish(current.kind === 'confirm' ? true : undefined);
+  };
+  return (
+    <div className="help-overlay" role="dialog" aria-modal="true" aria-label={title} onClick={cancel} style={{ zIndex: 1300 }}>
+      <div ref={ref} className="help-modal w-[min(440px,calc(100vw-24px))]" onClick={(e) => e.stopPropagation()}>
+        <div className="help-head">
+          <h3 className="m-0 text-lg font-bold text-[#0D233B]">{title}</h3>
+          <button type="button" className="btn small ghost min-h-[44px] min-w-[44px]" onClick={cancel} aria-label="Close">✕</button>
+        </div>
+        {body.map((line, i) => <p key={i} className="my-2 text-[15px] leading-relaxed text-slate-600">{line}</p>)}
+        {current.kind === 'prompt' && (
+          <div className="mt-3">
+            <label htmlFor="rs-dialog-input" className="mb-1 block text-sm font-semibold text-[#0D233B]">
+              {label}{required && !/required/i.test(label) ? ' (required)' : ''}
+            </label>
+            {isReason ? (
+              <textarea id="rs-dialog-input" autoFocus rows={3} value={value} placeholder={current.placeholder || 'Write the reason here'}
+                onChange={(e) => { setValue(e.target.value); setError(''); }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-teal-600" />
+            ) : (
+              <input id="rs-dialog-input" autoFocus type={inputType} value={value} placeholder={current.placeholder || ''}
+                onChange={(e) => { setValue(e.target.value); setError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-teal-600" />
+            )}
+            {error && <p role="alert" className="mt-1.5 text-sm font-medium text-red-700">{error}</p>}
+          </div>
+        )}
+        <div className="mt-5 flex gap-2.5">
+          {current.kind !== 'alert' && (
+            <button type="button" onClick={cancel} className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-700">Cancel</button>
+          )}
+          <button type="button" autoFocus={current.kind !== 'prompt'} onClick={submit}
+            className={`min-h-[44px] flex-1 rounded-lg px-4 font-semibold text-white ${danger ? 'bg-red-700' : 'bg-[#159B79]'}`}>{confirmLabel}</button>
+        </div>
+      </div>
     </div>
   );
 }

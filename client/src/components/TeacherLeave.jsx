@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { askConfirm, askPrompt } from './ui.jsx';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
 
@@ -57,13 +58,13 @@ export function TeacherLeaveSelfService({ teacher, data }) {
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
   async function withdrawLeave(leave) {
-    if (!window.confirm(`Withdraw your leave application (${leave.fromDate} to ${leave.toDate})?`)) return;
+    if (!await askConfirm(`Withdraw your leave application (${leave.fromDate} to ${leave.toDate})?`)) return;
     setErr(''); setMsg('');
     try { await api.post(`/api/teacher-leaves/${leave.id}/withdraw`, {}); setMsg('Leave application withdrawn.'); load(); }
     catch (ex) { setErr(ex.message); }
   }
   async function withdrawRequest(request) {
-    if (!window.confirm(`Withdraw the rescheduling request for ${request.subject}?`)) return;
+    if (!await askConfirm(`Withdraw the rescheduling request for ${request.subject}?`)) return;
     setErr(''); setMsg('');
     try { await api.post(`/api/lecture-reschedule-requests/${request.id}/withdraw`, {}); setMsg('Rescheduling request withdrawn.'); load(); }
     catch (ex) { setErr(ex.message); }
@@ -180,7 +181,7 @@ export function AdminTeacherLeaveQueue({ data }) {
   async function decideRequest(request, status) {
     let reason = '';
     if (status === 'Rejected') {
-      reason = window.prompt(`Reject the rescheduling request for ${request.subject}?\n\nReason (required — the teacher sees it):`, '') || '';
+      reason = await askPrompt(`Reject the rescheduling request for ${request.subject}?\n\nReason (required — the teacher sees it):`, '') || '';
       if (!reason.trim()) return;
     }
     setErr(''); setMsg(''); setBusy(request.id);

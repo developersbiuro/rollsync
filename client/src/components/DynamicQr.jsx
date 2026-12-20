@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 import QRCode from 'qrcode';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
@@ -285,7 +286,7 @@ function TeacherSessionScreen({ session: initialSession, refreshSeconds, goTo, o
   }, [fetchToken, fetchStatus]);
 
   async function endAttendance() {
-    if (!window.confirm('End Dynamic QR attendance for this lecture?\n\nStudents will no longer be able to scan. Attendance already marked stays saved; anyone not marked yet can still be marked from Mark Attendance.')) return;
+    if (!await askConfirm('End Dynamic QR attendance for this lecture?\n\nStudents will no longer be able to scan. Attendance already marked stays saved; anyone not marked yet can still be marked from Mark Attendance.')) return;
     setEnding(true); setErr('');
     try {
       const r = await api.post(`/api/dynamic-qr/sessions/${initialSession.id}/end`, {});

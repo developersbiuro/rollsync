@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { askPrompt } from './ui.jsx';
 import QRCode from 'qrcode';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
@@ -310,7 +311,7 @@ export function StudentDigitalCheckIn({ children = null, onScanQr = null, scanOp
     } finally { setBusy(''); setStage(''); }
   }
   async function requestReview(lecture) {
-    const reason = window.prompt('Why should this attendance be reviewed?');
+    const reason = await askPrompt('Why should this attendance be reviewed?');
     if (!reason) return;
     setBusy(lecture.sessionId); setErr(''); setMsg('');
     try {
@@ -813,7 +814,7 @@ export function PendingReviewList() {
   }, []);
   useEffect(() => { load(); }, [load]);
   async function confirmOne(row, status) {
-    const reason = window.prompt(`Confirm ${row.studentName} (${row.collegeRoll}) as ${status} for ${row.subject}?\nReason (required, audit log):`, 'Student was present in class; GPS stayed Pending.');
+    const reason = await askPrompt(`Confirm ${row.studentName} (${row.collegeRoll}) as ${status} for ${row.subject}?\nReason (required, audit log):`, 'Student was present in class; GPS stayed Pending.');
     if (!reason || !reason.trim()) return;
     setBusy(row.id); setErr(''); setMsg('');
     try {
@@ -824,7 +825,7 @@ export function PendingReviewList() {
   async function confirmBulk(status) {
     const ids = Object.keys(selected).filter((id) => selected[id]);
     if (!ids.length) { setErr('Select at least one Pending student first.'); return; }
-    const reason = window.prompt(`Confirm ${ids.length} selected student(s) as ${status}?\nReason (required, audit log):`, 'Students were present in class; GPS stayed Pending.');
+    const reason = await askPrompt(`Confirm ${ids.length} selected student(s) as ${status}?\nReason (required, audit log):`, 'Students were present in class; GPS stayed Pending.');
     if (!reason || !reason.trim()) return;
     setBusy('bulk'); setErr(''); setMsg('');
     try {

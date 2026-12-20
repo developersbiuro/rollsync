@@ -8,7 +8,7 @@ const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 const AdminTeacherLeaveQueue = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.AdminTeacherLeaveQueue })));
 import { NewsSection } from './News.jsx';
 import PhoneInput from './PhoneInput.jsx';
-import { PaginationControls, toast } from './ui.jsx';
+import { PaginationControls, toast, askConfirm, askPrompt, askAlert } from './ui.jsx';
 import { formatPkPhone } from '../phone.js';
 const TimetableBuilder = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableBuilder })));
 const TimetableManagement = lazy(() => import('./TimetableBuilder.jsx').then((m) => ({ default: m.TimetableManagement })));
@@ -330,7 +330,7 @@ function TeacherManagement({ data, refresh, goTo }) {
   }
   async function resetAccess(t) {
     setMenuId(''); setMenuPos(null);
-    if (!window.confirm(`Reset account access for ${t.name} (${t.teacherId})?\n\nAll sessions will be signed out and a one-time code will be emailed to the registered email. The current password is never shown.`)) return;
+    if (!await askConfirm(`Reset account access for ${t.name} (${t.teacherId})?\n\nAll sessions will be signed out and a one-time code will be emailed to the registered email. The current password is never shown.`)) return;
     await run(() => api.post(`/api/teachers/${t.teacherId}/reset-access`, {}), (r) => r.message);
   }
   async function deactivate(t) {
@@ -339,13 +339,13 @@ function TeacherManagement({ data, refresh, goTo }) {
       const c = await api.get(`/api/teachers/${t.teacherId}/future-counts`);
       const future = (c.lectures || 0) + (c.timetableEntries || 0);
       const warn = future ? `\n\nThis teacher has ${c.lectures} future lecture(s) and ${c.timetableEntries} timetable entr(ies). Review or transfer these lectures before deactivation.` : '';
-      if (!window.confirm(`Deactivate ${t.name} (${t.teacherId})?${warn}\n\nLogin will be blocked and sessions signed out. History stays.`)) return;
+      if (!await askConfirm(`Deactivate ${t.name} (${t.teacherId})?${warn}\n\nLogin will be blocked and sessions signed out. History stays.`)) return;
       await run(() => api.put(`/api/teachers/${t.teacherId}`, { active: false }), `${t.name} deactivated — history preserved.`);
     } catch (ex) { setErr(ex.message); }
   }
   async function deleteTeacher(t) {
     setMenuId(''); setMenuPos(null);
-    const confirmName = confirmDeleteName('teacher', t.name);
+    const confirmName = await confirmDeleteName('teacher', t.name);
     if (!confirmName) return;
     await run(() => api.del(`/api/teachers/${t.teacherId}`, { confirmName }), `Teacher ${t.name} deleted (mistaken account, nothing linked).`);
   }
@@ -358,7 +358,7 @@ function TeacherManagement({ data, refresh, goTo }) {
     try { setLegacy(await api.get('/api/admin/teachers/legacy-scope-report')); } catch (ex) { setErr(ex.message); }
   }
   async function migrateLegacy() {
-    if (!window.confirm('Move every fully-covered teacher to timetable-based access? Legacy records stay preserved for audit. Unmatched teachers keep their access and are listed for review.')) return;
+    if (!await askConfirm('Move every fully-covered teacher to timetable-based access? Legacy records stay preserved for audit. Unmatched teachers keep their access and are listed for review.')) return;
     const r = await run(() => api.post('/api/admin/teachers/legacy-scope-migrate', {}),
       (res) => `Legacy migration done — ${res.migrated.length} teacher(s) moved to timetable access, ${res.unmatched.length} unmatched kept for review.`);
     if (r) loadLegacy();
@@ -839,7 +839,7 @@ function DemoDataCard({ refresh }) {
   useEffect(() => { load(); }, []);
   if (hidden) return null;
   async function seed() {
-    if (!window.confirm('Load the demo dataset (college Evening timetable: departments, subjects, teachers, students, offerings, assignments, timetable + coming lectures)?\n\nSafe to run again — it never duplicates. Take a backup first if this is production.')) return;
+    if (!await askConfirm('Load the demo dataset (college Evening timetable: departments, subjects, teachers, students, offerings, assignments, timetable + coming lectures)?\n\nSafe to run again — it never duplicates. Take a backup first if this is production.')) return;
     setBusy(true); setErr(''); setMsg('Seeding demo data…');
     try {
       for (const phase of ['academic', 'people', 'offerings', 'assignments']) {
@@ -861,7 +861,7 @@ function DemoDataCard({ refresh }) {
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
   async function remove() {
-    if (!window.confirm('Remove ALL demo data?\n\nOnly demo-marked records are deleted (demo teachers/students, offerings, assignments, timetable, generated lectures and their attendance). Real records stay untouched.')) return;
+    if (!await askConfirm('Remove ALL demo data?\n\nOnly demo-marked records are deleted (demo teachers/students, offerings, assignments, timetable, generated lectures and their attendance). Real records stay untouched.')) return;
     setBusy(true); setErr(''); setMsg('');
     try {
       const r = await api.post('/api/admin/demo-data/remove', { confirm: 'REMOVE DEMO DATA' });
@@ -1086,11 +1086,11 @@ const TEMPLATE_DAY_LABELS = { standard: 'Mon to Thu (standard)', friday: 'Friday
 /* Guarded delete confirmation: type the exact name. Returns the
    typed name, or null when cancelled/mismatched. Server re-checks
    the name AND refuses when anything is linked to the record. */
-function confirmDeleteName(label, name) {
-  const typed = window.prompt(`Delete ${label} "${name}" permanently?\n\nThis is only for a record created by mistake. If anything is linked to it (students, timetable, lectures, history), deletion will be refused — use Deactivate instead.\n\nType the exact name to confirm:`);
+async function confirmDeleteName(label, name) {
+  const typed = await askPrompt(`Delete ${label} "${name}" permanently?\n\nThis is only for a record created by mistake. If anything is linked to it (students, timetable, lectures, history), deletion will be refused — use Deactivate instead.\n\nType the exact name to confirm:`);
   if (typed === null) return null;
   if (typed.trim().toLowerCase() !== String(name).trim().toLowerCase()) {
-    window.alert(`Name did not match "${name}" — nothing was deleted.`);
+    await askAlert(`Name did not match "${name}" — nothing was deleted.`);
     return null;
   }
   return typed.trim();
@@ -1158,7 +1158,7 @@ function AcademicStructure({ data, refresh }) {
           .map(([k, v]) => `${v} ${k}`);
         const kindLabel = { departments: 'department', programmes: 'programme', sessions: 'session', semesters: 'semester', subjects: 'subject', shifts: 'shift', groups: 'class group', rooms: 'room', periodTemplates: 'period template' }[kind] || 'record';
         const detail = [`${nStudents} students`, `${nLectures} lectures`, ...extra].join(' and ');
-        if (!window.confirm(`This ${kindLabel} has ${detail} on record. Deactivate anyway? History is kept.`)) return;
+        if (!await askConfirm(`This ${kindLabel} has ${detail} on record. Deactivate anyway? History is kept.`)) return;
       } catch (ex) { setErr(ex.message); return; }
     }
     try {
@@ -1174,7 +1174,7 @@ function AcademicStructure({ data, refresh }) {
   async function deleteRecord(r) {
     setMsg(''); setErr('');
     const kindLabel = { departments: 'department', programmes: 'programme', sessions: 'session', semesters: 'semester', subjects: 'subject', shifts: 'shift', groups: 'class group', rooms: 'room', periodTemplates: 'period template' }[kind] || 'record';
-    const confirmName = confirmDeleteName(kindLabel, r.name);
+    const confirmName = await confirmDeleteName(kindLabel, r.name);
     if (!confirmName) return;
     try {
       await api.del(`/api/academic/${kind}/${r.id}`, { confirmName });
@@ -2060,7 +2060,7 @@ function HolidaysCard() {
   }
   async function deleteHoliday(h) {
     setMsg(''); setErr('');
-    const confirmName = confirmDeleteName('holiday', h.name);
+    const confirmName = await confirmDeleteName('holiday', h.name);
     if (!confirmName) return;
     try { await api.del(`/api/holidays/${h.id}`, { confirmName }); setMsg(`Holiday "${h.name}" deleted.`); load(); }
     catch (ex) { setErr(ex.message); }
@@ -2169,7 +2169,7 @@ function HodManagement({ data }) {
   async function toggleActive(a) {
     setMsg(''); setErr('');
     if (a.active !== false) {
-      if (!window.confirm(`Deactivate HOD "${a.name}" (${a.loginId})?\n\nHe/she will be logged out everywhere and cannot log in until reactivated. His/her history stays untouched.`)) return;
+      if (!await askConfirm(`Deactivate HOD "${a.name}" (${a.loginId})?\n\nHe/she will be logged out everywhere and cannot log in until reactivated. His/her history stays untouched.`)) return;
     }
     try {
       await api.post(`/api/admins/${a.id}/${a.active === false ? 'reactivate' : 'deactivate'}`, {});
@@ -2180,7 +2180,7 @@ function HodManagement({ data }) {
 
   async function deleteHod(a) {
     setMsg(''); setErr('');
-    const confirmName = confirmDeleteName('HOD account', a.name);
+    const confirmName = await confirmDeleteName('HOD account', a.name);
     if (!confirmName) return;
     try {
       await api.del(`/api/admins/${a.id}`, { confirmName });
@@ -2211,7 +2211,7 @@ function HodManagement({ data }) {
         setIssued({ code: res.code, name: res.name, loginId: res.loginId, expiresAt: res.expiresAt });
         setMsg(`Request approved for ${res.name} (${res.loginId}). Give him/her the code below — it is shown only once and expires in 30 minutes.`);
       } else {
-        if (!window.confirm(`Reject the password reset request from ${r.name} (${r.loginId})?`)) return;
+        if (!await askConfirm(`Reject the password reset request from ${r.name} (${r.loginId})?`)) return;
         await api.post(`/api/admin-reset-requests/${r.id}/reject`, {});
         setMsg(`Request from ${r.name} (${r.loginId}) rejected.`);
       }
@@ -2393,7 +2393,7 @@ function FacultiesCard({ data, refresh }) {
   }
   async function deleteFaculty(f) {
     setMsg(''); setErr('');
-    const confirmName = confirmDeleteName('faculty', f.name);
+    const confirmName = await confirmDeleteName('faculty', f.name);
     if (!confirmName) return;
     try { await api.del(`/api/faculties/${f.id}`, { confirmName }); setMsg(`Faculty "${f.name}" deleted.`); refresh(); }
     catch (ex) { setErr(ex.message); }
@@ -2556,7 +2556,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
   }
 
   async function resetDemo() {
-    if (!window.confirm('Reset ALL demo data back to the original seed?\n\nEvery registration, attendance record and leave added since will be lost.')) return;
+    if (!await askConfirm('Reset ALL demo data back to the original seed?\n\nEvery registration, attendance record and leave added since will be lost.')) return;
     const r = await api.post('/api/admin/reset-demo', {});
     // The reset wipes all sessions; the server returns a fresh token for
     // this Super Admin — swap it into the saved session so the console

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 import { HelpButton } from './Help.jsx';
 import { api } from '../api.js';
 import { I } from './Dashboard.jsx';
@@ -171,7 +172,7 @@ export function NewsSection({ isAdmin = false }) {
 
   async function act(item, action) {
     setMsg(''); setErr('');
-    if (action === 'delete' && !window.confirm(`Delete this news permanently?\n\n"${item.title}"`)) return;
+    if (action === 'delete' && !await askConfirm(`Delete this news permanently?\n\n"${item.title}"`)) return;
     try {
       if (action === 'delete') await api.del(`/api/news/${item.id}`);
       else await api.post(`/api/news/${item.id}/${action}`, {});

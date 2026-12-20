@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 import { api } from '../api.js';
 
 /* Fingerprint attendance UI (hardware-independent layer).
@@ -76,7 +77,7 @@ export function FingerprintAdmin({ data }) {
                     ? <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/deactivate`, {}), 'Reader deactivated.')}>Deactivate</button>
                     : <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/activate`, {}), 'Reader activated.')}>Activate</button>}
                   <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/rotate-credential`, {}), 'New device secret issued.')}>New secret</button>
-                  <button className="btn danger" onClick={() => { if (window.confirm('Revoke this reader credential? It will stop working immediately.')) act(() => api.post(`/api/fingerprint/devices/${d.id}/revoke-credential`, {}), 'Credential revoked.'); }}>Revoke</button>
+                  <button className="btn danger" onClick={async () => { if (await askConfirm('Revoke this reader credential? It will stop working immediately.')) act(() => api.post(`/api/fingerprint/devices/${d.id}/revoke-credential`, {}), 'Credential revoked.'); }}>Revoke</button>
                 </td></tr>
             ))}</tbody></table>
         )}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { askConfirm, askPrompt } from './ui.jsx';
 import { api, departmentShort, SHIFTS, SEMESTER_VALUES, academicLists, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
 import { HelpButton } from './Help.jsx';
 import { todayLocal } from './Dashboard.jsx';
@@ -162,7 +163,7 @@ export function TimetableBuilder({ data }) {
   }
 
   async function publishAll() {
-    if (!window.confirm(`Publish ${drafts.length} draft entr${drafts.length === 1 ? 'y' : 'ies'}?\n\nLectures will be created, teachers will be notified, and students will see the timetable.`)) return;
+    if (!await askConfirm(`Publish ${drafts.length} draft entr${drafts.length === 1 ? 'y' : 'ies'}?\n\nLectures will be created, teachers will be notified, and students will see the timetable.`)) return;
     setErr(''); setMsg(''); setBusy(true);
     try {
       const r = await api.post('/api/timetable/publish', {});
@@ -172,7 +173,7 @@ export function TimetableBuilder({ data }) {
   }
 
   async function archiveDrafts() {
-    if (!window.confirm(`Archive ${drafts.length} draft entr${drafts.length === 1 ? 'y' : 'ies'}?\n\nArchived entries leave all views; history is preserved and nothing is deleted.`)) return;
+    if (!await askConfirm(`Archive ${drafts.length} draft entr${drafts.length === 1 ? 'y' : 'ies'}?\n\nArchived entries leave all views; history is preserved and nothing is deleted.`)) return;
     setErr(''); setMsg(''); setBusy(true);
     try {
       const r = await api.post('/api/timetable/archive', { ids: drafts.map((d) => d.id), reason: 'Archived drafts from Timetable Builder' });
@@ -196,10 +197,10 @@ export function TimetableBuilder({ data }) {
   async function decideApproval(ids, action) {
     let reason = '';
     if (action === 'reject') {
-      reason = window.prompt('Reject this timetable entry?\n\nReason (required — the submitter sees it):', '') || '';
+      reason = await askPrompt('Reject this timetable entry?\n\nReason (required — the submitter sees it):', '') || '';
       if (!reason.trim()) return;
     } else {
-      reason = window.prompt('Approve this timetable entry? It can then be published.\n\nNote (optional):', '') || '';
+      reason = await askPrompt('Approve this timetable entry? It can then be published.\n\nNote (optional):', '') || '';
     }
     setErr(''); setMsg(''); setBusy(true);
     try {
@@ -212,7 +213,7 @@ export function TimetableBuilder({ data }) {
   async function act(e, action) {
     setErr(''); setMsg(''); setBusy(true);
     try {
-      if (action === 'deactivate' && !window.confirm(`Remove this entry?\n\n${subjectLabel(e)} — ${e.day} ${e.startTime}–${e.endTime}\nFuture Scheduled lectures that have not taken place will be removed. Lectures already held never change.`)) { setBusy(false); return; }
+      if (action === 'deactivate' && !await askConfirm(`Remove this entry?\n\n${subjectLabel(e)} — ${e.day} ${e.startTime}–${e.endTime}\nFuture Scheduled lectures that have not taken place will be removed. Lectures already held never change.`)) { setBusy(false); return; }
       await api.post(`/api/timetable/${e.id}/${action}`, {});
       setMsg(`Entry ${action === 'deactivate' ? 'removed (deactivated)' : 'reactivated'}.`);
       setEditing(null); setForm(null);
@@ -821,7 +822,7 @@ export function TimetableManagement({ data }) {
           <p className="muted" style={{ margin: '4px 0' }}>
             1 credit hour = {mgmt.creditPlan.lectureUnitsPerCreditHour} lecture units · Teaching weeks: {mgmt.creditPlan.teachingWeeks}.{' '}
             <button className="btn small ghost no-print" disabled={busy} onClick={async () => {
-              const v = window.prompt('Teaching weeks in the semester (1-52):', String(mgmt.creditPlan.teachingWeeks));
+              const v = await askPrompt('Teaching weeks in the semester (1-52):', String(mgmt.creditPlan.teachingWeeks));
               if (v === null) return;
               try { setBusy(true); await api.post('/api/settings', { teachingWeeks: Number(v) }); setMsg('Teaching weeks updated.'); await load(); }
               catch (ex) { setErr(ex.message); } finally { setBusy(false); }

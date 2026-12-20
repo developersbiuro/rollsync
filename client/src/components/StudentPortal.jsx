@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { askConfirm } from './ui.jsx';
 const StudentScanQr = lazyWithRetry(() => import('./DynamicQr.jsx').then((m) => ({ default: m.StudentScanQr })));
 const StudentDigitalCheckIn = lazyWithRetry(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.StudentDigitalCheckIn })));
 import { lazyWithRetry } from '../lazyRetry.js';
@@ -238,7 +239,7 @@ function StudentSecurity() {
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
   async function logoutOthers() {
-    if (!window.confirm('Sign out all other sessions? This device stays signed in.')) return;
+    if (!await askConfirm('Sign out all other sessions? This device stays signed in.')) return;
     try { const r = await api.post('/api/auth/logout-others', {}); setMsg(r.message); load(); }
     catch (ex) { setErr(ex.message); }
   }
@@ -445,7 +446,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
     finally { setPhotoBusy(false); }
   }
   async function removePhoto() {
-    if (!window.confirm('Remove your photo? Your initials will be shown on the ID card instead.')) return;
+    if (!await askConfirm('Remove your photo? Your initials will be shown on the ID card instead.')) return;
     setPMsg(''); setPErr(''); setPhotoBusy(true);
     try {
       await api.del(`/api/students/${student.id}/photo`);
@@ -456,7 +457,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
     finally { setPhotoBusy(false); }
   }
   async function withdrawLeave(l) {
-    if (!window.confirm(`Withdraw this leave application?\n\n${l.leaveType || 'Leave'} — ${l.fromDate} → ${l.toDate}\n\nA withdrawn application can no longer be approved or rejected.`)) return;
+    if (!await askConfirm(`Withdraw this leave application?\n\n${l.leaveType || 'Leave'} — ${l.fromDate} → ${l.toDate}\n\nA withdrawn application can no longer be approved or rejected.`)) return;
     setMsg(''); setErr('');
     try {
       await api.post(`/api/leaves/${l.id}/withdraw`, {});

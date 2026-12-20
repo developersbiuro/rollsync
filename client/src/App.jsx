@@ -691,6 +691,16 @@ export default function App() {
         </div>
       </div>
       {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
+      {session.type === 'teacher' && (
+        <nav className="bottom-nav no-print" aria-label="Teacher">
+          {[['dashboard','Dashboard','home'],['lectures','Lectures','clock'],['timetable','Timetable','calendar'],['classes','Classes','users'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+            <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
+              <span className="bn-ic">{I[icon](20)}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       {session.type === 'student' && (
         <nav className="bottom-nav no-print" aria-label="Student">
           {[['dashboard','Home','home'],['digital-checkin','Check In','checkCircle'],['timetable','Timetable','calendar'],['announcements','Announcements','news'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
