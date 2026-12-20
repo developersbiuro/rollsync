@@ -9155,9 +9155,15 @@ function dqSecret() {
   return d.dynamicQrSecret;
 }
 const dqWindowOf = (nowMs) => Math.floor(nowMs / (DQ_REFRESH_SECONDS * 1000));
-function dqMakeToken(sessionId, nowMs) {
+function dqMakeToken(session, nowMs) {
   const window = dqWindowOf(nowMs);
-  const payload = Buffer.from(JSON.stringify({ sessionId, window })).toString('base64url');
+  /* Owner 2026-12-20: QR synced with its lecture — token itself carries
+     lecture + date + teacher binding (signed), verified against the
+     session on scan so a code can never mark another lecture/day. */
+  const bind = typeof session === 'object' && session
+    ? { sessionId: session.id, lectureId: session.lectureId, date: session.date, teacherId: session.teacherId }
+    : { sessionId: session };
+  const payload = Buffer.from(JSON.stringify({ ...bind, window })).toString('base64url');
   const sig = crypto.createHmac('sha256', dqSecret()).update(payload).digest('base64url');
   return { token: `DQ1.${payload}.${sig}`, window };
 }
@@ -9205,8 +9211,9 @@ function dqRequireEnabled(res) {
   res.status(503).json({ ok: false, dynamicQrEnabled: false, error: 'Dynamic QR attendance is switched off — use the QR ID card scan or manual marking.' });
   return false;
 }
+const dqDayOf = (date) => { const d = new Date(`${date}T12:00:00+05:00`); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Asia/Karachi' }); };
 const dqSessionView = (s) => s && ({
-  id: s.id, lectureId: s.lectureId, date: s.date, teacherId: s.teacherId, teacherName: s.teacherName || '',
+  id: s.id, lectureId: s.lectureId, date: s.date, day: dqDayOf(s.date), teacherId: s.teacherId, teacherName: s.teacherName || '',
   subject: s.subject, subjectName: s.subject, subjectId: s.subjectId || null, scope: s.scope || {},
   classLabel: [s.scope && s.scope.department, s.scope && s.scope.programme, s.scope && s.scope.session, s.scope && s.scope.semester ? `Sem ${s.scope.semester}` : '', s.scope && s.scope.shift, s.scope && s.scope.groupName].filter(Boolean).join(' · '),
   status: s.status, startedAt: s.startedAt, endedAt: s.endedAt || null,
@@ -9214,7 +9221,7 @@ const dqSessionView = (s) => s && ({
   stats: { marked: (s.stats && s.stats.marked) || 0, duplicates: (s.stats && s.stats.duplicates) || 0, invalid: (s.stats && s.stats.invalid) || 0 },
 });
 const dqLectureView = (l) => l && ({
-  id: l.id, subject: l.subject, subjectId: l.subjectId || null, date: l.date,
+  id: l.id, subject: l.subject, subjectId: l.subjectId || null, date: l.date, day: dqDayOf(l.date),
   teacherId: l.teacherId, teacherName: l.teacherName || '',
   department: l.department, programme: l.programme || null, session: l.session,
   semester: l.semester || null, shift: l.shift, groupId: l.groupId || null,
@@ -9313,13 +9320,15 @@ app.get('/api/dynamic-qr/sessions/:id/token', ah(async (req, res) => {
   if (!lecture || lectureStatus(lecture) !== 'Open')
     return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — Dynamic QR attendance is closed for this lecture.' });
   const nowMs = Date.now();
-  const { token, window } = dqMakeToken(session.id, nowMs);
+  const { token, window } = dqMakeToken(session, nowMs);
   const expiresAtMs = (window + 1) * DQ_REFRESH_SECONDS * 1000;
   session.lastTokenWindow = window;
   store.persist();
   res.json({
     ok: true, token, sessionId: session.id, lectureId: session.lectureId,
-    subject: session.subject, date: session.date,
+    subject: session.subject, date: session.date, day: dqDayOf(session.date),
+    teacherId: session.teacherId, teacherName: session.teacherName || '',
+    startTime: lecture.startTime || null, endTime: lecture.endTime || null, room: lecture.room || null,
     refreshSeconds: DQ_REFRESH_SECONDS, graceSeconds: DQ_GRACE_SECONDS, window,
     serverNow: new Date(nowMs).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(),
     countdownSeconds: Math.max(1, Math.ceil((expiresAtMs - nowMs) / 1000)),
@@ -9440,6 +9449,8 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
   const session = dqData().attendanceSessions.find((s) => s.id === payload.sessionId) || null;
   if (payload.window !== curWindow && !inGrace)
     return reject(410, 'TOKEN_EXPIRED', 'This QR code has expired — scan the current code shown by your teacher.', session);
+  if (session && payload.lectureId && (payload.lectureId !== session.lectureId || payload.date !== session.date || payload.teacherId !== session.teacherId))
+    return reject(400, 'QR_LECTURE_MISMATCH', 'This QR code belongs to a different lecture — scan the code for this lecture shown by your teacher.', session);
   if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Dynamic QR attendance.');
   if (session.status !== 'Active')
     return reject(409, 'SESSION_ENDED', 'Dynamic QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);

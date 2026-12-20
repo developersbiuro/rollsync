@@ -400,6 +400,7 @@ export function LectureQrPanel({ lectureId }) {
   const [windowSec, setWindowSec] = useState(10);
   const [err, setErr] = useState('');
   const [retryTick, setRetryTick] = useState(0);
+  const [meta, setMeta] = useState(null);
 
   useEffect(() => {
     if (!lectureId) return undefined;
@@ -425,6 +426,7 @@ export function LectureQrPanel({ lectureId }) {
         const exp = parseTs(r.expiresAt);
         if (serverNow) offsetMs = serverNow - Date.now();
         if (r.refreshSeconds) setWindowSec(r.refreshSeconds);
+        if (alive) setMeta({ subject: r.subject, day: r.day, date: r.date, startTime: r.startTime, endTime: r.endTime, room: r.room, teacherName: r.teacherName });
         expiresAt = exp;
         setErr('');
         if (r.token && r.token !== lastToken) {
@@ -457,6 +459,11 @@ export function LectureQrPanel({ lectureId }) {
   return (
     <div style={{ textAlign: 'center', margin: '14px 0' }}>
       <h4 style={{ margin: '0 0 4px' }}><span className="dash-ic">{I.qr(18)}</span> Generate QR — refreshes every {windowSec} seconds</h4>
+      {meta && meta.subject && (
+        <p style={{ margin: '0 0 6px', fontWeight: 700 }}>
+          {meta.subject} · {meta.day} {meta.date}{meta.startTime ? ` · ${meta.startTime}${meta.endTime ? `–${meta.endTime}` : ''}` : ''}{meta.room ? ` · Room ${meta.room}` : ''}{meta.teacherName ? ` · ${meta.teacherName}` : ''}
+        </p>
+      )}
       <p className="muted" style={{ margin: '0 0 6px' }}>
         Students who cannot Check In: open RollSync → <b>Scan Attendance QR</b> and scan this code.
         New code in <b>{secLeft}s</b> — a photo of it cannot be reused.

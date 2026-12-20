@@ -75,6 +75,11 @@ test('dynamic QR: session, rotating token, scan rules, monitoring', async () => 
   assert.equal(tok.status, 200, JSON.stringify(tok.json));
   const payload = JSON.parse(Buffer.from(tok.json.token.split('.')[1], 'base64url').toString('utf8'));
   assert.equal(payload.sessionId, sessionA);
+  /* Owner 2026-12-20: QR synced with lecture+date+teacher. */
+  assert.equal(payload.lectureId, lectureA);
+  assert.equal(payload.date, tok.json.date);
+  assert.equal(payload.teacherId, 'T-101');
+  assert.ok(tok.json.day && tok.json.subject, 'token response carries subject/day for the QR modal');
   assert.equal(payload.window, Math.floor(Date.parse(tok.json.serverNow) / 10000));
   const ttlMs = Date.parse(tok.json.expiresAt) - Date.parse(tok.json.serverNow);
   assert.ok(ttlMs > 0 && ttlMs <= 10000, `ttl ${ttlMs}`);

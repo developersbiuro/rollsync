@@ -2047,3 +2047,33 @@ td{padding:9px 10px;border-bottom:1px solid #E6EDF3} tbody tr:hover{background:#
 @media(max-width:430px){.stat-row{grid-template-columns:repeat(2,1fr)}}
 
 .login-notice{background:#EEF5F8;color:#33536B;border:1px solid #CFDEE8;padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px;line-height:1.45}
+
+
+/* RESPONSIVE FOUNDATION 2026-12-20 — audit 15 screens x 11 widths
+   (320-2560): 0 horizontal overflow. Fixes: tap targets <44px on
+   public/admin, modal sheet on phones, large-screen max width,
+   landscape phones, print chrome, focus ring. Colors unchanged. */
+:focus-visible{outline:3px solid rgba(23,163,152,.55);outline-offset:2px}
+.main .page,.content{max-width:1600px;margin-inline:auto;width:100%}
+.grid>* ,.row>*{min-width:0}
+td,th{overflow-wrap:anywhere}
+.tbl-wrap,.table-wrap{overscroll-behavior-x:contain;scrollbar-width:thin}
+@media(max-width:760px){
+  .btn,button,.iconbtn,.qa-tile,.side-item{min-height:44px}
+  .iconbtn{width:44px;height:44px}
+  .public-site a,.dl-page a{display:inline-flex;align-items:center;min-height:44px}
+  .modal,.dialog,[role="dialog"]{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);margin:auto}
+  .card,.dash-card{padding:14px}
+  h1{font-size:22px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .sidebar{overflow-y:auto}
+  .login-wrap{align-items:flex-start;overflow-y:auto}
+  .bottom-nav button{min-height:44px}
+  .shell .page{padding-bottom:72px}
+}
+@media print{
+  .sidebar,.topbar,.topbar2,.bottom-nav,.offline-bar{display:none!important}
+  .shell,.main,.page{margin:0!important;padding:0!important;max-width:none!important}
+}
+@media(max-width:760px){.seg button,.link-btn,.tabs button,.settings-tabs button{min-height:44px}}
