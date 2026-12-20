@@ -1968,6 +1968,10 @@ const APP_RELEASE = {
     version: '1.0.0',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup.exe',
   },
+  desktopAdmin: {
+    version: '1.0.0',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup.exe',
+  },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',

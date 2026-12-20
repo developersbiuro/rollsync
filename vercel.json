@@ -12,6 +12,11 @@
       "source": "/RollSync-Teacher-Setup.exe",
       "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup.exe",
       "permanent": false
+    },
+    {
+      "source": "/RollSync-Admin-Setup.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup.exe",
+      "permanent": false
     }
   ],
   "rewrites": [
@@ -25,6 +30,15 @@
     }
   ],
   "headers": [
+    {
+      "source": "/(.*).apk",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+        }
+      ]
+    },
     {
       "source": "/sw.js",
       "headers": [
