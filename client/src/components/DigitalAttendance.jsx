@@ -208,7 +208,7 @@ export function ensureDeviceBound() {
 }
 
 /* ============================ STUDENT ============================ */
-export function StudentDigitalCheckIn() {
+export function StudentDigitalCheckIn({ children = null } = {}) {
   const { enabled, note } = useDigitalStatus();
   const [lectures, setLectures] = useState(null);
   const [device, setDevice] = useState(undefined);
@@ -346,12 +346,9 @@ export function StudentDigitalCheckIn() {
   return (
     <div>
       <div className="card">
-        <h3><span className="dash-ic">{I.checkCircle(20)}</span> Verified Digital Attendance</h3>
-        <p className="muted">When your teacher starts the lecture you will get a notification. <b>Attendance does not mark itself</b> — open this screen inside the classroom and tap <b>Check In</b>. Your foreground location is read only for that tap (no background tracking) and the server verifies you are within the <b>lecture radius of your teacher's location</b> (10 m classroom; larger in a hall) before recording Present/Late.</p>
+        <h3><span className="dash-ic">{I.checkCircle(20)}</span> Check In</h3>
         {err && <div className="error" role="alert">{err}</div>}
-        {msg && <div className="success" role="status">{msg}</div>}
-        <h4>Registered Device</h4>
-        {device === undefined && <p className="muted">Loading device status…</p>}
+        {msg && <div className={msgKind === 'pending' ? 'dqr-warnings' : 'success'} role="status">{msg}</div>}
         {device === null && (
           <div>
             <p className="muted">Binding this mobile to your account… Only one primary device is active at a time.</p>
@@ -360,32 +357,9 @@ export function StudentDigitalCheckIn() {
             </button>
           </div>
         )}
-        {device && (
-          <p className="muted">
-            <b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}
-            {device.lastAuthenticatedAt ? ` · last used ${new Date(device.lastAuthenticatedAt).toLocaleString()}` : ''}
-            <br />Lost this device? Ask the Admin/HOD office — a replacement needs review before it can mark attendance.
-          </p>
-        )}
-      </div>
-      {challenges.length > 0 && (
-        <div className="card">
-          <h3>Additional Confirmation Required</h3>
-          {challenges.map((c) => (
-            <div className="roster-item" key={c.challengeId}>
-              <div>Confirm your attendance for the current lecture before {new Date(c.expiresAt).toLocaleTimeString()}.</div>
-              <button type="button" className="btn" disabled={busy === c.challengeId} onClick={() => respond(c)}>
-                {busy === c.challengeId ? 'Confirming…' : 'Confirm Attendance'}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="card">
-        <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow precise foreground location for RollSync, step near a window or closer to your teacher, wait a few seconds and tap <b>Check In</b> again — a Pending result is not Absent and retrying is safe (no duplicate attendance). If it still stays Pending, use <b>Request Review</b> or ask your teacher to mark you through the <b>Dynamic QR</b> fallback; corrections are decided with a reason and kept in the audit log.</p>
-        <h3>Open Lectures — Check In</h3>
+        <h4 style={{ marginTop: 12 }}>Open Lectures</h4>
         {lectures === null && <p className="muted">Loading open lectures…</p>}
-        {lectures && lectures.length === 0 && <p className="muted">No lecture is open for GPS check-in right now. When your teacher starts the lecture, it appears here and you tap Check In.</p>}
+        {lectures && lectures.length === 0 && <p className="muted">No lecture is open right now. When your teacher starts the lecture, it will appear here.</p>}
         {(lectures || []).map((l) => (
           <div className="roster-item" key={l.sessionId}>
             <div>
@@ -408,6 +382,37 @@ export function StudentDigitalCheckIn() {
             )}
           </div>
         ))}
+      </div>
+      {challenges.length > 0 && (
+        <div className="card">
+          <h3>Additional Confirmation Required</h3>
+          {challenges.map((c) => (
+            <div className="roster-item" key={c.challengeId}>
+              <div>Confirm your attendance for the current lecture before {new Date(c.expiresAt).toLocaleTimeString()}.</div>
+              <button type="button" className="btn" disabled={busy === c.challengeId} onClick={() => respond(c)}>
+                {busy === c.challengeId ? 'Confirming…' : 'Confirm Attendance'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {children}
+      <div className="card">
+        <details>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Get Help</summary>
+          <p className="muted">Attendance does not mark itself. Inside the classroom, tap <b>Check In</b> for the open lecture. Your location is read only for that tap — there is no background tracking — and the server checks that you are within the lecture radius of your teacher's location before recording Present/Late.</p>
+          <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow precise foreground location for RollSync, step near a window or closer to your teacher, wait a few seconds and tap Check In again. A Pending result is not Absent, and retrying will not create duplicate attendance. If it still stays Pending, use Request Review or the Dynamic QR fallback above.</p>
+          <h4>Registered Device</h4>
+          {device === undefined && <p className="muted">Loading device status…</p>}
+          {device === null && <p className="muted">This mobile is being bound to your account. Only one primary device is active at a time.</p>}
+          {device && (
+            <p className="muted">
+              <b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}
+              {device.lastAuthenticatedAt ? ` · last used ${new Date(device.lastAuthenticatedAt).toLocaleString()}` : ''}
+              <br />Lost this device? Ask the Admin/HOD office — a replacement needs review before it can mark attendance.
+            </p>
+          )}
+        </details>
       </div>
     </div>
   );
@@ -468,7 +473,7 @@ export function CentrePairingPanel({ session, onDone, autoStart = false }) {
   );
 }
 
-export function SetLectureLocation() {
+export function SetLectureLocation({ lectureName = '', onDone = null } = {}) {
   const [code, setCode] = useState(() => {
     try {
       const q = new URLSearchParams(window.location.search).get('setLocation')
@@ -536,9 +541,10 @@ export function SetLectureLocation() {
       const r = await api.post('/api/digital-attendance/centre-pairing/redeem',
         { code: (codeOverride || code).trim(), qrPayload: qrPayload || undefined, location });
       setMsg('Location set — students can now tap Check In.');
+      if (onDone) setTimeout(onDone, 1600);
       setCode(''); setQrPayload(''); setFix(null); try { sessionStorage.removeItem('rollsync-set-location-code'); } catch { /* ignore */ }
       return true;
-    } catch (ex) { setErr(`${ex.message} Tap the button below to retry.`); return false; }
+    } catch (ex) { setMsg(''); setErr(`${ex.message} Tap the button below to retry.`); return false; }
     finally { setBusy(''); }
   }
   async function readLocation(auto = false) {
@@ -564,9 +570,11 @@ export function SetLectureLocation() {
     if (code.length === 6 && !autoTriedRef.current) { autoTriedRef.current = true; setMsg('Reading your location… tap Allow if asked.'); readLocation(true); }
   }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="card">
+    <div className="card" style={{ border: '1px solid #d97706', background: '#fffbeb' }}>
       <h3>Set lecture location</h3>
-      <p className="muted">Opened from a laptop? Just tap Allow for location — with good accuracy it sets itself. Only the lecture teacher (or Admin/HOD) can do this.</p>
+      <p className="muted">{lectureName
+        ? <>Your open <b>{lectureName}</b> lecture still needs its class location. </>
+        : null}If you opened it on a laptop, scan the laptop QR code or enter its 6-digit code, then allow location on this phone. Only the lecture teacher (or Admin/HOD) can set it.</p>
       {err && <div className="error" role="alert">{err}</div>}
       {msg && <div className="success" role="status">{msg}</div>}
       <details style={{ maxWidth: 320 }}>
@@ -577,12 +585,14 @@ export function SetLectureLocation() {
           placeholder="123456" style={{ fontSize: 22, letterSpacing: 6 }} />
       </details>
       {camOn && <video ref={videoRef} muted playsInline autoPlay style={{ width: '100%', maxWidth: 420, marginTop: 10 }} />}
-      <p>
-        <button type="button" className="btn secondary" onClick={camOn ? stopCamera : scan}>{camOn ? 'Stop Camera' : 'Scan QR Code'}</button>{' '}
-        <button type="button" className="btn" style={{ fontSize: 18, fontWeight: 800, padding: '14px 28px', minHeight: 52 }} disabled={busy === 'confirm' || busy === 'loc'} onClick={confirm}>
-          {busy === 'loc' ? 'Reading location…' : busy === 'confirm' ? 'Setting…' : err ? 'Retry — Set Location' : 'Confirm — Set Location'}
-        </button>
-      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
+        <button type="button" className="btn secondary" onClick={camOn ? stopCamera : scan}>{camOn ? 'Stop Camera' : 'Scan QR Code'}</button>
+        {code.length === 6 && (
+          <button type="button" className="btn" style={{ fontWeight: 800, minHeight: 44 }} disabled={busy === 'confirm' || busy === 'loc'} onClick={confirm}>
+            {busy === 'loc' ? 'Reading location…' : busy === 'confirm' ? 'Setting…' : err ? 'Retry — Set Location' : 'Confirm — Set Location'}
+          </button>
+        )}
+      </div>
       {fix && <p className="muted">Accuracy: <b>{fix.accuracyM} m</b>{fix.accuracyM > 150 ? ' — too poor to use (over 150 m). Move near a window and read again.' : ''}</p>}
     </div>
   );

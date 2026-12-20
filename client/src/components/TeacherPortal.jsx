@@ -34,6 +34,17 @@ import {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/* A pairing link/code is the only reason to surface the location card
+   on an otherwise normal teacher dashboard. */
+function pendingLocationCode() {
+  try {
+    const q = new URLSearchParams(window.location.search).get('setLocation')
+      || new URLSearchParams((window.location.hash.split('?')[1] || '')).get('setLocation')
+      || sessionStorage.getItem('rollsync-set-location-code') || '';
+    return /^\d{6}$/.test(q) ? q : '';
+  } catch { return ''; }
+}
+
 /* Dropdown with a standard list + values already in data + "Other" free text. */
 function ListDropdown({ label, value, onChange, options }) {
   const [other, setOther] = useState(false);
@@ -282,6 +293,8 @@ export function Dashboard({ data, teacher = null, goTo }) {
   const [ov, setOv] = useState(null);
   const [range, setRange] = useState('week');
   const [activity, setActivity] = useState([]);
+  const [locationCode, setLocationCode] = useState(pendingLocationCode);
+  const [locationRefresh, setLocationRefresh] = useState(0);
   /* Perf (2026-12-10): ONE /api/dashboard/home request replaces the
      thirteen dashboard fetches (overview x2, class-attendance,
      absent-today, register today + per-day series, leaves, audit,
@@ -396,13 +409,16 @@ export function Dashboard({ data, teacher = null, goTo }) {
         upcoming: lecs.filter((l) => l.status === 'Scheduled' && l.date >= todayStr).length,
         completed: lecs.filter((l) => l.status === 'Closed' && l.date === todayStr).length,
         active: lecs.filter((l) => l.status === 'Open').length,
+        missingCentre: lecs.filter((l) => l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready')),
         classes: classKeys.size,
         next: lecs.filter((l) => (l.status === 'Scheduled' || l.status === 'Open') && l.date >= todayStr)
           .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.startTime || '').localeCompare(String(b.startTime || '')))[0] || null,
       });
     });
     return () => { cancelled = true; };
-  }, [teacher]);
+  }, [teacher, locationRefresh]);
+  const showLocationCard = !isAdmin
+    && (!!locationCode || !!(tStats && tStats.missingCentre && tStats.missingCentre.length));
   const quick = isAdmin ? [
     { label: 'Live Attendance & Devices', icon: I.checkCircle(26), onClick: () => goTo && goTo('digital-devices') },
     { label: 'Scan Student Card (Fallback)', icon: I.qr(26), onClick: () => goTo && goTo('scanner') },
@@ -410,7 +426,6 @@ export function Dashboard({ data, teacher = null, goTo }) {
     { label: 'Create Report', icon: I.chart(26), onClick: () => goTo && goTo('reports') },
     { label: 'Leave Requests', icon: I.calendar(26), onClick: () => goTo && goTo('leaves') },
   ] : [
-    { label: 'Set Lecture Location', icon: I.checkCircle(26), onClick: () => goTo && goTo('lectures') },
     { label: 'My Lectures', icon: I.clock(26), onClick: () => goTo && goTo('lectures') },
     { label: 'My Timetable', icon: I.calendar(26), onClick: () => goTo && goTo('timetable') },
     { label: 'My Classes', icon: I.users(26), onClick: () => goTo && goTo('classes') },
@@ -423,13 +438,14 @@ export function Dashboard({ data, teacher = null, goTo }) {
         heading={isAdmin ? <>Welcome to <span>RollSync</span></> : <>Welcome back, <span>{teacher.name}</span></>}
         showReports={isAdmin} goTo={goTo}
       />
-{!isAdmin && (
-        <div className="card" style={{ border: '2px solid #b45309', background: '#fffbeb' }}>
-          <h3>Set lecture location</h3>
-          <p className="muted"><b>Teacher attendance mobile se lagayein.</b> Is phone par My Lectures me lecture <b>Open</b> karein — GPS location khud set ho jayegi, koi code nahi chahiye. Sirf laptop se khola ho to laptop ka 6-digit code yahan likhein.</p>
-          <button type="button" className="btn" style={{ fontWeight: 800 }} onClick={() => goTo && goTo('lectures')}>Set Lecture Location</button>
-          <Suspense fallback={null}><SetLectureLocation /></Suspense>
-        </div>
+{showLocationCard && (
+        <Suspense fallback={null}>
+          <SetLectureLocation
+            lectureName={tStats && tStats.missingCentre && tStats.missingCentre[0]
+              ? tStats.missingCentre[0].subject : ''}
+            onDone={() => { setLocationCode(''); setLocationRefresh((n) => n + 1); }}
+          />
+        </Suspense>
       )}
       {!isAdmin && <DeviceApprovals />}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

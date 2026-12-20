@@ -660,8 +660,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'digital-checkin' && (
         <div>
           <Suspense fallback={<div className="card">Loading…</div>}>
-            <StudentDigitalCheckIn />
-          </Suspense>
+            <StudentDigitalCheckIn>
           <div className="card">
             <h3>QR Fallback</h3>
             <p className="muted">If GPS check-in stays Pending, scan the QR on your teacher's screen. Your QR ID card is in My Profile.</p>
@@ -674,6 +673,8 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               </Suspense>
             )}
           </div>
+            </StudentDigitalCheckIn>
+          </Suspense>
         </div>
       )}
       {tab === 'fingerprint' && <FingerprintStudent />}
