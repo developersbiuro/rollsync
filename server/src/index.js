@@ -10645,11 +10645,11 @@ app.post('/api/digital-attendance/sessions/:id/centre', ah(async (req, res) => {
 
 /* ---- Phone-assisted centre pairing (laptop opener fix) ----
    Teacher opens from a laptop -> centre unusable -> laptop shows
-   a 6-digit code + QR (2 min, one-time, hashed at rest). The
+   a 6-digit code + QR (10 min, one-time, hashed at rest). The
    SAME teacher (or Admin/HOD) on his phone enters/scans it and
    submits a best-fix phone location, which becomes the centre.
    Another teacher/student can never set it; attempts are capped. */
-const daPairingTtlMs = () => Math.min(2 * 60 * 1000, Math.max(1, Number(process.env.CENTRE_PAIRING_TTL_MS) || 2 * 60 * 1000));
+const daPairingTtlMs = () => Math.min(10 * 60 * 1000, Math.max(1, Number(process.env.CENTRE_PAIRING_TTL_MS) || 10 * 60 * 1000));
 const DA_PAIRING_MAX_ATTEMPTS = 5;
 const daPairingHash = (sessionId, code) =>
   crypto.createHash('sha256').update(`rollsync-centre-pairing:v1:${sessionId}:${code}`).digest('hex');
@@ -10679,11 +10679,11 @@ app.post('/api/digital-attendance/sessions/:id/centre-pairing', ah(async (req, r
   d.centrePairings.push(pairing);
   if (d.centrePairings.length > 500) d.centrePairings = d.centrePairings.slice(-500);
   await addAudit({ type: 'digital-attendance-centre-pairing-created', ...auditActor(req), lectureId: session.lectureId,
-    reason: `Phone centre-pairing code created for ${session.subject} (${session.date}); expires in 2 minutes, one-time. Code itself is never logged.` });
+    reason: `Phone centre-pairing code created for ${session.subject} (${session.date}); expires in 10 minutes, one-time. Code itself is never logged.` });
   store.persist();
   res.json({ ok: true, pairingId: pairing.id, code, expiresAt: pairing.expiresAt, sessionId: session.id,
     qrPayload: `rollsync-centre:v1:${session.id}:${code}`,
-    message: 'On your phone, open RollSync → Set lecture location and enter this code within 2 minutes.' });
+    message: 'On your phone, open RollSync → Set lecture location and open the link within 10 minutes.' });
 }));
 app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) => {
   invalidateDataView();
@@ -10714,7 +10714,7 @@ app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) =>
   if (pairing.usedAt) return res.status(409).json({ ok: false, code: 'PAIRING_CODE_USED', error: 'That code was already used. Create a new code on the laptop.' });
   if (pairing.invalidatedAt) return res.status(409).json({ ok: false, code: 'PAIRING_CODE_INVALID', error: 'That code is no longer valid. Create a new code on the laptop.' });
   if (Date.parse(pairing.expiresAt) <= Date.now())
-    return res.status(410).json({ ok: false, code: 'PAIRING_CODE_EXPIRED', error: 'That code expired (2 minutes). Create a new code on the laptop.' });
+    return res.status(410).json({ ok: false, code: 'PAIRING_CODE_EXPIRED', error: 'That link expired (10 minutes). On the laptop, tap Use my phone again for a new link.' });
   if ((pairing.attempts || 0) >= DA_PAIRING_MAX_ATTEMPTS) {
     pairing.invalidatedAt = new Date().toISOString(); store.persist();
     return res.status(429).json({ ok: false, code: 'PAIRING_ATTEMPT_LIMIT', error: 'Too many wrong attempts — that code was cancelled. Create a new code on the laptop.' });
@@ -10736,7 +10736,7 @@ app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) =>
     { source: 'paired-phone', deviceType: (location && location.deviceType) || 'phone' });
   if (!verdict.ok) {
     /* Poor phone fix does not burn the code — teacher can move
-       and confirm again inside the 2-minute window. */
+       and confirm again inside the 10-minute window. */
     return res.status(422).json({ ok: false, code: verdict.code, error: verdict.reason,
       accuracyM: verdict.accuracyM ?? null, session: daSessionView(session) });
   }

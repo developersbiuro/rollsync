@@ -690,6 +690,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
           : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Location is not usable on this device — use Digital Check-in below → Use my phone to set it from your phone, or students will wait for confirmation.`);
         if (opts.fromGenerateQr) setQrLecture(l); /* owner: QR sirf Generate QR press par */
+        else if (!aa.geofenceConfigured && sess.id) { setPhoneLecture(l); setPhoneSession(sess); } /* owner: laptop Open -> WhatsApp link khud samne */
       } else if (action === 'close') {
         try {
           await api.post(`/api/lectures/${l.id}/close`, {});
@@ -718,6 +719,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           ? `Lecture reopened: ${l.subject} (${l.date}) with a fresh GPS session. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''}`
           : `Lecture reopened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
         if (opts.fromGenerateQr) setQrLecture(l);
+        else if (!aa.geofenceConfigured && sess.id) { setPhoneLecture(l); setPhoneSession(sess); }
       }
       load();
     } catch (ex) { setErr(ex.message); }
@@ -762,7 +764,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       {(rows || []).filter((l) => l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready')).map((l) => (
         <div key={`centre-${l.id}`} role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
           <div className="min-w-[220px] flex-1 text-sm text-amber-900">
-            <b>GPS centre: not set</b> — {subjectLabel(l)} ({l.date}). <b>Open from your phone</b> — teacher attendance mobile se lagayein: phone par lecture Open karne se GPS location khud set ho jati hai. Laptop se khola hai to neeche wala button dabakar phone se location set karein, warna students Pending rahenge.
+            <b>GPS centre: not set</b> — {subjectLabel(l)} ({l.date}). <b>Open from your phone</b> — open the lecture from your phone and GPS sets itself. Opened from a laptop? Tap the button and send the WhatsApp link to your phone.
           </div>
           <button type="button" className="btn" disabled={phoneBusy === l.id} onClick={() => useMyPhone(l)}>
             {phoneBusy === l.id ? 'Opening…' : 'Use my phone — Set Location'}
@@ -780,7 +782,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           <option value={30}>30 m — Hall (about 100–150 students)</option>
           <option value={50}>50 m — Big hall (about 200 students)</option>
         </select>
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Teacher attendance mobile se lagayein: phone par Open karne se GPS centre khud set ho jata hai, koi code nahi chahiye. Laptop se kholna pare to Open lecture ki row par Use my phone button ayega.</div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Open from your phone and the GPS centre sets itself — no code needed. From a laptop, the WhatsApp link appears automatically.</div>
       </div>
       {teacher && (
         <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>
