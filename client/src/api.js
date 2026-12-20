@@ -12,7 +12,7 @@ const SESSION_KEY = 'qattend_session';
    on web it carries no token. */
 export function isAppClient() {
   return typeof window !== 'undefined'
-    && /RollSync(?:App|Desktop|Student)\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
+    && /RollSync(?:App|Desktop|Student|Teacher|Admin)\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
 }
 function storedSession() {
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
@@ -26,6 +26,8 @@ function csrfCookieValue() {
 export function appKind() {
   const ua = typeof window !== 'undefined' ? (window.navigator.userAgent || '') : '';
   if (/RollSyncStudent\/\d+\.\d+\.\d+/.test(ua)) return 'student';
+  if (/RollSyncTeacher\/\d+\.\d+\.\d+/.test(ua)) return 'teacher';
+  if (/RollSyncAdmin\/\d+\.\d+\.\d+/.test(ua)) return 'admin';
   if (/RollSyncApp\/\d+\.\d+\.\d+/.test(ua)) return 'staff';
   if (/RollSyncDesktop\/\d+\.\d+\.\d+/.test(ua)) return 'desktop';
   return 'web';

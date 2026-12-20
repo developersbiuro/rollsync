@@ -6,6 +6,8 @@ import { PWA_MANIFEST, serviceWorkerSource } from './pwa.js';
 import { PWA_ICONS } from './pwaIcons.js';
 import { ROLLSYNC_APK_BASE64 } from './apkAsset.js';
 import { ROLLSYNC_STUDENT_APK_BASE64 } from './studentApkAsset.js';
+import { ROLLSYNC_TEACHER_APK_BASE64 } from './teacherApkAsset.js';
+import { ROLLSYNC_ADMIN_APK_BASE64 } from './adminApkAsset.js';
 import { FAVICONS } from './faviconIcons.js';
 
 /* PWA emit: manifest, service worker and icons are generated at build
@@ -40,6 +42,9 @@ function rollsyncPwa() {
       emit('RollSync.apk', Buffer.from(ROLLSYNC_APK_BASE64, 'base64'));
       /* Student-only APK (com.rollsync.student) — /RollSync-Student.apk */
       emit('RollSync-Student.apk', Buffer.from(ROLLSYNC_STUDENT_APK_BASE64, 'base64'));
+      /* Owner 2026-12-20: /teacher = Teacher app only, /admin = Admin/HOD app only */
+      emit('RollSync-Teacher.apk', Buffer.from(ROLLSYNC_TEACHER_APK_BASE64, 'base64'));
+      emit('RollSync-Admin.apk', Buffer.from(ROLLSYNC_ADMIN_APK_BASE64, 'base64'));
     },
   };
 }

@@ -11,7 +11,7 @@ import React from 'react';
    suffix, so this renders nothing there. */
 export function installedAppVersion(userAgent) {
   const ua = String(userAgent || '');
-  const m = ua.match(/RollSync(?:App|Desktop|Student)\/(\d+\.\d+\.\d+)/);
+  const m = ua.match(/RollSync(?:App|Desktop|Student|Teacher|Admin)\/(\d+\.\d+\.\d+)/);
   return m ? m[1] : null;
 }
 
@@ -46,6 +46,14 @@ export default function AppVersionLine({ style }) {
 }
 
 /* True only inside the student-only APK (com.rollsync.student). */
+export function isTeacherApp() {
+  return typeof window !== 'undefined'
+    && /RollSyncTeacher\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
+}
+export function isAdminApp() {
+  return typeof window !== 'undefined'
+    && /RollSyncAdmin\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');
+}
 export function isStudentApp() {
   return typeof window !== 'undefined'
     && /RollSyncStudent\/\d+\.\d+\.\d+/.test(window.navigator.userAgent || '');

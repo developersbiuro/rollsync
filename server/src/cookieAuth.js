@@ -59,7 +59,7 @@ function clientKind(req) {
   if (declared === 'web' || declared === 'browser') return 'web';
   if (['android', 'desktop', 'app', 'ios'].includes(declared)) return 'app';
   const ua = String((req && req.headers && req.headers['user-agent']) || '');
-  if (/RollSync(?:App|Desktop|Student)\//.test(ua)) return 'app';
+  if (/RollSync(?:App|Desktop|Student|Teacher|Admin)\//.test(ua)) return 'app';
   return 'legacy';
 }
 
@@ -171,10 +171,12 @@ module.exports = {
 function appKind(req) {
   const ua = String((req && req.headers && req.headers['user-agent']) || '');
   if (/RollSyncStudent\//.test(ua)) return 'student';
+  if (/RollSyncTeacher\//.test(ua)) return 'teacher';
+  if (/RollSyncAdmin\//.test(ua)) return 'admin';
   if (/RollSyncApp\//.test(ua)) return 'staff';
   if (/RollSyncDesktop\//.test(ua)) return 'desktop';
   const declared = String((req && req.headers && req.headers['x-rollsync-app']) || '').trim().toLowerCase();
-  if (['student', 'staff', 'desktop', 'web'].includes(declared)) return declared;
+  if (['student', 'staff', 'desktop', 'web', 'teacher', 'admin'].includes(declared)) return declared;
   const client = String((req && req.headers && req.headers[CLIENT_HEADER]) || '').trim().toLowerCase();
   if (client === 'web' || client === 'browser') return 'web';
   if (['android', 'desktop', 'app', 'ios'].includes(client)) return 'staff';

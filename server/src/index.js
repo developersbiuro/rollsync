@@ -1475,6 +1475,15 @@ function entranceRefusal(req, role) {
   if (role !== 'student' && kind === 'student') {
     return { status: 403, body: { ok: false, code: 'STAFF_NOT_IN_STUDENT_APP', error: 'Staff cannot sign in to the Student app. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' } };
   }
+  if (kind === 'teacher' && role !== 'teacher') {
+    return { status: 403, body: { ok: false, code: 'TEACHER_APP_ONLY', error: 'This is the RollSync Teacher app — only teacher accounts sign in here. Admin/HOD: rollsync.malac.pp.ua/admin · Students: Student app.' } };
+  }
+  if (kind === 'admin' && role !== 'admin') {
+    return { status: 403, body: { ok: false, code: 'ADMIN_APP_ONLY', error: 'This is the RollSync Admin app — only Admin/HOD accounts sign in here. Teachers: rollsync.malac.pp.ua/teacher · Students: Student app.' } };
+  }
+  if (role === 'student' && ['teacher', 'admin'].includes(kind)) {
+    return { status: 403, body: { ok: false, code: 'STUDENT_APP_ONLY', error: 'Students use the RollSync Student app (download at rollsync.malac.pp.ua/download).' } };
+  }
   if (role === 'teacher' && entrance === 'admin') {
     return { status: 403, body: { ok: false, code: 'WRONG_ENTRANCE', error: 'Teacher accounts sign in at rollsync.malac.pp.ua/teacher.' } };
   }
@@ -1602,6 +1611,12 @@ async function requireAuth(req, res, next) {
       }
       if (sess.role !== 'student' && kind === 'student') {
         return res.status(403).json({ ok: false, code: 'STAFF_NOT_IN_STUDENT_APP', error: 'Staff cannot use the Student app. Teachers: /teacher · Admin/HOD: /admin.' });
+      }
+      if (kind === 'teacher' && sess.role !== 'teacher') {
+        return res.status(403).json({ ok: false, code: 'TEACHER_APP_ONLY', error: 'This is the RollSync Teacher app — only teacher accounts sign in here.' });
+      }
+      if (kind === 'admin' && sess.role !== 'admin') {
+        return res.status(403).json({ ok: false, code: 'ADMIN_APP_ONLY', error: 'This is the RollSync Admin app — only Admin/HOD accounts sign in here.' });
       }
     }
   }
@@ -1932,6 +1947,16 @@ const APP_RELEASE = {
     versionCode: 9,
     versionName: '1.0.8',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
+  },
+  androidTeacher: {
+    versionCode: 1,
+    versionName: '1.0.0',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher.apk',
+  },
+  androidAdmin: {
+    versionCode: 1,
+    versionName: '1.0.0',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin.apk',
   },
   androidStudent: {
     versionCode: 4,

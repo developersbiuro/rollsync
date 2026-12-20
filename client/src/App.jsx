@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import Login from './components/Login.jsx';
-import AppVersionLine, { isInstalledApp, isStudentApp } from './components/AppVersionLine.jsx';
+import AppVersionLine, { isInstalledApp, isStudentApp, isTeacherApp, isAdminApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
 import { ToastProvider, toast } from './components/ui.jsx';
 import { lazyWithRetry } from './lazyRetry.js';
@@ -455,15 +455,19 @@ export default function App() {
          /admin = Admin/HOD only, web /login = Teacher + Admin tabs
          (no student login on web — students use the Student app).
          Student APK is student-only. */
+      /* Owner 2026-12-20: /login sirf teacher login, Admin/HOD
+         sirf /admin, teacher /login + /teacher, student app only.
+         Teacher/Admin APKs role-locked. */
       const allowedModes = isStudentApp() ? ['student']
-        : path === '/teacher' ? ['teacher']
-        : path === '/admin' ? ['admin'] : ['teacher', 'admin'];
+        : isTeacherApp() ? ['teacher']
+        : isAdminApp() ? ['admin']
+        : path === '/admin' ? ['admin'] : ['teacher'];
       const notice = loginNotice || (path === '/teacher'
         ? 'Teacher login — teachers sign in here. Admin/HOD: please use rollsync.malac.pp.ua/admin. Students: please use the RollSync Student app.'
         : path === '/admin'
         ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
         : ''); /* Student app: no default notice — staff guidance only appears if a staff login is actually attempted (server refusal). */
-      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/teacher' ? 'teacher' : path === '/admin' ? 'admin' : undefined} /></ToastProvider>);
+      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/admin' || isAdminApp() ? 'admin' : 'teacher'} /></ToastProvider>);
     }
     return (
       <ToastProvider>
@@ -478,7 +482,11 @@ export default function App() {
   /* Role-entrance guard (owner 2026-12-17): wrong role on a route
      is refused clearly with the correct route. Students have no
      web portal — Student app only. */
-  const routeRefusal = isStudentApp() && session.type !== 'student'
+  const routeRefusal = isTeacherApp() && session.type !== 'teacher'
+    ? { h: 'This is the RollSync Teacher app', t: 'Only teacher accounts sign in here. Admin/HOD: rollsync.malac.pp.ua/admin · Students: Student app.' }
+    : isAdminApp() && session.type !== 'admin'
+    ? { h: 'This is the RollSync Admin app', t: 'Only Admin/HOD accounts sign in here. Teachers: rollsync.malac.pp.ua/teacher · Students: Student app.' }
+    : isStudentApp() && session.type !== 'student'
     ? { h: 'Staff cannot sign in to the Student app', t: 'This app is for students only. Teachers: rollsync.malac.pp.ua/teacher · Admin/HOD: rollsync.malac.pp.ua/admin.' }
     : !isStudentApp() && session.type === 'student'
     ? { h: 'Students use the Student app', t: 'There is no student login on the website. Please use the RollSync Student app (download at rollsync.malac.pp.ua/download).' }
@@ -585,9 +593,9 @@ export default function App() {
             </button>
           )}
           {!isInstalledApp() && (
-            <a className="side-download" href="/download">
+            <a className="side-download" href={session.type === 'teacher' ? '/RollSync-Teacher.apk' : session.type === 'admin' ? '/RollSync-Admin.apk' : '/download'} download={session.type === 'teacher' ? 'RollSync-Teacher.apk' : session.type === 'admin' ? 'RollSync-Admin.apk' : undefined}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
-              <span>Download RollSync App</span>
+              <span>{session.type === 'teacher' ? 'Download Teacher App' : session.type === 'admin' ? 'Download Admin App' : 'Download RollSync App'}</span>
             </a>
           )}
           <div className="side-photo">

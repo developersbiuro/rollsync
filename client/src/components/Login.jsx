@@ -395,13 +395,13 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
 
         {/* Owner 2026-12-13: no download button inside the installed app */}
         {!isInstalledApp() && (
-          <a className="login-download-btn" href="/download">
+          <a className="login-download-btn" href={entrance === 'admin' ? '/RollSync-Admin.apk' : entrance === 'teacher' ? '/RollSync-Teacher.apk' : '/download'} download={entrance === 'admin' ? 'RollSync-Admin.apk' : entrance === 'teacher' ? 'RollSync-Teacher.apk' : undefined}>
             <span className="login-download-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
             </span>
             <span className="login-download-text">
-              <span className="login-download-main">Download RollSync App</span>
-              <span className="login-download-sub">Student Android App · Completely free</span>
+              <span className="login-download-main">{entrance === 'admin' ? 'Download Admin / HOD App' : entrance === 'teacher' ? 'Download Teacher App' : 'Download RollSync App'}</span>
+              <span className="login-download-sub">{entrance === 'admin' ? 'Admin/HOD Android App · admin login only' : entrance === 'teacher' ? 'Teacher Android App · teacher login only' : 'Student Android App · Completely free'}</span>
             </span>
           </a>
         )}
@@ -411,7 +411,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           <b>Demo logins</b>
           <br />Teacher: <b>T-101</b> / <b>Ayesha#101</b> (also T-102 / Bilal#102, T-103 / Fatima#103)
 {modes.includes('student') && <><br />Student: College Roll <b>232838</b> + Password <b>113536</b> (Muhammad Abdullah)</>}
-          <br />Super Admin: <b>admin</b> / <b>Admin#123</b>
+          {modes.includes('admin') && <><br />Super Admin: <b>admin</b> / <b>Admin#123</b></>}
         </div>
         )}
 

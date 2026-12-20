@@ -23,6 +23,8 @@ async function req(method, path, { token, body, headers = {} } = {}) {
 }
 const WEB = { 'X-RollSync-Client': 'web', 'X-RollSync-App': 'web', 'User-Agent': 'Mozilla/5.0' };
 const STUDENT_APP = { 'X-RollSync-Client': 'app', 'X-RollSync-App': 'student', 'User-Agent': 'Mozilla/5.0 RollSyncStudent/1.0.3' };
+const TEACHER_APP = { 'X-RollSync-Client': 'app', 'X-RollSync-App': 'teacher', 'User-Agent': 'Mozilla/5.0 RollSyncTeacher/1.0.0' };
+const ADMIN_APP = { 'X-RollSync-Client': 'app', 'X-RollSync-App': 'admin', 'User-Agent': 'Mozilla/5.0 RollSyncAdmin/1.0.0' };
 const STAFF_APP = { 'X-RollSync-Client': 'app', 'X-RollSync-App': 'staff', 'User-Agent': 'Mozilla/5.0 RollSyncApp/1.0.8' };
 function newKey() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -85,6 +87,17 @@ test('entrances + bound mobile enforced at login', async () => {
     headers: { ...WEB, 'X-RollSync-Entrance': 'admin' },
     body: { adminId: 'admin', password: 'Admin#123' },
   })).status, 200);
+
+  /* 4b. Owner 2026-12-20: Teacher app teacher-only, Admin app
+        Admin/HOD-only, /login entrance=teacher refuses admin. */
+  assert.equal((await req('POST', '/api/auth/teacher-login', { headers: TEACHER_APP, body: { teacherId: 'T-101', password: 'Ayesha#101' } })).status, 200);
+  const adminInTeacherApp = await req('POST', '/api/auth/admin-login', { headers: TEACHER_APP, body: { adminId: 'admin', password: 'Admin#123' } });
+  assert.equal(adminInTeacherApp.status, 403); assert.equal(adminInTeacherApp.json.code, 'TEACHER_APP_ONLY');
+  assert.equal((await req('POST', '/api/auth/admin-login', { headers: ADMIN_APP, body: { adminId: 'admin', password: 'Admin#123' } })).status, 200);
+  const teacherInAdminApp = await req('POST', '/api/auth/teacher-login', { headers: ADMIN_APP, body: { teacherId: 'T-101', password: 'Ayesha#101' } });
+  assert.equal(teacherInAdminApp.status, 403); assert.equal(teacherInAdminApp.json.code, 'ADMIN_APP_ONLY');
+  const studentInTeacherApp = await req('POST', '/api/auth/student-login', { headers: TEACHER_APP, body: { collegeRoll: '232838', password: '113536' } });
+  assert.equal(studentInTeacherApp.status, 403);
 
   /* 5. Student app login without device key refused. */
   const noKey = await req('POST', '/api/auth/student-login', {
