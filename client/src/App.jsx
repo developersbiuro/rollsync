@@ -145,6 +145,13 @@ export default function App() {
      everywhere else (login, portals) after in-app navigation. */
   useEffect(() => {
     if (!PUBLIC_PAGES[path]) document.title = 'RollSync — Smart Attendance System';
+    const indexable = Boolean(PUBLIC_PAGES[path]) || path === '/download';
+    let robots = document.querySelector('meta[name="robots"]');
+    if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.appendChild(robots); }
+    robots.content = indexable ? 'index, follow' : 'noindex, nofollow';
+    let canon = document.querySelector('link[rel="canonical"]');
+    if (!canon) { canon = document.createElement('link'); canon.rel = 'canonical'; document.head.appendChild(canon); }
+    canon.href = 'https://rollsync.malac.pp.ua' + (indexable ? path : '/');
   }, [path]);
   const navigate = useCallback((to) => {
     if (normalizePath(window.location.pathname) !== to) {

@@ -24,6 +24,8 @@ function rollsyncPwa() {
       const buildId = createHash('sha256').update(names).digest('hex').slice(0, 12);
       const emit = (fileName, source) =>
         this.emitFile({ type: 'asset', fileName, source });
+      emit('robots.txt', 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /teacher\nDisallow: /login\nDisallow: /api/\n\nSitemap: https://rollsync.malac.pp.ua/sitemap.xml\n');
+      emit('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ['/','/about','/features','/how-it-works','/contact','/privacy','/terms','/download'].map(u=>'<url><loc>https://rollsync.malac.pp.ua'+u+'</loc><changefreq>weekly</changefreq></url>').join('') + '</urlset>\n');
       emit('manifest.webmanifest', JSON.stringify(PWA_MANIFEST, null, 2));
       emit('sw.js', serviceWorkerSource(buildId));
       emit('icons/icon-192.png', Buffer.from(PWA_ICONS.icon192, 'base64'));
