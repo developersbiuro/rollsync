@@ -7278,10 +7278,14 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
   /* Phase 7 filters: status keeps its existing comma-list meaning;
      when a single exact status is given it behaves the same. Plus
      date (exact), department, session, shift. */
+  const defaultView = !req.query.status;
   const statuses = String(req.query.status || 'Scheduled,Open').split(',').map((s) => s.trim()).filter(Boolean);
   const includePast = req.query.all === '1';
   let lectures = (await records.listLectures())
-    .filter((l) => (!teacherId || l.teacherId === teacherId) && statuses.includes(lectureStatus(l)) && (includePast || l.date >= today))
+    /* Owner 2026-12-20: jis din lecture schedule/open ho, Close ke
+       baad bhi usi din 23:59:59 PKT tak Default list me Reopen ke
+       sath nazar aye — gayab na ho. Agle din default se hat jata hai. */
+    .filter((l) => (!teacherId || l.teacherId === teacherId) && (statuses.includes(lectureStatus(l)) || (defaultView && lectureStatus(l) === 'Closed' && lectureReopenDeadline(l).reopenDate === today)) && (includePast || l.date >= today || (defaultView && lectureStatus(l) === 'Closed' && lectureReopenDeadline(l).reopenDate === today)))
     .filter((l) => (!req.query.date || l.date === String(req.query.date)) &&
       (!req.query.department || l.department === String(req.query.department)) &&
       (!req.query.session || l.session === String(req.query.session)) &&

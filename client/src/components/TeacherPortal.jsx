@@ -752,7 +752,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           <input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} /></div>
         <div><label>Status</label>
           <select value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
-            <option value="">Default (Scheduled &amp; Open)</option>
+            <option value="">Default (Scheduled, Open &amp; today’s Closed)</option>
             {['Scheduled', 'Open', 'Closed', 'Cancelled'].map((s) => <option key={s} value={s}>{s}</option>)}
           </select></div>
         {isAdmin && (<>
