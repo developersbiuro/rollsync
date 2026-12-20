@@ -366,6 +366,13 @@ export default function App() {
       .catch(() => {});
   }, [session]);
   useEffect(() => { loadUnread(); }, [loadUnread, data, nav.tab]);
+  /* In-app notification polling (no FCM): bell stays live so a
+     laptop "Send to my phone" reaches the teacher app in seconds. */
+  useEffect(() => {
+    if (!session) return undefined;
+    const t = setInterval(loadUnread, 15000);
+    return () => clearInterval(t);
+  }, [session, loadUnread]);
 
   /* Phase C deep links: apply the hash route for the signed-in
      role (on login/session-restore and on Back/Forward), guarded
@@ -415,6 +422,7 @@ export default function App() {
     if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo(session.type === 'student' ? 'leave' : 'leaves');
     else if (t.startsWith('leave') || t === 'attendance-dispute' || t === 'proxy-alert') goTo('lectures');
     else if (t === 'lecture-generated') goTo('lectures');
+    else if (t === 'centre-pairing') goTo('dashboard');
     else if (t === 'news') goTo(session.type === 'admin' ? 'news' : session.type === 'student' ? 'announcements' : 'notifications');
     else if ((t === 'attendance-corrected' || t === 'dispute-decided' || t === 'low-attendance') && session.type === 'student') goTo('attendance');
   }

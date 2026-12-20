@@ -469,19 +469,30 @@ export function CentrePairingPanel({ session, onDone, autoStart = false }) {
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
   useEffect(() => { if (autoStart && session && session.centreStatus !== 'ready' && !pairing && !busy) create(); }, [autoStart, session && session.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Laptop live status: poll until the phone sets the centre. */
+  useEffect(() => {
+    if (!pairing || !session) return undefined;
+    const t = setInterval(async () => {
+      try {
+        const r = await api.get(`/api/digital-attendance/sessions/${session.id}/status`);
+        if (r.session && r.session.centreStatus === 'ready') { clearInterval(t); if (onDone) onDone(); }
+      } catch { /* keep polling */ }
+    }, 4000);
+    return () => clearInterval(t);
+  }, [pairing && pairing.pairingId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!session || session.centreStatus === 'ready') return null;
   return (
     <div className="dqr-warnings" role="alert" style={{ display: 'block' }}>
       <b>{session.teacherCentreWarning || 'Location is not usable. Set it from your phone, or students will wait for confirmation.'}</b>
       <div style={{ marginTop: 8 }}>
         <button type="button" className="btn" disabled={busy} onClick={create}>
-          {busy ? 'Creating code…' : pairing ? 'Create New Code' : 'Use my phone'}
+          {busy ? 'Sending…' : pairing ? 'Send Again to My Phone' : 'Send to My Phone'}
         </button>
       </div>
       {err && <div className="error" role="alert">{err} <button type="button" className="btn small" onClick={create}>Retry</button></div>}
       {pairing && (
         <div style={{ marginTop: 10, textAlign: 'center' }}>
-          <p className="muted"><b>Send this link to your phone</b> — opening it reads your location automatically. No code to type.</p>
+          <p className="muted"><b>Sent to your RollSync Teacher app</b> — open the app on your phone and tap <b>Set Location from This Phone</b>. No code to type. WhatsApp / QR fallback below.</p>
           <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 8 }}>{pairing.code}</div>
           {qrImg && <img src={qrImg} alt="Pairing QR code — scan with your phone" style={{ width: 220, maxWidth: '70vw' }} />}
           <p className="muted">{left > 0 ? `Link works for ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}. This screen updates itself when your phone sets the location.` : 'Link expired — tap Create New Code below.'}</p>
@@ -512,6 +523,15 @@ export function SetLectureLocation({ lectureName = '', onDone = null } = {}) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [camOn, setCamOn] = useState(false);
+  const [pending, setPending] = useState(null);
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      try { const r = await api.get('/api/digital-attendance/centre-pairing/pending'); if (!stop) setPending(r.pending || null); } catch { /* ignore */ }
+    };
+    load(); const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
@@ -563,7 +583,9 @@ export function SetLectureLocation({ lectureName = '', onDone = null } = {}) {
     try {
       const { diagnostics, ...location } = f;
       const r = await api.post('/api/digital-attendance/centre-pairing/redeem',
-        { code: (codeOverride || code).trim(), qrPayload: qrPayload || undefined, location });
+        pending && !codeOverride && code.length !== 6
+          ? { pairingId: pending.pairingId, location }
+          : { code: (codeOverride || code).trim(), qrPayload: qrPayload || undefined, location });
       setMsg('Location set — students can now tap Check In.');
       if (onDone) setTimeout(onDone, 1600);
       setCode(''); setQrPayload(''); setFix(null); try { sessionStorage.removeItem('rollsync-set-location-code'); } catch { /* ignore */ }
@@ -584,9 +606,20 @@ export function SetLectureLocation({ lectureName = '', onDone = null } = {}) {
     return r.fix;
   }
   async function confirm() {
-    if (code.length !== 6) { setErr('This link looks old — send a new WhatsApp link from the laptop.'); return; }
+    if (code.length !== 6 && !pending) { setErr('This link looks old — on the laptop, tap Send to My Phone again.'); return; }
     const f = fix || await readLocation();
     if (f) await submitFix(f);
+  }
+  /* One tap: best-fix read, then auto-submit (accuracy up to the
+     practical 150 m indoor limit; poorer stays retryable). */
+  async function oneTap() {
+    setBusy('loc'); setErr(''); setMsg('Reading your location… tap Allow if asked.');
+    const r = await captureForegroundLocationDetailed();
+    setBusy('');
+    if (!r.fix) { setMsg(''); setErr(`${r.message} Turn Location ON and tap again.`); return; }
+    setFix(r.fix);
+    if (r.fix.accuracyM > 150) { setMsg(''); setErr(`Accuracy about ${Math.round(r.fix.accuracyM)} m — too poor. Move near a window, choose Precise location, then tap again.`); return; }
+    await submitFix(r.fix);
   }
   /* Owner: link khulte hi location khud read, achi accuracy par
      khud confirm — permission ke ilawa koi tap nahi. */
@@ -609,6 +642,12 @@ export function SetLectureLocation({ lectureName = '', onDone = null } = {}) {
           placeholder="123456" style={{ fontSize: 22, letterSpacing: 6 }} />
       </details>
       {camOn && <video ref={videoRef} muted playsInline autoPlay style={{ width: '100%', maxWidth: 420, marginTop: 10 }} />}
+      {pending && (
+        <button type="button" className="btn" style={{ width: '100%', fontWeight: 800, fontSize: 17, minHeight: 54, marginTop: 12 }}
+          disabled={busy === 'confirm' || busy === 'loc'} onClick={oneTap}>
+          {busy === 'loc' ? 'Reading location…' : busy === 'confirm' ? 'Setting…' : `Set Location from This Phone${pending.subject ? ` — ${pending.subject}` : ''}`}
+        </button>
+      )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
         <button type="button" className="btn secondary" onClick={camOn ? stopCamera : scan}>{camOn ? 'Stop Camera' : 'Scan QR Code'}</button>
         {code.length === 6 && (

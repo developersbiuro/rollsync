@@ -1949,8 +1949,8 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   androidTeacher: {
-    versionCode: 2,
-    versionName: '1.0.1',
+    versionCode: 3,
+    versionName: '1.0.2',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher.apk',
   },
   androidAdmin: {
@@ -10695,10 +10695,33 @@ app.post('/api/digital-attendance/sessions/:id/centre-pairing', ah(async (req, r
   if (d.centrePairings.length > 500) d.centrePairings = d.centrePairings.slice(-500);
   await addAudit({ type: 'digital-attendance-centre-pairing-created', ...auditActor(req), lectureId: session.lectureId,
     reason: `Phone centre-pairing code created for ${session.subject} (${session.date}); expires in 10 minutes, one-time. Code itself is never logged.` });
+  /* One-tap (owner 2026-12-20): in-app notification to the same
+     teacher's phone app (polling; no FCM in RollSync — honest).
+     No code in the notification: the phone redeems by pairingId
+     under its own same-teacher login. */
+  notify({ userId: session.teacherId, userRole: 'teacher', type: 'centre-pairing',
+    title: 'Set lecture location from this phone',
+    message: `${session.subject} lecture is open on another device. Tap to set its location from this phone (works for 10 minutes).`,
+    relatedId: session.id, expiresAt: pairing.expiresAt });
   store.persist();
   res.json({ ok: true, pairingId: pairing.id, code, expiresAt: pairing.expiresAt, sessionId: session.id,
     qrPayload: `rollsync-centre:v1:${session.id}:${code}`,
     message: 'On your phone, open RollSync → Set lecture location and open the link within 10 minutes.' });
+}));
+app.get('/api/digital-attendance/centre-pairing/pending', ah(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const d = daData();
+  const live = d.centrePairings.filter((x) => !x.usedAt && !x.invalidatedAt
+    && Date.parse(x.expiresAt) > Date.now()
+    && (req.actor.role !== 'teacher' || x.teacherId === req.actor.id));
+  const pairing = live[live.length - 1] || null;
+  if (!pairing) return res.json({ ok: true, pending: null });
+  const session = d.digitalSessions.find((x) => x.id === pairing.sessionId);
+  if (!session || session.status !== 'Open' || session.centreStatus === 'ready')
+    return res.json({ ok: true, pending: null });
+  res.json({ ok: true, pending: { pairingId: pairing.id, sessionId: session.id,
+    subject: session.subject, date: session.date, expiresAt: pairing.expiresAt } });
 }));
 app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) => {
   invalidateDataView();
@@ -10712,11 +10735,17 @@ app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) =>
   let code = String(b.code || '').trim();
   const qr = /^rollsync-centre:v1:([^:]+):(\d{6})$/.exec(String(b.qrPayload || '').trim());
   if (qr) { sessionId = qr[1]; code = qr[2]; }
-  if (!/^\d{6}$/.test(code))
+  const pairingId = String(b.pairingId || '');
+  if (!pairingId && !/^\d{6}$/.test(code))
     return res.status(400).json({ ok: false, code: 'PAIRING_CODE_INVALID', error: 'Enter the 6-digit code shown on the laptop.' });
   const d = daData();
   const candidates = d.centrePairings.filter((x) => !sessionId || x.sessionId === sessionId);
-  const pairing = candidates.find((x) => x.codeHash === daPairingHash(x.sessionId, code));
+  /* One-tap from the teacher app: authenticated same-teacher login
+     is the proof, pairingId names the live pairing (no code typed,
+     nothing secret in the notification). */
+  const pairing = pairingId
+    ? d.centrePairings.find((x) => x.id === pairingId)
+    : candidates.find((x) => x.codeHash === daPairingHash(x.sessionId, code));
   if (!pairing) {
     /* Brute-force guard: count failures against the newest live
        pairing for the named session (or all live pairings). */

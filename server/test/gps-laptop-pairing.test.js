@@ -100,6 +100,16 @@ test('laptop centre pending + phone pairing sets centre', async () => {
   assert.equal(pair1.status, 200, JSON.stringify(pair1.json));
   assert.match(pair1.json.code, /^\d{6}$/);
   assert.match(pair1.json.qrPayload, /^rollsync-centre:v1:/);
+  /* One-tap: in-app notification to same teacher, no code inside;
+     pending endpoint only for that teacher. */
+  const notifs = await req('GET', '/api/notifications?limit=50', { token: teacher });
+  const pairNotif = (notifs.json.notifications || []).find((n) => n.type === 'centre-pairing');
+  assert.ok(pairNotif, 'centre-pairing notification sent');
+  assert.ok(!pairNotif.message.includes(pair1.json.code), 'no code in notification');
+  const pend = await req('GET', '/api/digital-attendance/centre-pairing/pending', { token: teacher });
+  assert.equal(pend.json.pending.pairingId, pair1.json.pairingId);
+  const pendOther = await req('GET', '/api/digital-attendance/centre-pairing/pending', { token: otherTeacher });
+  assert.equal(pendOther.json.pending, null);
   /* student cannot redeem */
   const byStudent = await req('POST', '/api/digital-attendance/centre-pairing/redeem',
     { token: stA.token, body: { code: pair1.json.code, sessionId, location: fix(31.4504, 73.135, 4, { deviceType: 'phone' }) } });
@@ -115,7 +125,7 @@ test('laptop centre pending + phone pairing sets centre', async () => {
   assert.equal(poor.status, 422, JSON.stringify(poor.json));
   /* same teacher phone sets centre */
   const redeemed = await req('POST', '/api/digital-attendance/centre-pairing/redeem',
-    { token: teacher, body: { qrPayload: pair1.json.qrPayload, location: fix(31.4504, 73.135, 6, { deviceType: 'phone' }) } });
+    { token: teacher, body: { pairingId: pair1.json.pairingId, location: fix(31.4504, 73.135, 6, { deviceType: 'phone' }) } });
   assert.equal(redeemed.status, 200, JSON.stringify(redeemed.json));
   assert.equal(redeemed.json.session.centreSource, 'paired-phone');
   assert.equal(redeemed.json.session.centreAccuracyM, 6);
