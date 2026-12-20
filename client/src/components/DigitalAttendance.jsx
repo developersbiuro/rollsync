@@ -422,6 +422,7 @@ export function CentrePairingPanel({ session, onDone, autoStart = false }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(0);
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!pairing) return undefined;
     const tick = () => setLeft(Math.max(0, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 1000)));
@@ -455,6 +456,12 @@ export function CentrePairingPanel({ session, onDone, autoStart = false }) {
           <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 8 }}>{pairing.code}</div>
           {qrImg && <img src={qrImg} alt="Pairing QR code — scan with your phone" style={{ width: 220, maxWidth: '70vw' }} />}
           <p className="muted">{left > 0 ? `Expires in ${left} seconds. This screen updates when your phone sets the location.` : 'Code expired — create a new code.'}</p>
+          {left > 0 && (() => { const link = `${window.location.origin}/teacher?setLocation=${pairing.code}`; const text = `RollSync: set my lecture location from this phone (login as the same teacher, link expires in 2 minutes): ${link}`; return (
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+              <a className="btn" style={{ background: '#128c4a', borderColor: '#128c4a', textDecoration: 'none' }} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>Send on WhatsApp</a>
+              <a className="btn secondary" style={{ textDecoration: 'none' }} href={`mailto:?subject=${encodeURIComponent('RollSync — set lecture location')}&body=${encodeURIComponent(text)}`}>Send by Email</a>
+              <button type="button" className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Link Copied' : 'Copy Link'}</button>
+            </div>); })()}
         </div>
       )}
     </div>
@@ -462,7 +469,14 @@ export function CentrePairingPanel({ session, onDone, autoStart = false }) {
 }
 
 export function SetLectureLocation() {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('setLocation')
+        || new URLSearchParams((window.location.hash.split('?')[1] || '')).get('setLocation');
+      if (q && /^\d{6}$/.test(q)) { sessionStorage.setItem('rollsync-set-location-code', q); return q; }
+      return sessionStorage.getItem('rollsync-set-location-code') || '';
+    } catch { return ''; }
+  });
   const [qrPayload, setQrPayload] = useState('');
   const [fix, setFix] = useState(null);
   const [msg, setMsg] = useState('');
@@ -532,7 +546,7 @@ export function SetLectureLocation() {
       const r = await api.post('/api/digital-attendance/centre-pairing/redeem',
         { code: code.trim(), qrPayload: qrPayload || undefined, location });
       setMsg(r.message || 'Location set from your phone.');
-      setCode(''); setQrPayload(''); setFix(null);
+      setCode(''); setQrPayload(''); setFix(null); try { sessionStorage.removeItem('rollsync-set-location-code'); } catch { /* ignore */ }
     } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
   }
   return (

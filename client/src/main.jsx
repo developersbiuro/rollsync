@@ -6,6 +6,14 @@ import './tailwind.css';
 
 /* PWA install prompt can fire before React mounts — capture it early
    and hand it to the InstallPrompt banner via a window slot + event. */
+/* Pairing link (owner 2026-12-20): /teacher?setLocation=123456 sent by
+   WhatsApp/email — capture the code before login routing strips the
+   query, so Set lecture location is prefilled after same-teacher login. */
+try {
+  const q = new URLSearchParams(window.location.search).get('setLocation');
+  if (q && /^\d{6}$/.test(q)) sessionStorage.setItem('rollsync-set-location-code', q);
+} catch { /* ignore */ }
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   window.__rollsyncInstallPrompt = e;
