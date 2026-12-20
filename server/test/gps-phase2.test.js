@@ -78,7 +78,8 @@ test('phase2 GPS: fallback opener, centre preserve, heuristics, limits, review, 
   const sessionId = aa.session.id;
   const pending0 = await tap(stA, sessionId, fix(31.45041, 73.13501), 'p2-a-1');
   assert.equal(pending0.json.decision, 'Pending', JSON.stringify(pending0.json));
-  assert.equal(pending0.json.attempts, 1);
+  assert.equal(pending0.json.attempts, 0, 'centre-side failure does not consume a student attempt');
+  assert.match(pending0.json.message, /Waiting for your teacher/);
 
   /* G2+G1: Admin/HOD opener sets centre from own device; accuracy
      45 m warns (>30) but is usable (refusal only >150). */
@@ -103,7 +104,7 @@ test('phase2 GPS: fallback opener, centre preserve, heuristics, limits, review, 
   const zero = await tap(stA, sessionId, fix(31.4504, 73.135, 0), 'p2-a-2');
   assert.equal(zero.json.decision, 'Exception Under Review', JSON.stringify(zero.json));
   let outside;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     outside = await tap(stA, sessionId, fix(31.4604, 73.135, 4), `p2-a-out-${i}`);
     assert.equal(outside.json.decision, 'Outside Geofence', JSON.stringify(outside.json));
     assert.match(outside.json.message, /not proof you were absent/);

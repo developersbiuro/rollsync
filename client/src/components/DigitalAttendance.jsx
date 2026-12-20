@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
 import { deviceKeyPair } from '../deviceKey.js';
@@ -62,6 +63,9 @@ function validFix(pos) {
     latitude, longitude,
     accuracyM: Math.round(accuracy * 10) / 10,
     capturedAt: new Date(ts).toISOString(),
+    /* Server refuses a desktop/laptop fix as the GPS centre —
+       Wi-Fi/IP location can be kilometres wrong. */
+    deviceType: /Android|iPhone|iPad|Mobile|RollSync/i.test(navigator.userAgent || '') ? 'phone' : 'desktop',
   };
 }
 export function captureForegroundLocationDetailed() {
@@ -213,6 +217,7 @@ export function StudentDigitalCheckIn() {
   const [err, setErr] = useState('');
   const [challenges, setChallenges] = useState([]);
   const [stage, setStage] = useState('');
+  const [msgKind, setMsgKind] = useState('success');
 
   const load = useCallback(() => {
     api.get('/api/digital-attendance/eligible')
@@ -289,6 +294,7 @@ export function StudentDigitalCheckIn() {
         diagnostics: diagnostics || null, idempotencyKey,
       });
       try { localStorage.removeItem('rollsync_pending_checkin'); } catch { /* ignore */ }
+      setMsgKind(r.decision === 'Digitally Verified' ? 'success' : 'pending');
       setMsg(r.decision === 'Digitally Verified'
         ? `Attendance confirmed. You are marked ${r.attendanceStatus || 'Present'}.`
         : (r.message || `Decision: ${r.decision}`));
@@ -331,7 +337,7 @@ export function StudentDigitalCheckIn() {
         <h3>Your Bound Mobile</h3>
         <p className="muted">This phone binds to your account automatically on first login. Only one student can use one mobile for attendance.</p>
         {err && <div className="error" role="alert">{err}</div>}
-        {msg && <div className="success" role="status">{msg}</div>}
+        {msg && <div className={msgKind === 'pending' ? 'dqr-warnings' : 'success'} role="status">{msg}</div>}
         {device ? <p className="muted"><b>{device.platform}</b> · {device.status} · key {device.keyFingerprint}</p>
           : <button type="button" className="btn" disabled={busy === 'register'} onClick={registerDevice}>{busy === 'register' ? 'Registering…' : 'Register This Device'}</button>}
       </div>
@@ -387,10 +393,10 @@ export function StudentDigitalCheckIn() {
               <span className="muted">{[l.date, l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
               <br /><span className="muted">{l.geofenceConfigured
                 ? `Lecture location ready (${l.centreSourceLabel || l.centreSource}, ${radiusBadge(l)}${l.centreAccuracyM != null ? `, centre accuracy ${l.centreAccuracyM} m` : ''}) — tap Check In.`
-                : 'Fallback only — Dynamic QR / manual marking. GPS centre is Pending, so a GPS tap will stay Pending until your teacher (or Admin/HOD in the room) updates the lecture location.'}</span>
+                : 'Waiting for your teacher to set the class location. You can scan the QR on the teacher\'s screen instead, or tap Request Review.'}</span>
               {l.maxAttempts ? <><br /><span className="muted">GPS attempts used: {l.attempts || 0} of {l.maxAttempts}</span></> : null}
-              {l.decision && <><br /><span className="chip present">{l.decision}{l.attendanceStatus ? ` · ${l.attendanceStatus}` : ''}</span></>}
-              {l.decisionReason && <><br /><span className="muted">{l.decisionReason}</span></>}
+              {l.decision && <><br /><span className={`chip ${l.decision === 'Digitally Verified' ? 'present' : l.decision === 'Outside Geofence' ? 'absent' : 'leave'}`}>{l.decision}{l.attendanceStatus ? ` · ${l.attendanceStatus}` : ''}</span></>}
+              {l.decisionReason && l.geofenceConfigured && <><br /><span className="muted">{l.decisionReason}</span></>}
             </div>
             {l.decisionId && ['Pending', 'Outside Geofence', 'Exception Under Review'].includes(l.decision) && (
               <button type="button" className="btn secondary" disabled={busy === l.sessionId} onClick={() => requestReview(l)}>Request Review</button>
@@ -403,6 +409,154 @@ export function StudentDigitalCheckIn() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+
+/* Phone-assisted centre: laptop shows code+QR, teacher phone
+   (same account) sets the centre. Code is 2-minute, one-time. */
+export function CentrePairingPanel({ session, onDone }) {
+  const [pairing, setPairing] = useState(null);
+  const [qrImg, setQrImg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!pairing) return undefined;
+    const tick = () => setLeft(Math.max(0, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [pairing]);
+  async function create() {
+    setBusy(true); setErr('');
+    try {
+      const r = await api.post(`/api/digital-attendance/sessions/${session.id}/centre-pairing`, {});
+      setPairing(r);
+      try { setQrImg(await QRCode.toDataURL(r.qrPayload, { width: 280, margin: 2 })); } catch { setQrImg(''); }
+      if (onDone) onDone();
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  if (!session || session.centreStatus === 'ready') return null;
+  return (
+    <div className="dqr-warnings" role="alert" style={{ display: 'block' }}>
+      <b>{session.teacherCentreWarning || 'Location is not usable. Set it from your phone, or students will wait for confirmation.'}</b>
+      <div style={{ marginTop: 8 }}>
+        <button type="button" className="btn" disabled={busy} onClick={create}>
+          {busy ? 'Creating code…' : pairing ? 'Create New Code' : 'Use my phone'}
+        </button>
+      </div>
+      {err && <div className="error" role="alert">{err}</div>}
+      {pairing && (
+        <div style={{ marginTop: 10, textAlign: 'center' }}>
+          <p className="muted">On your phone, open RollSync → <b>Set lecture location</b> and enter or scan this code.</p>
+          <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 8 }}>{pairing.code}</div>
+          {qrImg && <img src={qrImg} alt="Pairing QR code — scan with your phone" style={{ width: 220, maxWidth: '70vw' }} />}
+          <p className="muted">{left > 0 ? `Expires in ${left} seconds. This screen updates when your phone sets the location.` : 'Code expired — create a new code.'}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SetLectureLocation() {
+  const [code, setCode] = useState('');
+  const [qrPayload, setQrPayload] = useState('');
+  const [fix, setFix] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [camOn, setCamOn] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const stopCamera = useCallback(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+    streamRef.current = null; setCamOn(false);
+  }, []);
+  useEffect(() => stopCamera, [stopCamera]);
+  async function scan() {
+    setErr(''); setMsg('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setErr('Camera scanning is not supported here — enter the 6-digit code instead.'); return;
+    }
+    try {
+      const jsQR = (await import('jsqr')).default;
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      streamRef.current = stream; setCamOn(true);
+      requestAnimationFrame(() => {
+        const v = videoRef.current; if (!v) return;
+        v.srcObject = stream; v.play().catch(() => {});
+        const canvas = document.createElement('canvas');
+        const tick = () => {
+          if (!streamRef.current) return;
+          if (v.readyState === v.HAVE_ENOUGH_DATA) {
+            const scale = Math.min(1, 720 / (v.videoWidth || 720));
+            canvas.width = Math.round((v.videoWidth || 720) * scale);
+            canvas.height = Math.round((v.videoHeight || 540) * scale);
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const found = jsQR(img.data, img.width, img.height);
+            if (found && /^rollsync-centre:v1:/.test(found.data || '')) {
+              setQrPayload(found.data);
+              const m = /:(\d{6})$/.exec(found.data); if (m) setCode(m[1]);
+              setMsg('Code scanned. Now read your phone location and confirm.');
+              stopCamera(); return;
+            }
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    } catch { setErr('Camera could not be started — allow camera access, or enter the 6-digit code instead.'); }
+  }
+  async function readLocation() {
+    setBusy('loc'); setErr(''); setMsg('');
+    const r = await captureForegroundLocationDetailed();
+    setBusy('');
+    if (!r.fix) { setErr(r.message); return; }
+    setFix(r.fix);
+    setMsg(r.state === 'approximate'
+      ? `Accuracy about ${Math.round(r.fix.accuracyM)} m — this looks like Approximate location. Choose Precise location in settings, then read again.`
+      : `Phone location read — accuracy ${r.fix.accuracyM} m. Confirm to set it as the lecture centre.`);
+  }
+  async function confirm() {
+    if (!fix) { setErr('Read your phone location first.'); return; }
+    setBusy('confirm'); setErr(''); setMsg('');
+    try {
+      const { diagnostics, ...location } = fix;
+      const r = await api.post('/api/digital-attendance/centre-pairing/redeem',
+        { code: code.trim(), qrPayload: qrPayload || undefined, location });
+      setMsg(r.message || 'Location set from your phone.');
+      setCode(''); setQrPayload(''); setFix(null);
+    } catch (ex) { setErr(ex.message); } finally { setBusy(''); }
+  }
+  return (
+    <div className="card">
+      <h3>Set lecture location</h3>
+      <p className="muted">Opened the lecture from a laptop? Enter or scan the code shown on the laptop, then confirm your phone location. Only the lecture teacher (or Admin/HOD) can do this.</p>
+      {err && <div className="error" role="alert">{err}</div>}
+      {msg && <div className="success" role="status">{msg}</div>}
+      <div style={{ maxWidth: 320 }}>
+        <label>6-digit code from the laptop</label>
+        <input inputMode="numeric" maxLength={6} value={code}
+          onChange={(e) => { setCode(e.target.value.replace(/\D/g, '')); setQrPayload(''); }}
+          placeholder="123456" style={{ fontSize: 22, letterSpacing: 6 }} />
+      </div>
+      {camOn && <video ref={videoRef} muted playsInline autoPlay style={{ width: '100%', maxWidth: 420, marginTop: 10 }} />}
+      <p>
+        <button type="button" className="btn secondary" onClick={camOn ? stopCamera : scan}>{camOn ? 'Stop Camera' : 'Scan QR Code'}</button>{' '}
+        <button type="button" className="btn secondary" disabled={busy === 'loc'} onClick={readLocation}>
+          {busy === 'loc' ? 'Reading location…' : 'Read My Phone Location'}
+        </button>{' '}
+        <button type="button" className="btn" disabled={busy === 'confirm' || !fix || code.length !== 6} onClick={confirm}>
+          {busy === 'confirm' ? 'Setting…' : 'Confirm Lecture Location'}
+        </button>
+      </p>
+      {fix && <p className="muted">Accuracy: <b>{fix.accuracyM} m</b>{fix.accuracyM > 150 ? ' — too poor to use (over 150 m). Move near a window and read again.' : ''}</p>}
     </div>
   );
 }
@@ -541,6 +695,8 @@ export function TeacherDigitalAttendance() {
       {session && (
         <div>
           <h4>{session.subject} — {session.status}</h4>
+          <p><span className={`chip ${session.centreStatus === 'ready' ? 'present' : 'leave'}`}>{session.gpsCentreChip || (session.centreStatus === 'ready' ? 'GPS centre: OK' : 'GPS centre: not set')}</span></p>
+          {session.status === 'Open' && <CentrePairingPanel session={session} onDone={() => refresh(session.id)} />}
           <p className="muted">{session.centreStatus === 'ready'
             ? `Lecture location ready — ${radiusBadge(session)} from ${session.centreSourceLabel || 'opener location'}${session.centreAccuracyM != null ? ` (centre accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.${session.centreAccuracyWarning ? ` ${session.centreAccuracyWarning}` : ''}${session.wrongPlaceFlag && session.wrongPlaceFlag.flagged ? ` Wrong-place flag: ${session.wrongPlaceFlag.note}` : ''}`
             : `Fallback only — Dynamic QR / manual marking. GPS centre Pending — ${session.centreReason || 'student GPS check-ins will stay Pending until you (or an Admin/HOD in the room) update the lecture location.'}`}</p>
@@ -577,6 +733,7 @@ export function TeacherDigitalAttendance() {
         </div>
       )}
     </div>
+    <SetLectureLocation />
     <PendingReviewList />
     </div>
   );
@@ -803,6 +960,7 @@ export function AdminDigitalDevices() {
           ))}
         </div>
       )}
+      <SetLectureLocation />
       <PendingReviewList />
       <div className="card">
         <h3>Wrong-Place Centre Flag (owner decision)</h3>

@@ -652,7 +652,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         const sess = aa.session || {};
         setMsg(aa.geofenceConfigured
           ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
-          : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Use Digital Check-in → Retry / Update Lecture Location.`);
+          : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Location is not usable on this device — use Digital Check-in below → Use my phone to set it from your phone, or students will wait for confirmation.`);
         setQrLecture(l);
       } else if (action === 'close') {
         try {
@@ -734,7 +734,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           <option value={30}>30 m — Hall (about 100–150 students)</option>
           <option value={50}>50 m — Big hall (about 200 students)</option>
         </select>
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No GPS on this device? The lecture still opens fallback-only (Dynamic QR / manual marking, GPS centre Pending) — an Admin/HOD in the room can set the centre from his own device.</div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Opening from a laptop? Laptop location is never used as the GPS centre. The lecture opens fallback-only — then use Digital Check-in → Use my phone to set the location from your phone.</div>
       </div>
       {teacher && (
         <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>

@@ -9495,7 +9495,7 @@ const DA_DEVICE_STATUSES = ['Pending', 'Active', 'Limited Trust', 'Revoked', 'Su
 const DA_DECISIONS = ['Pending', 'Digitally Verified', 'Outside Geofence', 'Rejected', 'No Check-in', 'Exception', 'Under Review', 'Exception Under Review'];
 function daData() {
   const d = db();
-  for (const k of ['studentDevices', 'deviceRecoveryRequests', 'digitalSessions', 'attendanceChallenges', 'attendanceCheckIns', 'attendanceDecisions', 'deviceSecurityEvents', 'classroomGeofences']) {
+  for (const k of ['studentDevices', 'deviceRecoveryRequests', 'digitalSessions', 'attendanceChallenges', 'attendanceCheckIns', 'attendanceDecisions', 'deviceSecurityEvents', 'classroomGeofences', 'centrePairings']) {
     if (!Array.isArray(d[k])) d[k] = [];
   }
   if (!d.counters) d.counters = {};
@@ -10024,9 +10024,9 @@ function daGeofenceForLecture(lecture, session) {
      centre is fallback only (teacher location unavailable/poor). */
   const tc = session && session.geofenceCentre;
   if (tc && Number.isFinite(tc.latitude) && Number.isFinite(tc.longitude)) {
-    const centreSource = session.centreSource === 'admin-location' ? 'admin-location' : 'teacher-location';
+    const centreSource = ['admin-location', 'paired-phone'].includes(session.centreSource) ? session.centreSource : 'teacher-location';
     return { classroomId: daClassroomIdFor(lecture, session), source: centreSource,
-      fence: { id: `teacher-centre:${session.id}`, name: centreSource === 'admin-location' ? 'Admin/HOD opener location (lecture start)' : 'Teacher location (lecture start)', room: session.room || (lecture && lecture.room) || null,
+      fence: { id: `teacher-centre:${session.id}`, name: centreSource === 'paired-phone' ? 'Paired phone location (lecture centre)' : centreSource === 'admin-location' ? 'Admin/HOD opener location (lecture start)' : 'Teacher location (lecture start)', room: session.room || (lecture && lecture.room) || null,
         roomId: daClassroomIdFor(lecture, session), latitude: tc.latitude, longitude: tc.longitude,
         radiusM: daSessionRadius(session), accuracyM: Number(tc.accuracyM) || 0, policy: 'required', status: 'Active', source: centreSource } };
   }
@@ -10077,10 +10077,11 @@ function daFenceCentreById(id) {
 function daEvaluateGeofence(lecture, dev, location, session) {
   const settings = daSettings().geofence;
   const { fence, classroomId, ambiguous } = daGeofenceForLecture(lecture, session);
-  if (ambiguous) return { result: 'ambiguous', classroomId, reason: `Several active geofences are configured for this classroom (${ambiguous.join(', ')}) — Pending until the Admin/HOD keeps exactly one.` };
-  if (!fence) return { result: 'not-configured', classroomId, source: 'none', reason: (session && session.centreReason)
-    ? `${session.centreReason} No classroom-centre fallback is configured either — Pending. Ask your teacher to retry/update the lecture location.`
-    : 'Teacher lecture location was not captured and no classroom-centre fallback is configured — Pending. Ask your teacher to update the lecture location.' };
+  /* Centre-side failure is the teacher's to fix, never the
+     student's: neutral wording only, no teacher instructions,
+     and centreFault so the attempt is not counted (see check-in). */
+  if (ambiguous) return { result: 'ambiguous', classroomId, centreFault: true, reason: 'Waiting for your teacher to set the class location. You can scan the QR on the teacher\'s screen instead, or tap Request Review.' };
+  if (!fence) return { result: 'not-configured', classroomId, source: 'none', centreFault: true, reason: 'Waiting for your teacher to set the class location. You can scan the QR on the teacher\'s screen instead, or tap Request Review.' };
   const centreAllowanceM = Math.min(Number(fence.accuracyM) || 0, 25);
   const base = { geofenceId: fence.id, classroomId, radiusM: fence.radiusM, source: fence.source || 'classroom-fallback',
     centreAccuracyM: fence.accuracyM ?? null, centreAllowanceM,
@@ -10244,7 +10245,8 @@ const daSessionView = (s) => {
     /* Centre coordinates are never exposed in API views — only the
        source/status/accuracy the teacher needs to retry. */
     centreSource: s.centreSource || (s.geofenceCentre ? 'teacher-location' : 'none'),
-    centreSourceLabel: s.centreSource === 'admin-location' ? 'Admin/HOD opener location'
+    centreSourceLabel: s.centreSource === 'paired-phone' ? 'Paired phone location'
+      : s.centreSource === 'admin-location' ? 'Admin/HOD opener location'
       : s.centreSource === 'teacher-location' ? 'Teacher location'
         : s.centreSource === 'classroom-fallback' ? 'Classroom fallback centre'
           : 'No GPS centre yet — QR/manual fallback only',
@@ -10256,6 +10258,16 @@ const daSessionView = (s) => {
       ? `Centre GPS accuracy is ${Math.round(Number(centreAccuracyM))} m (over 30 m) — check-ins may stay Pending near the boundary. Move near a window and update the lecture location if you can; the centre is still usable up to 150 m.`
       : '',
     centreReason: s.centreReason || '', centreUpdateFailedReason: s.centreUpdateFailedReason || '',
+    centreDeviceType: s.centreDeviceType || (s.geofenceCentre && s.geofenceCentre.deviceType) || null,
+    centreSetBy: s.centreSetBy || null,
+    /* Teacher-facing status chip + banner (laptop-centre fix):
+       the teacher is warned at Open time, not the student. */
+    gpsCentreChip: centreReady
+      ? `GPS centre: OK${centreAccuracyM != null ? ` ${Math.round(Number(centreAccuracyM))} m` : ''}${s.centreSource === 'paired-phone' ? ' (phone)' : ''}`
+      : 'GPS centre: not set',
+    teacherCentreWarning: centreReady ? '' :
+      `Location is not usable${centreAccuracyM != null ? ` (${Math.round(Number(centreAccuracyM))} m accuracy)` : ''}. Set it from your phone, or students will wait for confirmation.`,
+    centrePairingAvailable: !centreReady && s.status === 'Open',
     centrePreserved: s.centrePreserved === true,
     centreCoordsPurged: s.centreCoordsPurged === true,
     wrongPlaceFlag: s.wrongPlaceFlag || null,
@@ -10316,7 +10328,7 @@ function daWrongPlaceCheck(session, centre) {
    backend verifies it against the 10 m radius around the
    TEACHER's location captured at lecture start. A pre-configured
    classroom centre is fallback only. */
-function daValidateTeacherCentre(req, lecture, location, radiusM = 10) {
+function daValidateTeacherCentre(req, lecture, location, radiusM = 10, opts = {}) {
   /* G2: the assigned teacher sets the centre from his own device;
      an Admin/HOD who opens/starts the lecture (e.g. desktop opener
      with no GPS, HOD covering) may set it from the Admin/HOD's own
@@ -10328,6 +10340,15 @@ function daValidateTeacherCentre(req, lecture, location, radiusM = 10) {
     return { ok: false, code: 'NO_TEACHER_LOCATION', reason: 'Lecture location was not captured (only the assigned teacher, or an Admin/HOD opening the lecture, can set the attendance centre from his own device).' };
   }
   const openerLabel = isAdminOpener ? 'Admin/HOD opener' : 'Teacher';
+  const deviceType = String(opts.deviceType || (location && location.deviceType) || '').toLowerCase();
+  /* A laptop/desktop fix is Wi-Fi/IP based, often 100 m–km wrong:
+     it must NEVER become the GPS centre, however good it claims
+     to be. Fallback-only + phone pairing is the path. */
+  if (deviceType === 'desktop' || deviceType === 'laptop') {
+    const acc = location && Number.isFinite(Number(location.accuracyM)) ? Math.round(Number(location.accuracyM)) : null;
+    return { ok: false, code: 'TEACHER_LOCATION_DESKTOP', accuracyM: acc,
+      reason: `Location is not usable (laptop location${acc != null ? `, ${acc} m` : ''}). Set it from your phone, or students will wait for confirmation.` };
+  }
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
     return { ok: false, code: 'TEACHER_LOCATION_UNAVAILABLE', reason: `${openerLabel} location unavailable — the lecture opens in fallback-only mode (Dynamic QR / manual marking, GPS centre Pending). Allow foreground location permission in the classroom and retry/update the lecture location to enable GPS check-in.` };
   }
@@ -10342,12 +10363,14 @@ function daValidateTeacherCentre(req, lecture, location, radiusM = 10) {
   }
   if (accuracyM > 150) {
     return { ok: false, code: 'TEACHER_LOCATION_POOR', accuracyM: Math.round(accuracyM),
-      reason: `${openerLabel} GPS accuracy ${Math.round(accuracyM)} m is too poor to use (over 150 m), so GPS check-ins stay Pending and QR/manual fallback applies. Move near a window, wait a few seconds and update the lecture location, or use the QR on this screen.` };
+      reason: `Location is not usable (${openerLabel} accuracy ${Math.round(accuracyM)} m, over the 150 m limit). Set it from your phone, or students will wait for confirmation.` };
   }
   return { ok: true, accuracyM: Math.round(accuracyM * 10) / 10,
     accuracyWarning: accuracyM > 30 ? `Centre accuracy ${Math.round(accuracyM)} m is over 30 m — usable (refusal is over 150 m), but boundary check-ins may stay Pending.` : '',
     centre: { latitude, longitude, accuracyM: Math.round(accuracyM * 10) / 10,
-      capturedAt: new Date(capturedAt).toISOString(), radiusM, source: isAdminOpener ? 'admin-location' : 'teacher-location' } };
+      capturedAt: new Date(capturedAt).toISOString(), radiusM,
+      deviceType: deviceType || (opts.source === 'paired-phone' ? 'phone' : null),
+      source: opts.source === 'paired-phone' ? 'paired-phone' : isAdminOpener ? 'admin-location' : 'teacher-location' } };
 }
 function daApplyTeacherCentre(session, verdict) {
   const old = { accuracyM: session.centreAccuracyM ?? null, radiusM: daSessionRadius(session), source: session.centreSource || 'none' };
@@ -10355,6 +10378,7 @@ function daApplyTeacherCentre(session, verdict) {
     session.geofenceCentre = verdict.centre;
     session.centreSource = verdict.centre.source; session.centreStatus = 'ready';
     session.centreAccuracyM = verdict.centre.accuracyM; session.centreReason = '';
+    session.centreDeviceType = verdict.centre.deviceType || null;
     session.centreUpdateFailedReason = ''; session.centrePreserved = false;
     session.centreCoordsPurged = false;
     session.wrongPlaceFlag = daWrongPlaceCheck(session, verdict.centre);
@@ -10385,7 +10409,7 @@ function daSessionGeofenceState(lecture, session) {
   const g = daGeofenceForLecture(lecture, session);
   const view = daSessionView(session);
   return { geofenceConfigured: !!g.fence, centreSource: g.fence ? (g.source || 'classroom-fallback') : 'none',
-    centreSourceLabel: g.fence ? (g.source === 'admin-location' ? 'Admin/HOD opener location' : g.source === 'teacher-location' ? 'Teacher location' : 'Classroom fallback centre') : 'No GPS centre yet — QR/manual fallback only',
+    centreSourceLabel: g.fence ? (g.source === 'paired-phone' ? 'Paired phone location' : g.source === 'admin-location' ? 'Admin/HOD opener location' : g.source === 'teacher-location' ? 'Teacher location' : 'Classroom fallback centre') : 'No GPS centre yet — QR/manual fallback only',
     attendanceMode: g.fence ? 'gps' : 'fallback-only',
     attendanceModeLabel: g.fence ? 'GPS Digital Check-in (QR/manual fallback also available)' : 'Fallback only — Dynamic QR / manual marking (GPS centre Pending)',
     centreAccuracyM: view.centreAccuracyM, centreAccuracyWarning: view.centreAccuracyWarning,
@@ -10581,6 +10605,120 @@ app.post('/api/digital-attendance/sessions/:id/centre', ah(async (req, res) => {
       ? 'Lecture location update failed, so the last good centre was preserved — students can still tap Check In.'
       : `Lecture location updated (centre accuracy ${verdict.centre.accuracyM} m) — students can now tap Check In within the ${daSessionRadius(session)} m radius plus capped indoor allowance.` });
 }));
+
+/* ---- Phone-assisted centre pairing (laptop opener fix) ----
+   Teacher opens from a laptop -> centre unusable -> laptop shows
+   a 6-digit code + QR (2 min, one-time, hashed at rest). The
+   SAME teacher (or Admin/HOD) on his phone enters/scans it and
+   submits a best-fix phone location, which becomes the centre.
+   Another teacher/student can never set it; attempts are capped. */
+const daPairingTtlMs = () => Math.min(2 * 60 * 1000, Math.max(1, Number(process.env.CENTRE_PAIRING_TTL_MS) || 2 * 60 * 1000));
+const DA_PAIRING_MAX_ATTEMPTS = 5;
+const daPairingHash = (sessionId, code) =>
+  crypto.createHash('sha256').update(`rollsync-centre-pairing:v1:${sessionId}:${code}`).digest('hex');
+app.post('/api/digital-attendance/sessions/:id/centre-pairing', ah(async (req, res) => {
+  invalidateDataView();
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const session = daData().digitalSessions.find((x) => x.id === String(req.params.id || ''));
+  if (!session) return res.status(404).json({ ok: false, error: 'Digital attendance session not found.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id)
+    return res.status(403).json({ ok: false, error: 'This session belongs to another teacher.' });
+  if (session.status !== 'Open') return res.status(409).json({ ok: false, error: 'This attendance session is closed.' });
+  const d = daData();
+  for (const old of d.centrePairings) {
+    if (old.sessionId === session.id && !old.usedAt && !old.invalidatedAt) old.invalidatedAt = new Date().toISOString();
+  }
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  d.counters.centrePairing = (d.counters.centrePairing || 0) + 1;
+  const pairing = {
+    id: `DCP-${d.counters.centrePairing}`, sessionId: session.id, lectureId: session.lectureId,
+    teacherId: session.teacherId, createdBy: req.actor.id, createdByRole: req.actor.role,
+    codeHash: daPairingHash(session.id, code),
+    expiresAt: new Date(Date.now() + daPairingTtlMs()).toISOString(),
+    usedAt: null, usedBy: null, invalidatedAt: null, attempts: 0,
+    createdAt: new Date().toISOString(),
+  };
+  d.centrePairings.push(pairing);
+  if (d.centrePairings.length > 500) d.centrePairings = d.centrePairings.slice(-500);
+  await addAudit({ type: 'digital-attendance-centre-pairing-created', ...auditActor(req), lectureId: session.lectureId,
+    reason: `Phone centre-pairing code created for ${session.subject} (${session.date}); expires in 2 minutes, one-time. Code itself is never logged.` });
+  store.persist();
+  res.json({ ok: true, pairingId: pairing.id, code, expiresAt: pairing.expiresAt, sessionId: session.id,
+    qrPayload: `rollsync-centre:v1:${session.id}:${code}`,
+    message: 'On your phone, open RollSync → Set lecture location and enter this code within 2 minutes.' });
+}));
+app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) => {
+  invalidateDataView();
+  if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required.' });
+  if (req.actor.role === 'student')
+    return res.status(403).json({ ok: false, code: 'STAFF_ONLY', error: 'Only the lecture teacher (or Admin/HOD) can set the lecture location.' });
+  if (!requireStaff(req, res)) return;
+  if (!daRequireEnabled(res)) return;
+  const b = req.body || {};
+  let sessionId = String(b.sessionId || '');
+  let code = String(b.code || '').trim();
+  const qr = /^rollsync-centre:v1:([^:]+):(\d{6})$/.exec(String(b.qrPayload || '').trim());
+  if (qr) { sessionId = qr[1]; code = qr[2]; }
+  if (!/^\d{6}$/.test(code))
+    return res.status(400).json({ ok: false, code: 'PAIRING_CODE_INVALID', error: 'Enter the 6-digit code shown on the laptop.' });
+  const d = daData();
+  const candidates = d.centrePairings.filter((x) => !sessionId || x.sessionId === sessionId);
+  const pairing = candidates.find((x) => x.codeHash === daPairingHash(x.sessionId, code));
+  if (!pairing) {
+    /* Brute-force guard: count failures against the newest live
+       pairing for the named session (or all live pairings). */
+    const live = candidates.filter((x) => !x.usedAt && !x.invalidatedAt && Date.parse(x.expiresAt) > Date.now());
+    for (const x of live) x.attempts = (x.attempts || 0) + 1;
+    for (const x of live) if (x.attempts >= DA_PAIRING_MAX_ATTEMPTS) x.invalidatedAt = new Date().toISOString();
+    store.persist();
+    return res.status(400).json({ ok: false, code: 'PAIRING_CODE_INVALID', error: 'That code is not valid. Check the laptop screen and try again.' });
+  }
+  if (pairing.usedAt) return res.status(409).json({ ok: false, code: 'PAIRING_CODE_USED', error: 'That code was already used. Create a new code on the laptop.' });
+  if (pairing.invalidatedAt) return res.status(409).json({ ok: false, code: 'PAIRING_CODE_INVALID', error: 'That code is no longer valid. Create a new code on the laptop.' });
+  if (Date.parse(pairing.expiresAt) <= Date.now())
+    return res.status(410).json({ ok: false, code: 'PAIRING_CODE_EXPIRED', error: 'That code expired (2 minutes). Create a new code on the laptop.' });
+  if ((pairing.attempts || 0) >= DA_PAIRING_MAX_ATTEMPTS) {
+    pairing.invalidatedAt = new Date().toISOString(); store.persist();
+    return res.status(429).json({ ok: false, code: 'PAIRING_ATTEMPT_LIMIT', error: 'Too many wrong attempts — that code was cancelled. Create a new code on the laptop.' });
+  }
+  const session = d.digitalSessions.find((x) => x.id === pairing.sessionId);
+  if (!session || session.status !== 'Open')
+    return res.status(409).json({ ok: false, error: 'This attendance session is not open.' });
+  if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id) {
+    pairing.attempts = (pairing.attempts || 0) + 1; store.persist();
+    return res.status(403).json({ ok: false, code: 'PAIRING_WRONG_TEACHER', error: 'This code belongs to another teacher\'s lecture — only that teacher (or Admin/HOD) can set its location.' });
+  }
+  const lecture = await records.getLectureById(session.lectureId);
+  if (!lecture || lectureStatus(lecture) !== 'Open')
+    return res.status(409).json({ ok: false, error: 'This lecture is not open.' });
+  const radiusParsed = daParseRadius(b.radiusM, session.radiusM);
+  if (radiusParsed.error) return res.status(400).json({ ok: false, error: radiusParsed.error });
+  const location = b.location || b.teacherLocation || null;
+  const verdict = daValidateTeacherCentre(req, lecture, location, radiusParsed.radiusM,
+    { source: 'paired-phone', deviceType: (location && location.deviceType) || 'phone' });
+  if (!verdict.ok) {
+    /* Poor phone fix does not burn the code — teacher can move
+       and confirm again inside the 2-minute window. */
+    return res.status(422).json({ ok: false, code: verdict.code, error: verdict.reason,
+      accuracyM: verdict.accuracyM ?? null, session: daSessionView(session) });
+  }
+  if (radiusParsed.radiusM !== daSessionRadius(session)) session.radiusM = radiusParsed.radiusM;
+  const applied = daApplyTeacherCentre(session, verdict);
+  session.centreSetBy = req.actor.id;
+  pairing.usedAt = new Date().toISOString(); pairing.usedBy = req.actor.id;
+  await addAudit({ type: 'digital-attendance-centre-paired-phone', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+    reason: `Lecture GPS centre set from paired phone for ${lecture.subject} (${lecture.date}) by ${req.actor.role} ${req.actor.id} (device phone): ${daCentreAuditText(lecture, verdict, applied)}` });
+  if (session.wrongPlaceFlag && session.wrongPlaceFlag.flagged)
+    await addAudit({ type: 'digital-attendance-wrong-place-flag', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
+      reason: `Wrong-place centre flag (flag only, not blocked) for ${lecture.subject} (${lecture.date}): ${session.wrongPlaceFlag.distanceBand}. No coordinates recorded.` });
+  daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
+    title: 'Lecture location updated — tap Check In',
+    message: `${lecture.subject} lecture location is ready. Open RollSync and tap Check In inside the classroom; attendance is recorded only after the server verifies your location.` });
+  store.persist();
+  res.json({ ok: true, session: daSessionView(session),
+    message: `Location set from your phone — accuracy ${verdict.centre.accuracyM} m. Students can now tap Check In.` });
+}));
 app.post('/api/digital-attendance/sessions/:id/close', ah(async (req, res) => {
   invalidateDataView();
   if (!requireStaff(req, res)) return;
@@ -10629,8 +10767,12 @@ app.get('/api/digital-attendance/sessions/:id/status', ah(async (req, res) => {
 
 /* ---- Phase2 G7/G9/G10 helpers ---- */
 const DA_MAX_ATTEMPTS = 5;
+/* Only attempts where the student's own fix/position was the
+   reason count toward the limit. A centre-side failure (teacher
+   laptop centre missing/poor) is recorded with
+   attemptCounted:false and never consumes a student attempt. */
 const daAttemptsFor = (lectureId, studentId) =>
-  daData().attendanceCheckIns.filter((x) => x.lectureId === lectureId && x.studentId === studentId).length;
+  daData().attendanceCheckIns.filter((x) => x.lectureId === lectureId && x.studentId === studentId && x.attemptCounted !== false).length;
 /* G9: Late is counted from when the lecture actually opened
    (lecture.openedAt, else the GPS session startedAt), not the
    scheduled startTime — a lecture opened late does not make the
@@ -10697,7 +10839,10 @@ app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
       teacherName: lecture.teacherName || '', startTime: lecture.startTime || null, endTime: lecture.endTime || null,
       room: lecture.room || null, decision: decision ? decision.status : null,
       attendanceStatus: decision ? (decision.attendanceStatus || '') : '',
-      decisionReason: decision && decision.geofence ? (decision.geofence.reason || '') : '',
+      decisionReason: decision && decision.geofence
+        ? (['not-configured', 'ambiguous'].includes(decision.geofence.result)
+          ? 'Waiting for your teacher to set the class location. You can scan the QR on the teacher\'s screen instead, or tap Request Review.'
+          : (decision.geofence.reason || '')) : '',
       centreSource: daSessionGeofenceState(lecture, session).centreSource,
       centreSourceLabel: daSessionGeofenceState(lecture, session).centreSourceLabel,
       attendanceMode: daSessionGeofenceState(lecture, session).attendanceMode,
@@ -10928,7 +11073,8 @@ async function daHandleCheckIn(req, res) {
   }
   decision.status = decisionStatus; decision.evidence = evidence; decision.decidedAt = new Date().toISOString();
   decision.sessionId = session.id; decision.deviceId = dev.id;
-  decision.attempts = daAttemptsFor(lecture.id, student.id) + 1;
+  const attemptCounted = geo.centreFault !== true;
+  decision.attempts = daAttemptsFor(lecture.id, student.id) + (attemptCounted ? 1 : 0);
   decision.geofence = { result: geo.result, distanceM: geo.distanceM ?? null, accuracyM: geo.accuracyM ?? null, geofenceId: geo.geofenceId || null, classroomId: geo.classroomId || null, source: geo.source || null, reason: geo.reason,
     radiusM: geo.radiusM ?? daSessionRadius(session), allowanceM: geo.allowanceM ?? null, effectiveRadiusM: geo.effectiveRadiusM ?? null,
     centreAccuracyM: geo.centreAccuracyM ?? null, heuristicFlags: geo.heuristicFlags || [] };
@@ -10940,7 +11086,7 @@ async function daHandleCheckIn(req, res) {
     deviceId: dev.id, challengeId: challenge.id, decisionId: decision.id,
     idempotencyKey, submittedAt: new Date().toISOString(),
     deviceAuthResult: 'verified', attestationResult: att.status, attestationTier: att.tier,
-    validationStatus: decisionStatus, geofenceResult: geo.result,
+    validationStatus: decisionStatus, geofenceResult: geo.result, attemptCounted,
     /* Hash only (G4 identical-fix cluster check) — never coords. */
     locationDigest,
     /* Acquisition diagnostics only (counts/duration/best accuracy)
@@ -10988,7 +11134,7 @@ async function daHandleCheckIn(req, res) {
   if (decision.status === 'Digitally Verified') await maybeWarnLowAttendance(student.id);
   res.json({
     ok: true, decision: decision.status, attendanceStatus, subject: lecture.subject, date: lecture.date,
-    checkInId: checkIn.id, evidence, attempts: decision.attempts, maxAttempts: DA_MAX_ATTEMPTS,
+    checkInId: checkIn.id, evidence, attempts: decision.attempts, maxAttempts: DA_MAX_ATTEMPTS, attemptCounted,
     geofence: decision.geofence,
     message: decision.status === 'Digitally Verified'
       ? `Location-based attendance verified — attendance recorded for ${lecture.subject}.`
@@ -10996,7 +11142,7 @@ async function daHandleCheckIn(req, res) {
         ? geo.reason
         : decision.status === 'Exception Under Review'
           ? `Check-in received — ${geo.reason}`
-          : `Check-in submitted — Pending. ${geo.reason}`,
+          : geo.centreFault ? geo.reason : `Check-in submitted — Pending. ${geo.reason}`,
   });
 }
 
@@ -11233,6 +11379,11 @@ app.post('/api/digital-attendance/decisions/:id/review-request', ah(async (req, 
   if (decision.reviewRequest && decision.reviewRequest.status === 'Pending')
     return res.json({ ok: true, alreadyRequested: true, reviewRequest: decision.reviewRequest });
   decision.reviewRequest = { status: 'Pending', reason: reason.slice(0, 500), requestedAt: new Date().toISOString(), reviewedBy: '', reviewedAt: null, reviewComment: '' };
+  const reviewLecture = await records.getLectureById(decision.lectureId).catch(() => null);
+  if (reviewLecture && reviewLecture.teacherId) notify({ userId: reviewLecture.teacherId, userRole: 'teacher',
+    type: 'attendance-review-request', title: `Review requested — ${decision.studentName}`,
+    message: `${decision.studentName} (${decision.collegeRoll}) requested review for ${decision.subject} (${decision.date}): ${reason.slice(0, 200)}`,
+    relatedId: decision.id });
   const before = decision.status;
   decision.status = 'Exception Under Review';
   await daSecurityEvent(req, 'review-requested', { studentId: decision.studentId, studentName: decision.studentName, collegeRoll: decision.collegeRoll, lectureId: decision.lectureId, reason: `Review requested by ${decision.studentName} (${decision.collegeRoll}) for ${decision.subject} (${decision.date}), was ${before}: ${reason}` });

@@ -86,6 +86,28 @@ box appears — only Android's built-in dialog, one at a time.
    Pending; QR ID card still works. Attendance is online-only:
    aeroplane mode gives an honest offline message, no fake mark.
 
+## F. Laptop opener + phone-assisted centre (2026-12-20) — NOT RUN
+1. Teacher opens lecture from a laptop (Wi-Fi location, accuracy
+   over 150 m). Confirm teacher banner: "Location is not usable
+   ... Set it from your phone", chip "GPS centre: not set",
+   lecture fallback-only, Dynamic QR visible.
+2. Student beside the laptop taps Check In: Pending in amber,
+   "Waiting for your teacher to set the class location...", no
+   teacher instructions, and GPS attempts used does NOT increase.
+3. Teacher taps "Use my phone" on the laptop: 6-digit code + QR,
+   2-minute countdown. On the teacher phone (same account) open
+   Set lecture location, scan or enter the code, read location,
+   confirm. Laptop updates to "GPS centre: OK X m (phone)".
+4. Same student taps Check In again: Verified. A student 100 m
+   away: Outside. A student with Approximate-only permission:
+   Pending with Precise hint.
+5. Wrong teacher phone and a student phone try the code: refused.
+   Reused code and code after 2 minutes: refused with plain text.
+6. Teacher phone with GPS off / Approximate-only / no signal:
+   clear message, code not burned, QR/manual still works.
+7. Pending students panel: confirm one Present and bulk-confirm
+   the rest with a reason; audit shows manual confirm.
+
 ## Sign-off
 - [ ] All steps run on real phones in a real classroom/hall
 - [ ] Failures listed with screenshots and exact wording
