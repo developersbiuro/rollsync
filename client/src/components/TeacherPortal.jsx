@@ -23,6 +23,8 @@ const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
 const LectureQrPanel = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.LectureQrPanel })));
 const TeacherDigitalAttendance = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.TeacherDigitalAttendance })));
+const CentrePairingPanel = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.CentrePairingPanel })));
+const SetLectureLocation = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.SetLectureLocation })));
 const TeacherLeaveSelfService = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.TeacherLeaveSelfService })));
 const AttendanceRegister = lazy(() => import('./AttendanceRegister.jsx'));
 import {
@@ -408,6 +410,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
     { label: 'Create Report', icon: I.chart(26), onClick: () => goTo && goTo('reports') },
     { label: 'Leave Requests', icon: I.calendar(26), onClick: () => goTo && goTo('leaves') },
   ] : [
+    { label: 'Set Lecture Location', icon: I.checkCircle(26), onClick: () => goTo && goTo('lectures') },
     { label: 'My Lectures', icon: I.clock(26), onClick: () => goTo && goTo('lectures') },
     { label: 'My Timetable', icon: I.calendar(26), onClick: () => goTo && goTo('timetable') },
     { label: 'My Classes', icon: I.users(26), onClick: () => goTo && goTo('classes') },
@@ -420,6 +423,14 @@ export function Dashboard({ data, teacher = null, goTo }) {
         heading={isAdmin ? <>Welcome to <span>RollSync</span></> : <>Welcome back, <span>{teacher.name}</span></>}
         showReports={isAdmin} goTo={goTo}
       />
+{!isAdmin && (
+        <div className="card" style={{ border: '2px solid #b45309', background: '#fffbeb' }}>
+          <h3>Set lecture location</h3>
+          <p className="muted"><b>Teacher attendance mobile se lagayein.</b> Is phone par My Lectures me lecture <b>Open</b> karein — GPS location khud set ho jayegi, koi code nahi chahiye. Sirf laptop se khola ho to laptop ka 6-digit code yahan likhein.</p>
+          <button type="button" className="btn" style={{ fontWeight: 800 }} onClick={() => goTo && goTo('lectures')}>Set Lecture Location</button>
+          <Suspense fallback={null}><SetLectureLocation /></Suspense>
+        </div>
+      )}
       {!isAdmin && <DeviceApprovals />}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {isAdmin ? (
@@ -555,6 +566,31 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
      the Open lecture row itself — not only in the panel further
      down the page. */
   const [qrLecture, setQrLecture] = useState(null);
+  /* Owner 2026-12-20: "button wagera kuch bhi nahi portal par" —
+     Use my phone must sit ON the Open lecture row + banner. */
+  const [phoneLecture, setPhoneLecture] = useState(null);
+  const [phoneSession, setPhoneSession] = useState(null);
+  const [phoneBusy, setPhoneBusy] = useState('');
+  async function useMyPhone(l) {
+    setErr(''); setPhoneBusy(l.id);
+    try {
+      const r = await api.post('/api/digital-attendance/sessions', { lectureId: l.id, radiusM: openRadiusM });
+      if (r.session && r.session.centreStatus === 'ready') {
+        setMsg(`GPS centre is already set for ${l.subject} (${r.session.gpsCentreChip || 'OK'}). Students can tap Check In.`);
+        load(); return;
+      }
+      setPhoneLecture(l); setPhoneSession(r.session);
+    } catch (ex) { setErr(ex.message); } finally { setPhoneBusy(''); }
+  }
+  useEffect(() => {
+    if (!phoneSession || phoneSession.centreStatus === 'ready') return undefined;
+    const t = setInterval(() => {
+      api.get(`/api/digital-attendance/sessions/${phoneSession.id}/status`)
+        .then((r) => { setPhoneSession(r.session); if (r.session.centreStatus === 'ready') load(); })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [phoneSession && phoneSession.id, phoneSession && phoneSession.centreStatus]); // eslint-disable-line react-hooks/exhaustive-deps
   const lecDeptOptions = data ? academicLists(data).departments : DEPARTMENTS;
   const lecSessionOptions = data ? academicLists(data).sessions : SESSIONS;
   const lecTeachers = data ? (data.teachers || []) : [];
@@ -722,7 +758,17 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       <p className="muted">{isHod ? 'Only your own lectures are shown here — no other teacher\'s lectures. ' : ''}Your lectures in order — <b>1st Lecture, 2nd Lecture, 3rd Lecture…</b> within Morning and Evening, with period number and time. Open a lecture when the class starts — attendance can only be marked while it is Open — and Close it when the class ends.</p>
       {isHod && lecScope && !lecScope.linked && <div className="error">Your HOD account is not linked to a teacher record yet, so no lectures can be shown. Ask the Super Admin to link your teacher record in HOD Management.</div>}
       {err && <div className="error">{err}</div>}
-      {msg && <div className="ok">{msg}</div>}
+{msg && <div className="ok">{msg}</div>}
+      {(rows || []).filter((l) => l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready')).map((l) => (
+        <div key={`centre-${l.id}`} role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <div className="min-w-[220px] flex-1 text-sm text-amber-900">
+            <b>GPS centre: not set</b> — {subjectLabel(l)} ({l.date}). <b>Open from your phone</b> — teacher attendance mobile se lagayein: phone par lecture Open karne se GPS location khud set ho jati hai. Laptop se khola hai to neeche wala button dabakar phone se location set karein, warna students Pending rahenge.
+          </div>
+          <button type="button" className="btn" disabled={phoneBusy === l.id} onClick={() => useMyPhone(l)}>
+            {phoneBusy === l.id ? 'Opening…' : 'Use my phone — Set Location'}
+          </button>
+        </div>
+      ))}
       {teacher && lecSummary && (
         <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open sessions {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Pending requests {lecSummary.pendingRequests}</p>
       )}
@@ -734,7 +780,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           <option value={30}>30 m — Hall (about 100–150 students)</option>
           <option value={50}>50 m — Big hall (about 200 students)</option>
         </select>
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Opening from a laptop? Laptop location is never used as the GPS centre. The lecture opens fallback-only — then use Digital Check-in → Use my phone to set the location from your phone.</div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Teacher attendance mobile se lagayein: phone par Open karne se GPS centre khud set ho jata hai, koi code nahi chahiye. Laptop se kholna pare to Open lecture ki row par Use my phone button ayega.</div>
       </div>
       {teacher && (
         <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>
@@ -794,10 +840,12 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                   <td>{l.marked}/{l.total}</td>
                   <td><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {l.status === 'Scheduled' && <button className="btn small green" onClick={() => act(l, 'open')}>Open</button>}
+                    {l.status === 'Scheduled' && <button className="btn green" style={{ minHeight: 44, padding: '10px 22px', fontWeight: 800 }} onClick={() => act(l, 'open')}>Open Lecture</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
                     {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={() => { if (l.status === 'Open') setQrLecture(l); else if (window.confirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open', { fromGenerateQr: true }); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
+                    {l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready') && <> <button type="button" className="btn small" style={{ background: '#b45309', borderColor: '#b45309', fontWeight: 800 }} disabled={phoneBusy === l.id} onClick={() => useMyPhone(l)} title="Set the lecture GPS location from your phone">{phoneBusy === l.id ? 'Opening…' : 'Use my phone'}</button></>}
+                    {l.status === 'Open' && l.gpsCentre && l.gpsCentre.centreStatus === 'ready' && <> <span className="chip present">{l.gpsCentre.gpsCentreChip}</span></>}
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
                     {l.status === 'Closed' && (isAdmin || (l.reopenDeadline && l.reopenDeadline.canReopenToday)) && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
@@ -823,6 +871,20 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
             <LectureQrPanel lectureId={qrLecture.id} />
           </Suspense>
           <button type="button" className="btn ghost" onClick={() => setQrLecture(null)}>Hide QR</button>
+        </Modal>
+      )}
+{phoneLecture && phoneSession && (
+        <Modal title={`Use my phone — ${subjectLabel(phoneLecture)}`} onClose={() => { setPhoneLecture(null); setPhoneSession(null); load(); }}>
+          {phoneSession.centreStatus === 'ready' ? (
+            <div>
+              <div className="ok">Location set from your phone — {phoneSession.gpsCentreChip}. Students can now tap Check In.</div>
+              <button type="button" className="btn" onClick={() => { setPhoneLecture(null); setPhoneSession(null); load(); }}>Done</button>
+            </div>
+          ) : (
+            <Suspense fallback={<p className="muted">Loading…</p>}>
+              <CentrePairingPanel session={phoneSession} autoStart />
+            </Suspense>
+          )}
         </Modal>
       )}
       {rows && rows.length > 0 && (

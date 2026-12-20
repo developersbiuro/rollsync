@@ -69,6 +69,13 @@ test('laptop centre pending + phone pairing sets centre', async () => {
   assert.equal(aa.session.gpsCentreChip, 'GPS centre: not set');
   assert.match(aa.session.teacherCentreWarning, /Set it from your phone/);
   const sessionId = aa.session.id;
+  /* Owner 2026-12-20: My Lectures row/banner needs centre state. */
+  const mine = await req('GET', '/api/lectures/mine?status=Open', { token: teacher });
+  const mineRow = (mine.json.lectures || []).find((l) => l.id === lectureId);
+  assert.ok(mineRow && mineRow.gpsCentre, 'Open lecture row carries gpsCentre');
+  assert.equal(mineRow.gpsCentre.centreStatus, 'pending');
+  assert.equal(mineRow.gpsCentre.gpsCentreChip, 'GPS centre: not set');
+  assert.equal(mineRow.gpsCentre.centrePairingAvailable, true);
 
   /* Even a desktop fix claiming 5 m is never a centre. */
   const desktopGood = await req('POST', `/api/digital-attendance/sessions/${sessionId}/centre`,

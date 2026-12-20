@@ -416,7 +416,7 @@ export function StudentDigitalCheckIn() {
 
 /* Phone-assisted centre: laptop shows code+QR, teacher phone
    (same account) sets the centre. Code is 2-minute, one-time. */
-export function CentrePairingPanel({ session, onDone }) {
+export function CentrePairingPanel({ session, onDone, autoStart = false }) {
   const [pairing, setPairing] = useState(null);
   const [qrImg, setQrImg] = useState('');
   const [err, setErr] = useState('');
@@ -438,6 +438,7 @@ export function CentrePairingPanel({ session, onDone }) {
       if (onDone) onDone();
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
+  useEffect(() => { if (autoStart && session && session.centreStatus !== 'ready' && !pairing && !busy) create(); }, [autoStart, session && session.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!session || session.centreStatus === 'ready') return null;
   return (
     <div className="dqr-warnings" role="alert" style={{ display: 'block' }}>

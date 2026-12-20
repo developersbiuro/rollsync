@@ -7310,7 +7310,15 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
     const total = db().students.filter((x) => stats.sameScope(l, x)).length;
     const counts = { present: 0, late: 0, absent: 0, leave: 0 };
     recs.forEach((r) => { const k = String(r.status || '').toLowerCase(); if (k in counts) counts[k]++; });
-    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l), reopenDeadline: lectureReopenDeadline(l) });
+    /* Owner 2026-12-20: Open row must show GPS centre state so the
+       "Use my phone" button/banner is visible without hunting. */
+    const gpsSess = lectureStatus(l) === 'Open'
+      ? daData().digitalSessions.find((x) => x.lectureId === l.id && x.status === 'Open') : null;
+    const gpsCentre = gpsSess ? (() => { const v = daSessionView(gpsSess); return {
+      sessionId: v.id, centreStatus: v.centreStatus, gpsCentreChip: v.gpsCentreChip,
+      centreAccuracyM: v.centreAccuracyM, centrePairingAvailable: v.centrePairingAvailable,
+    }; })() : (lectureStatus(l) === 'Open' ? { sessionId: null, centreStatus: 'pending', gpsCentreChip: 'GPS centre: not set', centreAccuracyM: null, centrePairingAvailable: true } : null);
+    out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l), reopenDeadline: lectureReopenDeadline(l), gpsCentre });
   }
   const allMine = (await records.listLectures()).filter((l) => !teacherId || l.teacherId === teacherId);
   const summary = {
