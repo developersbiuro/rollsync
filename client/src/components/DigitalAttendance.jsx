@@ -208,7 +208,7 @@ export function ensureDeviceBound() {
 }
 
 /* ============================ STUDENT ============================ */
-export function StudentDigitalCheckIn({ children = null } = {}) {
+export function StudentDigitalCheckIn({ children = null, onScanQr = null, scanOpen = false } = {}) {
   const { enabled, note } = useDigitalStatus();
   const [lectures, setLectures] = useState(null);
   const [device, setDevice] = useState(undefined);
@@ -347,6 +347,27 @@ export function StudentDigitalCheckIn({ children = null } = {}) {
     <div>
       <div className="card">
         <h3><span className="dash-ic">{I.checkCircle(20)}</span> Check In</h3>
+        {/* Owner: Check In aur QR scan front properly — dono baray
+            actions sab se upar, mobile par bina scroll nazar ayen. */}
+        <div className="mb-3 grid grid-cols-2 gap-3">
+          {(() => {
+            const first = (lectures || []).find((l) => l.checkInAvailable && device);
+            return (
+              <button type="button" disabled={!first || busy === first.sessionId}
+                onClick={() => first && checkIn(first)}
+                className="flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl border-0 bg-[#0f766e] px-3 py-3 text-white shadow-sm transition hover:bg-[#115e59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">
+                <span className="flex items-center gap-2 text-lg font-extrabold leading-tight">{I.checkCircle(22)} Check In</span>
+                <span className="text-xs font-medium opacity-90">{first ? first.subject : (lectures === null ? 'Loading…' : 'No lecture open')}</span>
+              </button>
+            );
+          })()}
+          <button type="button" onClick={() => onScanQr && onScanQr()}
+            className="flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl border-2 border-[#0d233b] bg-white px-3 py-3 text-[#0d233b] shadow-sm transition hover:bg-slate-50">
+            <span className="flex items-center gap-2 text-lg font-extrabold leading-tight">{I.qr(22)} {scanOpen ? 'Hide Scanner' : 'Scan QR'}</span>
+            <span className="text-xs font-medium text-slate-500">Scan the teacher's QR</span>
+          </button>
+        </div>
+        {children}
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className={msgKind === 'pending' ? 'dqr-warnings' : 'success'} role="status">{msg}</div>}
         {device === null && (
@@ -376,7 +397,7 @@ export function StudentDigitalCheckIn({ children = null } = {}) {
               <button type="button" className="btn secondary" disabled={busy === l.sessionId} onClick={() => requestReview(l)}>Request Review</button>
             )}
             {l.checkInAvailable && device && (
-              <button type="button" className="btn checkin-big" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
+              <button type="button" className="btn small" disabled={busy === l.sessionId} onClick={() => checkIn(l)}>
                 {busy === l.sessionId ? (stage || 'Verifying…') : 'Check In'}
               </button>
             )}
@@ -396,7 +417,6 @@ export function StudentDigitalCheckIn({ children = null } = {}) {
           ))}
         </div>
       )}
-      {children}
       <div className="card">
         <details>
           <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Get Help</summary>

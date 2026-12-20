@@ -405,6 +405,17 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
             </span>
           </a>
         )}
+        {!isInstalledApp() && entrance === 'teacher' && (
+          <a className="login-download-btn" href="/RollSync-Teacher-Setup.exe" download="RollSync-Teacher-Setup.exe">
+            <span className="login-download-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+            </span>
+            <span className="login-download-text">
+              <span className="login-download-main">Download Teacher Desktop App</span>
+              <span className="login-download-sub">Windows .exe · teacher login only</span>
+            </span>
+          </a>
+        )}
 
         {demoLogins && (
         <div className="demo-box">

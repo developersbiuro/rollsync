@@ -1963,6 +1963,10 @@ const APP_RELEASE = {
     versionName: '1.0.3',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
+  desktopTeacher: {
+    version: '1.0.0',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup.exe',
+  },
   desktop: {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',

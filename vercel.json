@@ -7,6 +7,11 @@
       "source": "/RollSync-Setup.exe",
       "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Setup.exe",
       "permanent": false
+    },
+    {
+      "source": "/RollSync-Teacher-Setup.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup.exe",
+      "permanent": false
     }
   ],
   "rewrites": [

@@ -660,19 +660,14 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
       {tab === 'digital-checkin' && (
         <div>
           <Suspense fallback={<div className="card">Loading…</div>}>
-            <StudentDigitalCheckIn>
-          <div className="card">
-            <h3>QR Fallback</h3>
-            <p className="muted">If GPS check-in stays Pending, scan the QR on your teacher's screen. Your QR ID card is in My Profile.</p>
-            <button type="button" className="btn small ghost" onClick={() => setShowScan((v) => !v)}>
-              {showScan ? 'Hide QR Scanner' : 'Scan Attendance QR'}
-            </button>
+            <StudentDigitalCheckIn onScanQr={() => setShowScan((v) => !v)} scanOpen={showScan}>
             {showScan && (
+              <div className="mb-3">
               <Suspense fallback={<p className="muted">Loading scanner…</p>}>
                 <StudentScanQr student={sum.student} goTo={goTo} />
               </Suspense>
+              </div>
             )}
-          </div>
             </StudentDigitalCheckIn>
           </Suspense>
         </div>
