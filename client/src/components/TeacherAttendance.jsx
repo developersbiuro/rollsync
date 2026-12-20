@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, departmentShort } from '../api.js';
 import { HelpButton } from './Help.jsx';
 import { todayLocal } from './Dashboard.jsx';
 

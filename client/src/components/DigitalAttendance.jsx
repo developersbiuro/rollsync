@@ -420,6 +420,7 @@ export function TeacherDigitalAttendance() {
   const [rooms, setRooms] = useState([]);
   const [classroomId, setClassroomId] = useState('');
   const [radiusM, setRadiusM] = useState(10);
+  const [qrFor, setQrFor] = useState(null);
 
   const loadLectures = useCallback(() => {
     const today = todayLocal();
@@ -521,11 +522,14 @@ export function TeacherDigitalAttendance() {
             <div key={l.id}>
               <div className="roster-item">
                 <div><b>{l.subject}</b><br /><span className="muted">{[l.department, l.session, l.shift, l.date, l.startTime, l.status].filter(Boolean).join(' · ')}</span></div>
-                <button type="button" className="btn" disabled={busy === l.id || l.status !== 'Open'} onClick={() => start(l)}>
-                  {busy === l.id ? 'Starting…' : l.status === 'Open' ? 'Start Attendance' : 'Open Lecture First'}
-                </button>
+                <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn" disabled={busy === l.id || l.status !== 'Open'} onClick={() => start(l)}>
+                    {busy === l.id ? 'Starting…' : l.status === 'Open' ? 'Start Attendance' : 'Open Lecture First'}
+                  </button>
+                  {l.status === 'Open' && <button type="button" className="btn secondary" onClick={() => setQrFor(qrFor === l.id ? null : l.id)}>{qrFor === l.id ? 'Hide QR' : 'Generate QR'}</button>}
+                </span>
               </div>
-              {l.status === 'Open' && (
+              {l.status === 'Open' && qrFor === l.id && (
                 <Suspense fallback={<p className="muted">Generating QR code…</p>}>
                   <LectureQrPanel lectureId={l.id} />
                 </Suspense>

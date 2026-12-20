@@ -21,6 +21,7 @@ const TeacherExamThresholds = lazy(() => import('./Examination.jsx').then((m) =>
 const FingerprintTeacher = lazy(() => import('./Fingerprint.jsx').then((m) => ({ default: m.FingerprintTeacher })));
 const MyTeacherAttendance = lazy(() => import('./TeacherAttendance.jsx').then((m) => ({ default: m.MyTeacherAttendance })));
 const TeacherDynamicQr = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.TeacherDynamicQr })));
+const LectureQrPanel = lazy(() => import('./DynamicQr.jsx').then((m) => ({ default: m.LectureQrPanel })));
 const TeacherDigitalAttendance = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.TeacherDigitalAttendance })));
 const TeacherLeaveSelfService = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.TeacherLeaveSelfService })));
 const AttendanceRegister = lazy(() => import('./AttendanceRegister.jsx'));
@@ -550,6 +551,10 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
   useEffect(() => { setLecPage(1); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPageSize, lecSort, lecOrder]);
   /* Phase 7 (G-02): per-lecture reassign target (Admin only). */
   const [reassignTo, setReassignTo] = useState({});
+  /* Owner 2026-12-20: QR generate option must be clearly visible on
+     the Open lecture row itself — not only in the panel further
+     down the page. */
+  const [qrLecture, setQrLecture] = useState(null);
   const lecDeptOptions = data ? academicLists(data).departments : DEPARTMENTS;
   const lecSessionOptions = data ? academicLists(data).sessions : SESSIONS;
   const lecTeachers = data ? (data.teachers || []) : [];
@@ -648,6 +653,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         setMsg(aa.geofenceConfigured
           ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
           : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Use Digital Check-in → Retry / Update Lecture Location.`);
+        setQrLecture(l);
       } else if (action === 'close') {
         try {
           await api.post(`/api/lectures/${l.id}/close`, {});
@@ -675,6 +681,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         setMsg(aa.geofenceConfigured
           ? `Lecture reopened: ${l.subject} (${l.date}) with a fresh GPS session. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''}`
           : `Lecture reopened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
+        setQrLecture(l);
       }
       load();
     } catch (ex) { setErr(ex.message); }
@@ -789,6 +796,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Scheduled' && <button className="btn small green" onClick={() => act(l, 'open')}>Open</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
+                    {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={() => { if (l.status === 'Open') setQrLecture(l); else if (window.confirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open'); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
@@ -808,6 +816,15 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           </div>
         </div>
       ))}
+      {qrLecture && (
+        <Modal title={`Generate QR — ${subjectLabel(qrLecture)}`} onClose={() => setQrLecture(null)}>
+          <p className="muted" style={{ marginTop: 0 }}>Digital Check-in is open for this lecture. Students who cannot Check In can scan this QR code — it refreshes every 10 seconds.</p>
+          <Suspense fallback={<p className="muted">Generating QR code…</p>}>
+            <LectureQrPanel lectureId={qrLecture.id} />
+          </Suspense>
+          <button type="button" className="btn ghost" onClick={() => setQrLecture(null)}>Hide QR</button>
+        </Modal>
+      )}
       {rows && rows.length > 0 && (
         <PaginationControls page={lecPage} totalPages={Math.max(1, Math.ceil(lecTotal / lecPageSize))} total={lecTotal}
           pageSize={lecPageSize} onPage={setLecPage} onPageSize={setLecPageSize} label="lectures"

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, departmentShort } from '../api.js';
 import { COLLEGE_BUILDING } from '../assets/collegeBuilding.js';
 
 /* ------------------------------------------------------------------ */

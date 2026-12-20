@@ -456,7 +456,7 @@ export function LectureQrPanel({ lectureId }) {
   const frac = Math.min(1, Math.max(0, secLeft / (windowSec || 10)));
   return (
     <div style={{ textAlign: 'center', margin: '14px 0' }}>
-      <h4 style={{ margin: '0 0 4px' }}><span className="dash-ic">{I.qr(18)}</span> Attendance QR — refreshes every {windowSec} seconds</h4>
+      <h4 style={{ margin: '0 0 4px' }}><span className="dash-ic">{I.qr(18)}</span> Generate QR — refreshes every {windowSec} seconds</h4>
       <p className="muted" style={{ margin: '0 0 6px' }}>
         Students who cannot Check In: open RollSync → <b>Scan Attendance QR</b> and scan this code.
         New code in <b>{secLeft}s</b> — a photo of it cannot be reused.
