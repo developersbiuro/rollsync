@@ -636,7 +636,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
     } catch (ex) { setErr(ex.message); }
   }
 
-  async function act(l, action) {
+  async function act(l, action, opts = {}) {
     setErr(''); setMsg('');
     try {
       if (action === 'open') {
@@ -653,7 +653,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         setMsg(aa.geofenceConfigured
           ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
           : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Location is not usable on this device — use Digital Check-in below → Use my phone to set it from your phone, or students will wait for confirmation.`);
-        setQrLecture(l);
+        if (opts.fromGenerateQr) setQrLecture(l); /* owner: QR sirf Generate QR press par */
       } else if (action === 'close') {
         try {
           await api.post(`/api/lectures/${l.id}/close`, {});
@@ -681,7 +681,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         setMsg(aa.geofenceConfigured
           ? `Lecture reopened: ${l.subject} (${l.date}) with a fresh GPS session. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''}`
           : `Lecture reopened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
-        setQrLecture(l);
+        if (opts.fromGenerateQr) setQrLecture(l);
       }
       load();
     } catch (ex) { setErr(ex.message); }
@@ -796,7 +796,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Scheduled' && <button className="btn small green" onClick={() => act(l, 'open')}>Open</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
-                    {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={() => { if (l.status === 'Open') setQrLecture(l); else if (window.confirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open'); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
+                    {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={() => { if (l.status === 'Open') setQrLecture(l); else if (window.confirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open', { fromGenerateQr: true }); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
                     {l.status === 'Open' && <button className="btn small red" onClick={() => act(l, 'close')}>Close</button>}
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
