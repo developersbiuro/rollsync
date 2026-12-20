@@ -10,8 +10,11 @@ FirebaseMessagingService + `RollSyncApp.getPushToken()` bridge.
    RollSync project — if new, use its service account below).
 2. Add three Android apps: `com.rollsync.teacher`,
    `com.rollsync.student`, `com.rollsync.admin`.
-3. Download `google-services.json` and give it to Muse to rebuild
-   the three APKs (placeholder file in build dirs must be replaced).
+3. DONE 2026-12-20: owner uploaded `google-services.json`
+   (malac.admin + malac.app + rollsync.teacher clients); Teacher
+   build uses it byte-exact, Student/Admin builds append their
+   registered client IDs. APKs rebuilt and shipped: Teacher
+   v1.0.3 code 4, Student v1.0.5 code 6, Admin v1.0.2 code 3.
 4. Project settings → Service accounts → Generate new private key.
 5. Vercel project `qattend` → Settings → Environment Variables →
    `FIREBASE_SERVICE_ACCOUNT_JSON` = the whole JSON (or base64 of
