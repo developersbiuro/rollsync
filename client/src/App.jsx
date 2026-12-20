@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api.js';
+import { api, registerPushToken } from './api.js';
 import Login from './components/Login.jsx';
 import AppVersionLine, { isInstalledApp, isStudentApp, isTeacherApp, isAdminApp } from './components/AppVersionLine.jsx';
 import InstallPrompt from './components/InstallPrompt.jsx';
@@ -221,6 +221,7 @@ export default function App() {
   }, []);
   /* Perf: reload renders instantly from the persisted bootstrap
      cache; the refresh below revalidates in the background. */
+  useEffect(() => { if (session) registerPushToken(); }, [session]);
   const [data, setData] = useState(() => api.peek('/api/bootstrap') || { students: [], teachers: [], subjects: [] });
   const [nav, setNav] = useState({ tab: 'dashboard', preset: null });
   const [drawer, setDrawer] = useState(false);

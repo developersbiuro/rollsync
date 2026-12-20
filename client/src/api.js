@@ -441,3 +441,30 @@ export function downloadCsv(filename, rows) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/* Real push (FCM): native APK exposes RollSyncApp.getPushToken().
+   Register it against the logged-in actor; retry a few times
+   because Firebase may deliver the token after first paint. */
+let pushRegisteredFor = null;
+export function registerPushToken() {
+  try {
+    if (!isAppClient()) return;
+    const bridge = window.RollSyncApp;
+    if (!bridge || typeof bridge.getPushToken !== 'function') return;
+    const sess = storedSession();
+    if (!sess || !sess.token) return;
+    let tries = 0;
+    const attempt = () => {
+      tries += 1;
+      let token = '';
+      try { token = bridge.getPushToken() || ''; } catch { token = ''; }
+      if (token && pushRegisteredFor !== token) {
+        pushRegisteredFor = token;
+        api.post('/api/push/register', { token, app: appKind() }).catch(() => { pushRegisteredFor = null; });
+      } else if (!token && tries < 6) {
+        setTimeout(attempt, 5000);
+      }
+    };
+    attempt();
+  } catch { /* push is best-effort */ }
+}

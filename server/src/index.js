@@ -14,6 +14,7 @@ const mailer = require('./mailer');
 const passwordReset = require('./passwordReset');
 const stats = require('./stats');
 const whatsapp = require('./whatsapp');
+const pushLib = require('./push');
 const { canonicalPkPhone, PHONE_ERROR } = require('./phone');
 const exportLib = require('./exports');
 /* Phase A security: demo-login flag, cookie+CSRF browser sessions,
@@ -10703,6 +10704,14 @@ app.post('/api/digital-attendance/sessions/:id/centre-pairing', ah(async (req, r
     title: 'Set lecture location from this phone',
     message: `${session.subject} lecture is open on another device. Tap to set its location from this phone (works for 10 minutes).`,
     relatedId: session.id, expiresAt: pairing.expiresAt });
+  /* Real FCM push to the opener teacher's phone only (app closed
+     too). Tap opens the Teacher app at the confirm-location card.
+     No pairing code in the push — same-teacher login redeems. */
+  pushToUser(session.teacherId, 'teacher', {
+    title: 'Set lecture location from this phone',
+    body: `${session.subject} lecture is open on another device. Tap to set its location from this phone.`,
+    data: { type: 'centre-pairing', url: '/teacher?setLocation=pending' },
+  });
   store.persist();
   res.json({ ok: true, pairingId: pairing.id, code, expiresAt: pairing.expiresAt, sessionId: session.id,
     qrPayload: `rollsync-centre:v1:${session.id}:${code}`,
@@ -12940,6 +12949,48 @@ app.get('/api/notifications', (req, res) => {
 app.get('/api/notifications/unread-count', (req, res) => {
   const unread = notificationsList().filter((n) => n.userId === req.actor.id && n.userRole === req.actor.role && !n.read && !n.archivedAt && notificationVisible(n)).length;
   res.json({ ok: true, unread });
+});
+
+/* ---- Real push (FCM) device tokens — owner 2026-12-20 ----
+   APK registers its FCM token after login; token is bound to the
+   logged-in actor only. Push sends go to that user's devices. */
+function pushTokensList() {
+  if (!Array.isArray(db().pushTokens)) db().pushTokens = [];
+  return db().pushTokens;
+}
+function pushToUser(userId, userRole, payload) {
+  const rows = pushTokensList().filter((t) => t.userId === userId && t.userRole === userRole && t.active !== false);
+  if (!rows.length) return;
+  pushLib.sendPush(rows.map((t) => t.token), payload).then(({ dead }) => {
+    if (dead && dead.length) {
+      pushTokensList().forEach((t) => { if (dead.includes(t.token)) t.active = false; });
+      store.persist();
+    }
+  }).catch(() => {});
+}
+app.post('/api/push/register', (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  const appName = ['teacher', 'student', 'admin', 'staff'].includes((req.body || {}).app) ? req.body.app : 'staff';
+  if (!token || token.length < 20 || token.length > 4096)
+    return res.status(400).json({ ok: false, error: 'A valid push token is required.' });
+  const list = pushTokensList();
+  const existing = list.find((t) => t.token === token);
+  if (existing) {
+    existing.userId = req.actor.id; existing.userRole = req.actor.role;
+    existing.app = appName; existing.active = true; existing.updatedAt = new Date().toISOString();
+  } else {
+    list.push({ token, userId: req.actor.id, userRole: req.actor.role, app: appName,
+      active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    if (list.length > 5000) db().pushTokens = list.slice(-5000);
+  }
+  store.persist();
+  res.json({ ok: true, pushConfigured: pushLib.pushConfigured() });
+});
+app.post('/api/push/unregister', (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  pushTokensList().forEach((t) => { if (t.token === token && t.userId === req.actor.id) t.active = false; });
+  store.persist();
+  res.json({ ok: true });
 });
 
 app.post('/api/notifications/:id/read', (req, res) => {
