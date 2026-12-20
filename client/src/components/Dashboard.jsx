@@ -119,7 +119,7 @@ export function Hero({ heading, showReports, goTo }) {
         <p className="mb-4 text-[15px] text-[#D7E2EE]">Smart Attendance. Better Management.</p>
         {showReports && <button className="w-fit rounded-full border border-[#F0B23E] bg-[#F0B23E] px-5 py-2.5 text-sm font-bold text-[#231a04] hover:bg-[#FFC65C]" onClick={() => goTo && goTo('reports')}>View Reports</button>}
       </div>
-      <div className="absolute inset-y-0 right-0 hidden w-[42%] border-l-4 border-[#F0B23E] sm:block" aria-hidden="true">
+      <div className="hero-photo absolute inset-y-0 right-0 hidden w-[42%] border-l-4 border-[#F0B23E] sm:block" aria-hidden="true">
         <img src={COLLEGE_BUILDING} alt="" className="block h-full w-full object-cover" />
       </div>
     </div>

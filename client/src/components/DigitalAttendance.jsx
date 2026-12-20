@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
 import { deviceKeyPair } from '../deviceKey.js';
+import { isPhoneClass } from '../device.js';
 /* Rotating attendance QR shown alongside the open-lecture Check-in
    monitor (owner 2026-12-17) — lazy so the QR code stays out of the
    student chunk. */
@@ -66,7 +67,9 @@ function validFix(pos) {
     capturedAt: new Date(ts).toISOString(),
     /* Server refuses a desktop/laptop fix as the GPS centre —
        Wi-Fi/IP location can be kilometres wrong. */
-    deviceType: /Android|iPhone|iPad|Mobile|RollSync/i.test(navigator.userAgent || '') ? 'phone' : 'desktop',
+    /* Touch + small screen counts as phone even in Chrome
+       Desktop-site mode (desktop UA) — owner 2026-12-20. */
+    deviceType: isPhoneClass() ? 'phone' : 'desktop',
   };
 }
 export function captureForegroundLocationDetailed() {

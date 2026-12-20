@@ -27,6 +27,10 @@ function rollsyncPwa() {
       emit('robots.txt', 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /teacher\nDisallow: /login\nDisallow: /api/\n\nSitemap: https://rollsync.malac.pp.ua/sitemap.xml\n');
       emit('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ['/','/about','/features','/how-it-works','/contact','/privacy','/terms','/download'].map(u=>'<url><loc>https://rollsync.malac.pp.ua'+u+'</loc><changefreq>weekly</changefreq></url>').join('') + '</urlset>\n');
       emit('582d25be5af5a416ff3bfa7f1d044d74.txt', '582d25be5af5a416ff3bfa7f1d044d74');
+      /* Android App Links (owner 2026-12-20): /teacher, /admin and
+         /download links open the installed Teacher/Admin/Student app
+         directly; without the app they stay on the web page. */
+      emit('.well-known/assetlinks.json', JSON.stringify(['com.rollsync.teacher','com.rollsync.admin','com.rollsync.student','com.rollsync.app'].map(package_name => ({ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name, sha256_cert_fingerprints: ['EA:64:09:40:8E:EA:D4:9E:24:56:64:70:D1:4B:D2:6F:2F:41:C2:2C:25:5A:B2:C5:86:E8:1B:8B:5C:E7:21:E3'] } })), null, 2));
       emit('manifest.webmanifest', JSON.stringify(PWA_MANIFEST, null, 2));
       emit('sw.js', serviceWorkerSource(buildId));
       emit('icons/icon-192.png', Buffer.from(PWA_ICONS.icon192, 'base64'));
