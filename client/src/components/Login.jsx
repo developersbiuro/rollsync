@@ -406,7 +406,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           </a>
         )}
         {!isInstalledApp() && (entrance === 'teacher' || entrance === 'admin') && (
-          <a className="login-download-btn" href={entrance === 'admin' ? '/RollSync-Admin-Setup-1.0.1.exe' : '/RollSync-Teacher-Setup-1.0.1.exe'} download={entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.1.exe' : 'RollSync-Teacher-Setup-1.0.1.exe'}>
+          <a className="login-download-btn" href={entrance === 'admin' ? '/RollSync-Admin-Setup-1.0.2.exe' : '/RollSync-Teacher-Setup-1.0.2.exe'} download={entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.2.exe' : 'RollSync-Teacher-Setup-1.0.2.exe'}>
             <span className="login-download-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
             </span>
