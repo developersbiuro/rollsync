@@ -31,7 +31,7 @@ const DL_HOSTS = [
   'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com',
 ];
 function DesktopDownloadButton({ entrance }) {
-  const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.2.exe' : 'RollSync-Teacher-Setup-1.0.2.exe';
+  const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.3.exe' : 'RollSync-Teacher-Setup-1.0.3.exe';
   const [label, setLabel] = useState('');
   const [busyDl, setBusyDl] = useState(false);
   async function start(e) {
