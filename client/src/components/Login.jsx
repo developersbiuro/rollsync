@@ -16,6 +16,72 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
+/* Owner 2026-12-22: single-connection download crawled at 80 KB/s on his
+   net while the server serves ~2 MB/s. Fetch the desktop .exe in parallel
+   Range chunks (8 connections, per-chunk retry) and save the assembled
+   file; any failure falls back to the plain direct download. */
+function DesktopDownloadButton({ entrance }) {
+  const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.2.exe' : 'RollSync-Teacher-Setup-1.0.2.exe';
+  const [label, setLabel] = useState('');
+  const [busyDl, setBusyDl] = useState(false);
+  async function start(e) {
+    e.preventDefault();
+    if (busyDl) return;
+    setBusyDl(true);
+    const t0 = Date.now();
+    try {
+      const head = await fetch('/' + file, { headers: { Range: 'bytes=0-0' } });
+      const total = Number((head.headers.get('content-range') || '').split('/')[1]);
+      if (!head.ok || !total) throw new Error('range unsupported');
+      const CHUNK = 2 * 1024 * 1024;
+      const count = Math.ceil(total / CHUNK);
+      const parts = new Array(count);
+      let next = 0; let doneBytes = 0;
+      async function worker() {
+        while (next < count) {
+          const i = next++;
+          const startB = i * CHUNK; const endB = Math.min(total, startB + CHUNK) - 1;
+          let lastErr;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const r = await fetch('/' + file, { headers: { Range: `bytes=${startB}-${endB}` } });
+              if (r.status !== 206) throw new Error('range ' + r.status);
+              parts[i] = await r.arrayBuffer();
+              lastErr = null; break;
+            } catch (err) { lastErr = err; await new Promise((res) => setTimeout(res, 800 * (attempt + 1))); }
+          }
+          if (lastErr) throw lastErr;
+          doneBytes += parts[i].byteLength;
+          const mbps = doneBytes / 1048576 / Math.max(1, (Date.now() - t0) / 1000);
+          setLabel(`Downloading… ${Math.round(doneBytes / total * 100)}% · ${mbps.toFixed(1)} MB/s — keep this tab open`);
+        }
+      }
+      await Promise.all(Array.from({ length: 8 }, worker));
+      const blob = new Blob(parts, { type: 'application/x-msdownload' });
+      if (blob.size !== total) throw new Error('size mismatch');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = file;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      setLabel('Download complete — check your Downloads folder');
+    } catch {
+      setLabel('Fast download failed — starting normal download…');
+      window.location.href = '/' + file;
+    } finally { setBusyDl(false); }
+  }
+  return (
+    <a className="login-download-btn" href={'/' + file} download={file} onClick={start} aria-disabled={busyDl}>
+      <span className="login-download-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      </span>
+      <span className="login-download-text">
+        <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
+        <span className="login-download-sub">{label || (entrance === 'admin' ? 'Windows .exe · 75.5 MB · fast download · Admin/HOD login only' : 'Windows .exe · 75.5 MB · fast download · teacher login only')}</span>
+      </span>
+    </a>
+  );
+}
+
 export default function Login({ onLogin, notice, allowedModes, entrance }) {
   const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'admin'];
   const [mode, setMode] = useState(modes[0]);
@@ -406,15 +472,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           </a>
         )}
         {!isInstalledApp() && (entrance === 'teacher' || entrance === 'admin') && (
-          <a className="login-download-btn" href={entrance === 'admin' ? '/RollSync-Admin-Setup-1.0.2.exe' : '/RollSync-Teacher-Setup-1.0.2.exe'} download={entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.2.exe' : 'RollSync-Teacher-Setup-1.0.2.exe'}>
-            <span className="login-download-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-            </span>
-            <span className="login-download-text">
-              <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
-              <span className="login-download-sub">{entrance === 'admin' ? 'Windows .exe · 75.5 MB · Admin/HOD login only' : 'Windows .exe · 75.5 MB · teacher login only'}</span>
-            </span>
-          </a>
+          <DesktopDownloadButton entrance={entrance} />
         )}
 
         {demoLogins && (
