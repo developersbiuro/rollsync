@@ -16,10 +16,20 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
-/* Owner 2026-12-22: single-connection download crawled at 80 KB/s on his
-   net while the server serves ~2 MB/s. Fetch the desktop .exe in parallel
-   Range chunks (8 connections, per-chunk retry) and save the assembled
-   file; any failure falls back to the plain direct download. */
+/* Owner 2026-12-22: single-connection download crawled at 80 KB/s, then
+   3.2 KB/s, on his net while the server serves ~2 MB/s. Parallel fetch
+   on ONE hostname still shares one HTTP/2 connection, so chunks are
+   fetched round-robin from FOUR hostnames serving the same Vercel Blob
+   file (each hostname = its own connection pool/edge route), 1 MB
+   chunks, 16 workers, per-chunk retry on the next host. No silent
+   fallback to the slow direct download — that is what put a 6-hour
+   Chrome download on his screen; failure shows a retry message. */
+const DL_HOSTS = [
+  '',
+  'https://qattend.vercel.app',
+  'https://qattend.malac.pp.ua',
+  'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com',
+];
 function DesktopDownloadButton({ entrance }) {
   const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.2.exe' : 'RollSync-Teacher-Setup-1.0.2.exe';
   const [label, setLabel] = useState('');
@@ -28,12 +38,13 @@ function DesktopDownloadButton({ entrance }) {
     e.preventDefault();
     if (busyDl) return;
     setBusyDl(true);
+    setLabel('Fast download starting…');
     const t0 = Date.now();
     try {
-      const head = await fetch('/' + file, { headers: { Range: 'bytes=0-0' } });
+      const head = await fetch('/' + file, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
       const total = Number((head.headers.get('content-range') || '').split('/')[1]);
       if (!head.ok || !total) throw new Error('range unsupported');
-      const CHUNK = 2 * 1024 * 1024;
+      const CHUNK = 1024 * 1024;
       const count = Math.ceil(total / CHUNK);
       const parts = new Array(count);
       let next = 0; let doneBytes = 0;
@@ -41,14 +52,18 @@ function DesktopDownloadButton({ entrance }) {
         while (next < count) {
           const i = next++;
           const startB = i * CHUNK; const endB = Math.min(total, startB + CHUNK) - 1;
+          const want = endB - startB + 1;
           let lastErr;
-          for (let attempt = 0; attempt < 4; attempt++) {
+          for (let attempt = 0; attempt < 6; attempt++) {
             try {
-              const r = await fetch('/' + file, { headers: { Range: `bytes=${startB}-${endB}` } });
+              const host = DL_HOSTS[(i + attempt) % DL_HOSTS.length];
+              const r = await fetch(host + '/' + file, { headers: { Range: `bytes=${startB}-${endB}` }, cache: 'no-store' });
               if (r.status !== 206) throw new Error('range ' + r.status);
-              parts[i] = await r.arrayBuffer();
+              const buf = await r.arrayBuffer();
+              if (buf.byteLength !== want) throw new Error('short chunk');
+              parts[i] = buf;
               lastErr = null; break;
-            } catch (err) { lastErr = err; await new Promise((res) => setTimeout(res, 800 * (attempt + 1))); }
+            } catch (err) { lastErr = err; await new Promise((res) => setTimeout(res, 600 * (attempt + 1))); }
           }
           if (lastErr) throw lastErr;
           doneBytes += parts[i].byteLength;
@@ -56,7 +71,7 @@ function DesktopDownloadButton({ entrance }) {
           setLabel(`Downloading… ${Math.round(doneBytes / total * 100)}% · ${mbps.toFixed(1)} MB/s — keep this tab open`);
         }
       }
-      await Promise.all(Array.from({ length: 8 }, worker));
+      await Promise.all(Array.from({ length: 16 }, worker));
       const blob = new Blob(parts, { type: 'application/x-msdownload' });
       if (blob.size !== total) throw new Error('size mismatch');
       const a = document.createElement('a');
@@ -65,8 +80,7 @@ function DesktopDownloadButton({ entrance }) {
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       setLabel('Download complete — check your Downloads folder');
     } catch {
-      setLabel('Fast download failed — starting normal download…');
-      window.location.href = '/' + file;
+      setLabel('Fast download stopped — tap again to retry');
     } finally { setBusyDl(false); }
   }
   return (
@@ -76,7 +90,7 @@ function DesktopDownloadButton({ entrance }) {
       </span>
       <span className="login-download-text">
         <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
-        <span className="login-download-sub">{label || (entrance === 'admin' ? 'Windows .exe · 75.5 MB · fast download · Admin/HOD login only' : 'Windows .exe · 75.5 MB · fast download · teacher login only')}</span>
+        <span className="login-download-sub">{label || (entrance === 'admin' ? 'Windows .exe · 72.0 MB · fast download · Admin/HOD login only' : 'Windows .exe · 72.0 MB · fast download · teacher login only')}</span>
       </span>
     </a>
   );

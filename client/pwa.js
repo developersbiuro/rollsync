@@ -84,6 +84,11 @@ self.addEventListener('fetch', (event) => {
   /* API + auth: network-only, never cached. Attendance, sessions and
      every record always come from the live server. */
   if (url.pathname.startsWith('/api/')) return;
+  /* Downloads (.exe/.apk/.zip) and Range requests: network-only.
+     The fast desktop download fetches Range chunks; routing them
+     through the shell cache can serve a stale/short copy and
+     cache.put rejects 206 responses (owner 2026-12-22). */
+  if (req.headers.has('range') || /\\.(exe|apk|zip)$/i.test(url.pathname)) return;
 
   /* Page loads: fresh HTML first (new deploys show immediately),
      cached shell only when the network is gone. */
