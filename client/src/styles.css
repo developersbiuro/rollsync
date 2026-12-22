@@ -2108,3 +2108,20 @@ html.phone-layout .btn,html.phone-layout button,html.phone-layout .iconbtn,html.
 html.phone-layout .iconbtn{width:44px;height:44px}
 @media print{html.phone-layout .bottom-nav{display:none!important}}
 html.phone-layout .hero-photo{display:none!important}
+
+/* DESKTOP LOGIN FIT 2026-12-22 — owner screenshot: Teacher desktop
+   app login was zoomed ~4x (device.js phone-class bug, fixed there);
+   at normal zoom the card was still 832px tall, scrolling on a
+   1366x768 laptop. On short desktop windows compact the card so the
+   whole login fits without scrolling. Phones untouched. */
+@media (min-width:761px) and (max-height:880px){
+  .login-wrap{padding:10px}
+  .login-card{padding:13px 22px}
+  .login-card .logo{margin-bottom:8px;padding:4px 0}
+  .login-card .logo .brand-logo{width:148px}
+  .login-notice{padding:7px 10px;margin:7px 0;font-size:13px}
+  .login-card label{margin:8px 0 3px}
+  .demo-box{margin-top:8px;padding:6px 10px;font-size:12px;line-height:1.4}
+  .login-card .tabs{margin:2px 0}
+  .login-card .btn.amber{padding:9px 16px}
+}

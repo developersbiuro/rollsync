@@ -9,7 +9,14 @@
 export function isPhoneClass() {
   try {
     const ua = navigator.userAgent || '';
-    if (/Android|iPhone|iPad|iPod|Mobile|RollSync/i.test(ua)) return true;
+    /* The Windows desktop app (Electron, "RollSyncDesktop/x.y.z") is a
+       real desktop: never phone-class. The old bare /RollSync/ match
+       caught it too, so applyPhoneLayout zoomed the whole app ~4x on
+       a laptop (owner screenshot 2026-12-22: login fields filled the
+       maximized window) and DigitalAttendance called the laptop fix
+       a phone fix. Only the Android app suffixes are phone-class. */
+    if (/RollSyncDesktop\//i.test(ua)) return false;
+    if (/Android|iPhone|iPad|iPod|Mobile|RollSync(?:App|Student|Teacher|Admin)\//i.test(ua)) return true;
     if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
     const touch = (navigator.maxTouchPoints || 0) > 0;
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
