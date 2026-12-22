@@ -9,13 +9,21 @@
 export function isPhoneClass() {
   try {
     const ua = navigator.userAgent || '';
-    /* The Windows desktop app (Electron, "RollSyncDesktop/x.y.z") is a
-       real desktop: never phone-class. The old bare /RollSync/ match
-       caught it too, so applyPhoneLayout zoomed the whole app ~4x on
-       a laptop (owner screenshot 2026-12-22: login fields filled the
-       maximized window) and DigitalAttendance called the laptop fix
-       a phone fix. Only the Android app suffixes are phone-class. */
+    /* The Windows desktop apps are real desktops: never phone-class,
+       whatever touch/DPR/window size the laptop reports. The all-role
+       exe sends "RollSyncDesktop/x.y.z", but the role-locked Teacher
+       and Admin exes send "RollSyncTeacher/x.y.z" / "RollSyncAdmin/x.y.z"
+       — the SAME tokens as their Android APKs, so the token alone
+       cannot tell exe from APK. The Electron shell is the tell: its
+       UA carries "Electron/<ver>" on "Windows NT", while the APK
+       WebView UA carries "Android ... Mobile". A 2026-12-22 fix that
+       only exempted RollSyncDesktop therefore never reached the
+       Teacher exe and the login stayed zoomed ~3.7x on the owner's
+       laptop (second screenshot same day). Exempt every Electron /
+       Windows-desktop UA before any phone rule below can fire. */
+    if (/Electron\//i.test(ua)) return false;
     if (/RollSyncDesktop\//i.test(ua)) return false;
+    if (/Windows NT|Macintosh/i.test(ua) && /RollSync(?:Teacher|Admin|App|Student)\//i.test(ua)) return false;
     if (/Android|iPhone|iPad|iPod|Mobile|RollSync(?:App|Student|Teacher|Admin)\//i.test(ua)) return true;
     if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
     const touch = (navigator.maxTouchPoints || 0) > 0;
@@ -31,7 +39,13 @@ export function isPhoneClass() {
    viewport lays out at phone width instead of tiny squeezed text. */
 export function applyPhoneLayout() {
   try {
-    if (!isPhoneClass()) return;
+    if (!isPhoneClass()) {
+      /* Desktop: actively clear any phone zoom/class so a stale
+         application in this document can never linger. */
+      document.documentElement.classList.remove('phone-layout');
+      document.documentElement.style.zoom = '';
+      return;
+    }
     document.documentElement.classList.add('phone-layout');
     const applyZoom = () => {
       const w = window.innerWidth || 0;
