@@ -9,6 +9,7 @@ import { ROLLSYNC_STUDENT_APK_BASE64 } from './studentApkAsset.js';
 import { ROLLSYNC_TEACHER_APK_BASE64 } from './teacherApkAsset.js';
 import { ROLLSYNC_ADMIN_APK_BASE64 } from './adminApkAsset.js';
 import { FAVICONS } from './faviconIcons.js';
+import { ROLE_ICONS } from './roleIcons.js';
 
 /* PWA emit: manifest, service worker and icons are generated at build
    time from text sources (pwa.js + pwaIcons.js base64) so the repo
@@ -44,6 +45,15 @@ function rollsyncPwa() {
       emit('favicon-v5-32.png', Buffer.from(FAVICONS.png32, 'base64'));
       emit('favicon-v5-48.png', Buffer.from(FAVICONS.png48, 'base64'));
       emit('favicon.ico', Buffer.from(FAVICONS.ico, 'base64'));
+      /* Role favicons (owner 2026-12-22): same emblem on white with a
+         small badge — Admin navy A, Teacher teal T, Student gold S.
+         main.jsx swaps them in on /admin, /teacher and /download. */
+      for (const role of ['admin', 'teacher', 'student']) {
+        emit(`favicon-${role}-32.png`, Buffer.from(ROLE_ICONS[role].png32, 'base64'));
+        emit(`favicon-${role}-48.png`, Buffer.from(ROLE_ICONS[role].png48, 'base64'));
+        emit(`icons/icon-${role}-180.png`, Buffer.from(ROLE_ICONS[role].png180, 'base64'));
+        emit(`icons/icon-${role}-192.png`, Buffer.from(ROLE_ICONS[role].png192, 'base64'));
+      }
       /* Android APK (signed, com.rollsync.app) — served at /RollSync.apk
          so the /download page button downloads it directly. */
       emit('RollSync.apk', Buffer.from(ROLLSYNC_APK_BASE64, 'base64'));

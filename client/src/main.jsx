@@ -8,6 +8,29 @@ import { applyPhoneLayout } from './device.js';
 /* Phone in Desktop-site mode still gets the phone layout. */
 applyPhoneLayout();
 
+/* Role favicon (owner 2026-12-22): same emblem on white, small badge
+   differs per role — Admin navy A, Teacher teal T, Student gold S.
+   Chosen by entrance route or installed-app UA; public pages keep
+   the plain emblem. */
+try {
+  const p = window.location.pathname;
+  const ua = navigator.userAgent || '';
+  const role = p.startsWith('/admin') || /RollSyncAdmin/.test(ua) ? 'admin'
+    : p.startsWith('/teacher') || p.startsWith('/login') || /RollSyncTeacher/.test(ua) ? 'teacher'
+    : p.startsWith('/download') || /RollSyncStudent/.test(ua) ? 'student' : null;
+  if (role) {
+    document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((l) => l.remove());
+    for (const size of [32, 48]) {
+      const l = document.createElement('link');
+      l.rel = 'icon'; l.type = 'image/png'; l.sizes = `${size}x${size}`;
+      l.href = `/favicon-${role}-${size}.png`;
+      document.head.appendChild(l);
+    }
+    const apple = document.querySelector('link[rel="apple-touch-icon"]');
+    if (apple) apple.href = `/icons/icon-${role}-180.png`;
+  }
+} catch { /* favicon is cosmetic */ }
+
 /* PWA install prompt can fire before React mounts — capture it early
    and hand it to the InstallPrompt banner via a window slot + event. */
 /* Pairing link (owner 2026-12-20): /teacher?setLocation=123456 sent by
