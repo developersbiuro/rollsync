@@ -403,6 +403,11 @@ test('login perf: parallel auth writes keep session, throttle and dashboard beha
   const home = await req('GET', '/api/dashboard/home', { token: ok.token });
   assert.equal(home.status, 200);
   assert.ok(home.json.overview && home.json.overview.counts, 'dashboard payload intact');
+  // Chart axis shows the real range: full Mon-Sat week + full month,
+  // empty days present with pct null (never stretched/filtered away).
+  assert.equal(home.json.series.week.length, 6, 'week series is Mon-Sat');
+  assert.ok(home.json.series.month.length >= 28, 'month series covers the whole month');
+  assert.ok(home.json.series.month.every((d) => d.marked > 0 || d.pct === null), 'empty days have pct null');
   const teacherHome = await req('GET', '/api/dashboard/home', { token: tokens.t101 });
   assert.equal(teacherHome.status, 200, 'teacher dashboard (parallel TA load) intact');
   // Logout still invalidates immediately.

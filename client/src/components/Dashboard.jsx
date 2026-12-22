@@ -47,16 +47,17 @@ export function weekDates() {
   const now = new Date();
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   const out = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) { /* Mon-Sat college week */
     const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    if (d <= now) out.push(fmtDate(d));
+    out.push(fmtDate(d));
   }
   return out;
 }
 export function monthDates() {
   const now = new Date();
   const out = [];
-  for (let day = 1; day <= now.getDate(); day++) out.push(fmtDate(new Date(now.getFullYear(), now.getMonth(), day)));
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  for (let day = 1; day <= daysInMonth; day++) out.push(fmtDate(new Date(now.getFullYear(), now.getMonth(), day)));
   return out;
 }
 
@@ -69,7 +70,7 @@ export const dayLabel = (dateStr) => {
 };
 
 /* Daily present-% series built from the real register endpoint.
-   Returns only days that actually have marked attendance. */
+   Empty days keep pct:null so the axis shows the real range. */
 export async function fetchDailySeries(dates, teacherId) {
   const rows = await Promise.all(dates.map(async (date) => {
     try {
@@ -83,7 +84,7 @@ export async function fetchDailySeries(dates, teacherId) {
       return { date, present, marked, pct: marked ? Math.round((present / marked) * 1000) / 10 : null, ...dayLabel(date) };
     } catch { return { date, present: 0, marked: 0, pct: null, ...dayLabel(date) }; }
   }));
-  return rows.filter((d) => d.marked > 0);
+  return rows; /* empty days stay blank on the real axis */
 }
 
 /* Lecture progress → status pill (lectures have no clock time in the
@@ -188,17 +189,34 @@ export function StatCard({ color, icon, label, value, delta }) {
 
 /* ------------------------------ Chart ------------------------------ */
 export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyText }) {
-  const W = 660; const H = 232; const PL = 46; const PR = 16; const PT = 30; const PB = 36;
+  const W = 660; const H = 232; const PL = 46; const PR = 16; const PT = 34; const PB = 36;
   const iw = W - PL - PR; const ih = H - PT - PB;
-  const pts = series.map((d, i) => ({
-    ...d,
-    x: PL + (series.length === 1 ? iw / 2 : (i * iw) / (series.length - 1)),
-    y: PT + ih - (d.pct / 100) * ih,
-  }));
-  const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const area = pts.length ? `${line} L${pts[pts.length - 1].x.toFixed(1)},${(PT + ih).toFixed(1)} L${pts[0].x.toFixed(1)},${(PT + ih).toFixed(1)} Z` : '';
+  const n = series.length;
+  const xAt = (i) => PL + (n <= 1 ? iw / 2 : (i * iw) / (n - 1));
+  const yAt = (pct) => PT + ih - (pct / 100) * ih;
+  const pts = series.map((d, i) => ({ ...d, i, x: xAt(i), y: d.pct == null ? null : yAt(d.pct) }))
+    .filter((d) => d.pct != null);
+  /* Line/area only between consecutive calendar days — a gap with no
+     marked attendance stays blank instead of implying data. */
+  const segments = [];
+  pts.forEach((pt) => {
+    const seg = segments[segments.length - 1];
+    if (seg && pt.i === seg[seg.length - 1].i + 1) seg.push(pt);
+    else segments.push([pt]);
+  });
+  const segLine = (seg) => seg.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
   const last = pts[pts.length - 1];
-  const labelEvery = pts.length > 10 ? Math.ceil(pts.length / 8) : 1;
+  /* Sparse x ticks that never crowd: at most ~7, always first + last. */
+  const step = n > 7 ? Math.ceil((n - 1) / 6) : 1;
+  let tickIdx = [];
+  for (let i = 0; i < n; i += step) tickIdx.push(i);
+  if (n > 1 && tickIdx[tickIdx.length - 1] !== n - 1) {
+    if (n - 1 - tickIdx[tickIdx.length - 1] < step * 0.6) tickIdx[tickIdx.length - 1] = n - 1;
+    else tickIdx.push(n - 1);
+  }
+  const anchorFor = (i) => (i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle');
+  const badgeX = last ? Math.min(Math.max(last.x - 26, PL), W - PR - 52) : 0;
+  const badgeY = last ? Math.max(last.y - 42, 2) : 0;
   return (
     <div className="card dash-card">
       <div className="dash-head">
@@ -213,9 +231,10 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
       </div>
       {pts.length === 0 && <p className="muted">{emptyText || 'No marked attendance in this range yet.'}</p>}
       {pts.length > 0 && (
+        <>
         <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily attendance percentage chart">
           {[0, 25, 50, 75, 100].map((g) => {
-            const y = PT + ih - (g / 100) * ih;
+            const y = yAt(g);
             return (
               <g key={g}>
                 <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#E3EAF2" strokeWidth="1" />
@@ -223,29 +242,39 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
               </g>
             );
           })}
-          <path d={area} fill="#17A398" fillOpacity="0.14" />
-          <path d={line} fill="none" stroke="#17A398" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-          {pts.map((p, i) => (
-            <g key={p.date}>
-              <circle cx={p.x} cy={p.y} r="4.5" fill="#fff" stroke="#17A398" strokeWidth="2.5" />
-              {(i % labelEvery === 0 || i === pts.length - 1) && (
-                <text x={p.x} y={p.y - 12} textAnchor="middle" fontSize="11" fontWeight="600" fill="#41546E">{p.pct}%</text>
+          {segments.filter((seg) => seg.length > 1).map((seg) => (
+            <path key={`a${seg[0].date}`} d={`${segLine(seg)} L${seg[seg.length - 1].x.toFixed(1)},${(PT + ih).toFixed(1)} L${seg[0].x.toFixed(1)},${(PT + ih).toFixed(1)} Z`} fill="#17A398" fillOpacity="0.14" />
+          ))}
+          {segments.filter((seg) => seg.length > 1).map((seg) => (
+            <path key={`l${seg[0].date}`} d={segLine(seg)} fill="none" stroke="#17A398" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          ))}
+          {pts.map((pt) => (
+            <g key={pt.date}>
+              <title>{`${pt.l1} ${pt.l2}: ${pt.pct}% (${pt.present}/${pt.marked} present)`}</title>
+              <circle cx={pt.x} cy={pt.y} r="4.5" fill="#fff" stroke="#17A398" strokeWidth="2.5" />
+              {pts.length <= 7 && pt !== last && (
+                <text x={pt.x < PL + 26 ? pt.x + 9 : pt.x} y={Math.max(pt.y - 12, 12)}
+                  textAnchor={pt.x < PL + 26 ? 'start' : 'middle'} fontSize="11" fontWeight="600" fill="#41546E">{pt.pct}%</text>
               )}
-              {(i % labelEvery === 0 || i === pts.length - 1) && (
-                <>
-                  <text x={p.x} y={H - 18} textAnchor="middle" fontSize="11.5" fontWeight="600" fill="#41546E">{p.l1}</text>
-                  <text x={p.x} y={H - 4} textAnchor="middle" fontSize="10.5" fill="#8496AC">{p.l2}</text>
-                </>
-              )}
+            </g>
+          ))}
+          {tickIdx.map((i) => (
+            <g key={series[i].date}>
+              <text x={xAt(i)} y={H - 18} textAnchor={anchorFor(i)} fontSize="11.5" fontWeight="600" fill="#41546E">{series[i].l1}</text>
+              <text x={xAt(i)} y={H - 4} textAnchor={anchorFor(i)} fontSize="10.5" fill="#8496AC">{series[i].l2}</text>
             </g>
           ))}
           {last && (
             <g>
-              <rect x={Math.min(Math.max(last.x - 26, PL), W - PR - 52)} y={Math.max(last.y - 40, 2)} width="52" height="22" rx="7" fill="#0E7C74" />
-              <text x={Math.min(Math.max(last.x, PL + 26), W - PR - 26)} y={Math.max(last.y - 25, 17)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">{last.pct}%</text>
+              <rect x={badgeX} y={badgeY} width="52" height="22" rx="7" fill="#0E7C74" />
+              <text x={badgeX + 26} y={badgeY + 15} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">{last.pct}%</text>
             </g>
           )}
         </svg>
+        <p className="muted" style={{ marginTop: 4, fontSize: 12.5 }}>
+          Attendance marked on {pts.length} {pts.length === 1 ? 'day' : 'days'} so far in this range. Days with no marked attendance are left blank.
+        </p>
+        </>
       )}
     </div>
   );

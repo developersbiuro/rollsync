@@ -11956,7 +11956,7 @@ app.get('/api/dashboard/home', ah(async (req, res) => {
     });
     absentToday = seen.size;
   }
-  /* Daily present-% series (week Mon-Fri + month-to-date), computed
+  /* Daily present-% series (full week Mon-Sat + full month), computed
      here from the same load — replaces one register request per day. */
   const lecturesByDate = new Map();
   data.lectures.forEach((l) => {
@@ -11972,18 +11972,19 @@ app.get('/api/dashboard/home', ah(async (req, res) => {
       });
     });
     return { date, present, marked, pct: marked ? Math.round((present / marked) * 1000) / 10 : null };
-  }).filter((d) => d.marked > 0);
+  }); /* keep empty/future days: chart axis must show the real range */
   const pad2 = (n) => String(n).padStart(2, '0');
   const fmt = (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
   const todayDate = new Date(`${today}T12:00:00Z`);
   const monday = new Date(todayDate); monday.setUTCDate(todayDate.getUTCDate() - ((todayDate.getUTCDay() + 6) % 7));
   const weekDates = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) { /* Mon-Sat college week, future days blank */
     const d = new Date(monday); d.setUTCDate(monday.getUTCDate() + i);
-    if (fmt(d) <= today) weekDates.push(fmt(d));
+    weekDates.push(fmt(d));
   }
   const monthDates = [];
-  for (let day = 1; day <= todayDate.getUTCDate(); day++) {
+  const daysInMonth = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 1, 0)).getUTCDate();
+  for (let day = 1; day <= daysInMonth; day++) {
     monthDates.push(fmt(new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth(), day))));
   }
   const role = req.actor.role;
