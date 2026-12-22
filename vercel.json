@@ -2,44 +2,35 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm --prefix client install && npm --prefix client run build",
   "outputDirectory": "client/dist",
-  "redirects": [
+  "rewrites": [
     {
       "source": "/RollSync-Setup.exe",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Setup.exe",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Setup.exe"
     },
     {
       "source": "/RollSync-Teacher-Setup.exe",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.2.exe",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.2.exe"
     },
     {
       "source": "/RollSync-Teacher-Setup-1.0.2.exe",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.2.exe",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.2.exe"
     },
     {
       "source": "/RollSync-Admin-Setup-1.0.2.exe",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.2.exe",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.2.exe"
     },
     {
       "source": "/RollSync-Admin-Setup.exe",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.2.exe",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.2.exe"
     },
     {
       "source": "/RollSync-Teacher-Setup-1.0.3.zip",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.3.zip",
-      "permanent": false
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.3.zip"
     },
     {
       "source": "/RollSync-Admin-Setup-1.0.3.zip",
-      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.3.zip",
-      "permanent": false
-    }
-  ],
-  "rewrites": [
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.3.zip"
+    },
     {
       "destination": "/api/index.js",
       "source": "/api/(.*)"
