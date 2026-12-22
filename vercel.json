@@ -27,6 +27,16 @@
       "source": "/RollSync-Admin-Setup.exe",
       "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.2.exe",
       "permanent": false
+    },
+    {
+      "source": "/RollSync-Teacher-Setup-1.0.3.zip",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.3.zip",
+      "permanent": false
+    },
+    {
+      "source": "/RollSync-Admin-Setup-1.0.3.zip",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.3.zip",
+      "permanent": false
     }
   ],
   "rewrites": [
