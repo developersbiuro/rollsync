@@ -8,10 +8,10 @@ import { applyPhoneLayout } from './device.js';
 /* Phone in Desktop-site mode still gets the phone layout. */
 applyPhoneLayout();
 
-/* Role favicon (owner 2026-12-22): same emblem on white, small badge
-   differs per role — Admin navy A, Teacher teal T, Student gold S.
-   Chosen by entrance route or installed-app UA; public pages keep
-   the plain emblem. */
+/* Role favicon (owner 2026-12-22, corrected same day): Admin =
+   emblem on white + navy A badge, Teacher = emblem on #0c2239,
+   Student = plain emblem on white. Chosen by entrance route or
+   installed-app UA; public pages keep the plain emblem. */
 try {
   const p = window.location.pathname;
   const ua = navigator.userAgent || '';
