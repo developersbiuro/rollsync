@@ -412,7 +412,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
             </span>
             <span className="login-download-text">
               <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
-              <span className="login-download-sub">{entrance === 'admin' ? 'Windows .exe · Admin/HOD login only' : 'Windows .exe · teacher login only'}</span>
+              <span className="login-download-sub">{entrance === 'admin' ? 'Windows .exe · 75.5 MB · Admin/HOD login only' : 'Windows .exe · 75.5 MB · teacher login only'}</span>
             </span>
           </a>
         )}
