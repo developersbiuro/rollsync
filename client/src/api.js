@@ -168,6 +168,8 @@ async function fetchWithTimeout(path, options = {}, ms = 25000) {
 }
 
 async function rawCall(path, options = {}) {
+  try { window.dispatchEvent(new Event('rollsync-api-start')); } catch { /* ignore */ }
+  try {
   const doFetch = () => fetchWithTimeout(path, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options.headers || {}) },
@@ -184,6 +186,9 @@ async function rawCall(path, options = {}) {
     throw err;
   }
   return data;
+  } finally {
+    try { window.dispatchEvent(new Event('rollsync-api-end')); } catch { /* ignore */ }
+  }
 }
 
 function fetchAndCache(path, key) {

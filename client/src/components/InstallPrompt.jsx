@@ -37,6 +37,7 @@ export default function InstallPrompt() {
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
@@ -78,13 +79,16 @@ export default function InstallPrompt() {
   }
 
   function applyUpdate() {
+    if (refreshing) return;
+    setRefreshing(true);
+    let reloaded = false;
+    const reloadOnce = () => { if (!reloaded) { reloaded = true; window.location.reload(); } };
+    navigator.serviceWorker?.addEventListener('controllerchange', reloadOnce, { once: true });
     const worker = window.__rollsyncUpdateWorker;
     if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
-    let reloaded = false;
-    navigator.serviceWorker?.addEventListener('controllerchange', () => {
-      if (!reloaded) { reloaded = true; window.location.reload(); }
-    });
-    setTimeout(() => { if (!reloaded) window.location.reload(); }, 1500);
+    /* One click must visibly work: if the worker was already active
+       (no controllerchange coming), reload promptly anyway. */
+    setTimeout(reloadOnce, worker ? 800 : 50);
   }
 
   const showInstall = !isInstalledApp() && !installed && !dismissed && (promptEvent || isIos());
@@ -99,7 +103,7 @@ export default function InstallPrompt() {
       {updateReady && (
         <div className="pwa-banner no-print" role="status">
           <span><strong>A new version is ready.</strong> Refresh to run the latest RollSync.</span>
-          <button type="button" className="btn small" onClick={applyUpdate}>Refresh</button>
+          <button type="button" className="btn small" onClick={applyUpdate} disabled={refreshing} aria-busy={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
           <button type="button" className="btn small ghost" onClick={() => setUpdateReady(false)} aria-label="Close">✕</button>
         </div>
       )}

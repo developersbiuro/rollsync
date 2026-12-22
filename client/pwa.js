@@ -49,7 +49,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
       .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
+      /* Do NOT skipWaiting here: the new worker must stay WAITING
+         so the Refresh banner's one click activates it and reloads
+         (owner 2026-12-22: Refresh felt broken / multi-click). */
   );
 });
 

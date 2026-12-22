@@ -35,14 +35,17 @@ window.addEventListener('appinstalled', () => {
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then((reg) => {
+      const announce = (worker) => {
+        if (!worker || !navigator.serviceWorker.controller) return;
+        window.__rollsyncUpdateWorker = worker;
+        window.dispatchEvent(new Event('rollsync-update-available'));
+      };
+      if (reg.waiting) announce(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const worker = reg.installing;
         if (!worker) return;
         worker.addEventListener('statechange', () => {
-          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-            window.__rollsyncUpdateWorker = worker;
-            window.dispatchEvent(new Event('rollsync-update-available'));
-          }
+          if (worker.state === 'installed') announce(worker);
         });
       });
     }).catch(() => { /* PWA is progressive enhancement; site works without it */ });
@@ -73,6 +76,34 @@ class ErrorBoundary extends React.Component {
     );
   }
 }
+
+/* Instant click feedback (owner 2026-12-22: buttons felt like they
+   needed 3-4 clicks). First click immediately shows pressed +
+   processing state and repeat clicks on the SAME button are ignored
+   briefly, so one click clearly processes. API activity keeps the
+   spinner until the request finishes. */
+(() => {
+  let lastBtn = null; let apiBusy = 0; let clearTimer = null; let clickAt = 0;
+  const clear = () => { if (lastBtn) { lastBtn.classList.remove('is-processing'); lastBtn.removeAttribute('aria-busy'); } };
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('button, .btn, [role="button"]');
+    if (!btn || btn.disabled) return;
+    const now = Date.now();
+    if (btn.dataset.rsLastClick && now - Number(btn.dataset.rsLastClick) < 700) {
+      e.preventDefault(); e.stopPropagation(); return;
+    }
+    btn.dataset.rsLastClick = String(now); clickAt = now; apiBusy = 0;
+    clear(); lastBtn = btn;
+    btn.classList.add('is-processing'); btn.setAttribute('aria-busy', 'true');
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => { if (!apiBusy) clear(); }, 900);
+  }, true);
+  window.addEventListener('rollsync-api-start', () => { if (Date.now() - clickAt < 1200 || apiBusy > 0) apiBusy += 1; });
+  window.addEventListener('rollsync-api-end', () => {
+    apiBusy = Math.max(0, apiBusy - 1);
+    if (!apiBusy) setTimeout(clear, 150);
+  });
+})();
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
