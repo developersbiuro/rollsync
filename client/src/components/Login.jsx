@@ -16,28 +16,6 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
-/* Owner 2026-12-23: download must appear in Chrome's download list
-   AND stay fast. A plain anchor to /__fast/<file> starts a normal
-   Chrome download (visible, pause/resume in chrome://downloads);
-   the service worker intercepts that URL and streams the file from
-   parallel Range chunks across four hostnames into the download.
-   Without the worker, the same URL rewrites to the Blob file on the
-   Vercel edge route (normal single-connection Chrome download). */
-function DesktopDownloadButton({ entrance }) {
-  const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.3.exe' : 'RollSync-Teacher-Setup-1.0.3.exe';
-  return (
-    <a className="login-download-btn" href={'/__fast/' + file} download={file}>
-      <span className="login-download-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      </span>
-      <span className="login-download-text">
-        <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
-        <span className="login-download-sub">{entrance === 'admin' ? 'Windows .exe · 72.0 MB · fast download · Admin/HOD login only' : 'Windows .exe · 72.0 MB · fast download · teacher login only'}</span>
-      </span>
-    </a>
-  );
-}
-
 export default function Login({ onLogin, notice, allowedModes, entrance }) {
   const modes = allowedModes && allowedModes.length ? allowedModes : ['teacher', 'admin'];
   const [mode, setMode] = useState(modes[0]);
@@ -415,21 +393,6 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           </div>
         )}
 
-        {/* Owner 2026-12-13: no download button inside the installed app */}
-        {!isInstalledApp() && (
-          <a className="login-download-btn" href={entrance === 'admin' ? '/RollSync-Admin.apk' : entrance === 'teacher' ? '/RollSync-Teacher.apk' : '/download'} download={entrance === 'admin' ? 'RollSync-Admin.apk' : entrance === 'teacher' ? 'RollSync-Teacher.apk' : undefined}>
-            <span className="login-download-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
-            </span>
-            <span className="login-download-text">
-              <span className="login-download-main">{entrance === 'admin' ? 'Download Admin / HOD App' : entrance === 'teacher' ? 'Download Teacher App' : 'Download RollSync App'}</span>
-              <span className="login-download-sub">{entrance === 'admin' ? 'Admin/HOD Android App · admin login only' : entrance === 'teacher' ? 'Teacher Android App · teacher login only' : 'Student Android App · Completely free'}</span>
-            </span>
-          </a>
-        )}
-        {!isInstalledApp() && (entrance === 'teacher' || entrance === 'admin') && (
-          <DesktopDownloadButton entrance={entrance} />
-        )}
 
         {demoLogins && (
         <div className="demo-box">

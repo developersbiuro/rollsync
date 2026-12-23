@@ -100,7 +100,7 @@ async function fastChunk(file, start, end, seed) {
       for (;;) {
         const read = await Promise.race([
           reader.read(),
-          new Promise((_, rej) => setTimeout(() => { ctrl.abort(); rej(new Error('chunk stalled')); }, 8000)),
+          new Promise((_, rej) => setTimeout(() => { ctrl.abort(); rej(new Error('chunk stalled')); }, 5000)),
         ]);
         if (read.done) break;
         parts.push(read.value); got += read.value.length;
@@ -127,7 +127,7 @@ async function fastDownloadResponse(req, file) {
     if (!m[1] && m[2]) { start = Math.max(0, total - parseInt(m[2], 10)); end = total - 1; }
     status = 206;
   }
-  const CHUNK = 1048576, WINDOW = 12;
+  const CHUNK = 1048576, WINDOW = 16;
   const count = Math.ceil((end - start + 1) / CHUNK);
   const pending = new Map();
   let nextStart = 0, nextSend = 0;

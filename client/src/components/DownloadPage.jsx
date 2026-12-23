@@ -140,7 +140,7 @@ export default function DownloadPage() {
                   <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download Student App</span>
                   <small>RollSync-Student.apk · v{studentVersion} · 3.2 MB · student login only</small>
                 </a>
-                <p className="muted">Teachers download the Teacher app at <strong>rollsync.malac.pp.ua/teacher</strong> and Admin/HOD download the Admin app at <strong>rollsync.malac.pp.ua/admin</strong> — this page is Student app only.</p>
+                <p className="muted">Teachers download the Teacher app at <strong>rollsync.malac.pp.ua/teacher/download</strong> and Admin/HOD download the Admin app at <strong>rollsync.malac.pp.ua/admin/download</strong> — this page is Student app only.</p>
               </div>
               <ol className="dl-steps">
                 <li>Download <strong>RollSync-Student.apk</strong> using the button above.</li>

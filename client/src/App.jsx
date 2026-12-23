@@ -6,6 +6,7 @@ import InstallPrompt from './components/InstallPrompt.jsx';
 import { ToastProvider, toast } from './components/ui.jsx';
 import { lazyWithRetry } from './lazyRetry.js';
 const DownloadPage = lazyWithRetry(() => import('./components/DownloadPage.jsx'));
+const RoleDownloadPage = lazyWithRetry(() => import('./components/RoleDownloadPage.jsx'));
 /* Public website for unauthenticated browser visitors — code-split
    like the portals so login / the installed app never download it. */
 const PublicSite = lazyWithRetry(() => import('./components/PublicSite.jsx'));
@@ -168,6 +169,13 @@ export default function App() {
      only ever happens on a fresh page load. */
   if (path === '/download') {
     return (<ToastProvider><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></ToastProvider>);
+  }
+  /* Owner 2026-12-23: download options login pages se khatam har
+     jagah — alag pages /admin/download aur /teacher/download;
+     student ka direct /download hi hai. No login required. */
+  if (path === '/admin/download' || path === '/teacher/download') {
+    const role = path.startsWith('/admin') ? 'admin' : 'teacher';
+    return (<ToastProvider><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><RoleDownloadPage role={role} /></Suspense></ToastProvider>);
   }
 
   const [session, setSession] = useState(() => {
@@ -607,12 +615,6 @@ export default function App() {
             <button type="button" className="side-item" onClick={logout} style={{ width: '100%' }}>
               <span className="side-ic">{I.logout(20)}</span><span>Logout</span>
             </button>
-          )}
-          {!isInstalledApp() && (
-            <a className="side-download" href={session.type === 'teacher' ? '/RollSync-Teacher.apk' : session.type === 'admin' ? '/RollSync-Admin.apk' : '/download'} download={session.type === 'teacher' ? 'RollSync-Teacher.apk' : session.type === 'admin' ? 'RollSync-Admin.apk' : undefined}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg>
-              <span>{session.type === 'teacher' ? 'Download Teacher App' : session.type === 'admin' ? 'Download Admin App' : 'Download RollSync App'}</span>
-            </a>
           )}
           <div className="side-photo">
             <img src={COLLEGE_BUILDING} alt="" />
