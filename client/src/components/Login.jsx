@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
+import { fastDownload } from '../fastDownload.js';
 import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
 
 function EyeToggle({ show, onToggle }) {
@@ -39,41 +40,14 @@ function DesktopDownloadButton({ entrance }) {
     if (busyDl) return;
     setBusyDl(true);
     setLabel('Fast download starting…');
-    const t0 = Date.now();
     try {
-      const head = await fetch('/' + file, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
-      const total = Number((head.headers.get('content-range') || '').split('/')[1]);
-      if (!head.ok || !total) throw new Error('range unsupported');
-      const CHUNK = 1024 * 1024;
-      const count = Math.ceil(total / CHUNK);
-      const parts = new Array(count);
-      let next = 0; let doneBytes = 0;
-      async function worker() {
-        while (next < count) {
-          const i = next++;
-          const startB = i * CHUNK; const endB = Math.min(total, startB + CHUNK) - 1;
-          const want = endB - startB + 1;
-          let lastErr;
-          for (let attempt = 0; attempt < 6; attempt++) {
-            try {
-              const host = DL_HOSTS[(i + attempt) % DL_HOSTS.length];
-              const r = await fetch(host + '/' + file, { headers: { Range: `bytes=${startB}-${endB}` }, cache: 'no-store' });
-              if (r.status !== 206) throw new Error('range ' + r.status);
-              const buf = await r.arrayBuffer();
-              if (buf.byteLength !== want) throw new Error('short chunk');
-              parts[i] = buf;
-              lastErr = null; break;
-            } catch (err) { lastErr = err; await new Promise((res) => setTimeout(res, 600 * (attempt + 1))); }
-          }
-          if (lastErr) throw lastErr;
-          doneBytes += parts[i].byteLength;
-          const mbps = doneBytes / 1048576 / Math.max(1, (Date.now() - t0) / 1000);
-          setLabel(`Downloading… ${Math.round(doneBytes / total * 100)}% · ${mbps.toFixed(1)} MB/s — keep this tab open`);
-        }
-      }
-      await Promise.all(Array.from({ length: 16 }, worker));
-      const blob = new Blob(parts, { type: 'application/x-msdownload' });
-      if (blob.size !== total) throw new Error('size mismatch');
+      const { blob } = await fastDownload({
+        file, hosts: DL_HOSTS,
+        onProgress: ({ doneBytes, total, mbps, retries }) => {
+          const pct = Math.min(100, Math.round(doneBytes / total * 100));
+          setLabel(`Downloading… ${pct}% · ${(doneBytes / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB · ${mbps.toFixed(1)} MB/s${retries ? ' · reconnecting…' : ''} — keep this tab open`);
+        },
+      });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = file;
       document.body.appendChild(a); a.click(); a.remove();
