@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ROLLSYNC_LOGO_DARK } from '../assets/rollsyncLogoLight.js';
 import { ROLLSYNC_APP_PREVIEW } from '../assets/downloadPreview.js';
 
@@ -42,8 +42,18 @@ const FeatureIcon = ({ kind }) => {
 };
 
 export default function DownloadPage() {
+  /* Version label comes from /api/app/version (same source the
+     in-app update check uses) so it can never drift from the
+     shipped Student APK again — it sat at v1.0.5 after v1.0.6
+     shipped. Fallback matches the current release if the fetch
+     fails. Size: RollSync-Student.apk is 3,322,694 bytes = 3.2 MB. */
+  const [studentVersion, setStudentVersion] = useState('1.0.6');
   useEffect(() => {
     document.title = 'Download RollSync Student App';
+    fetch('/api/app/version', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v) => { if (v?.androidStudent?.versionName) setStudentVersion(v.androidStudent.versionName); })
+      .catch(() => {});
     return () => { document.title = 'RollSync — Smart Attendance System'; };
   }, []);
 
@@ -68,7 +78,7 @@ export default function DownloadPage() {
                 <span className="dl-btn-icon" aria-hidden="true"><AndroidIcon /></span>
                 <span className="dl-btn-text">
                   <strong>Student Android App</strong>
-                  <small>For students only · v1.0.5 · 3.2 MB</small>
+                  <small>For students only · v{studentVersion} · 3.2 MB</small>
                 </span>
               </a>
             </div>
@@ -128,7 +138,7 @@ export default function DownloadPage() {
               <div className="dl-card-btns">
                 <a className="dl-card-btn dl-card-btn-primary" href="/RollSync-Student.apk" download="RollSync-Student.apk">
                   <span className="dl-card-btn-main"><AndroidIcon size={22} /> Download Student App</span>
-                  <small>RollSync-Student.apk · v1.0.5 · 3.2 MB · student login only</small>
+                  <small>RollSync-Student.apk · v{studentVersion} · 3.2 MB · student login only</small>
                 </a>
                 <p className="muted">Teachers download the Teacher app at <strong>rollsync.malac.pp.ua/teacher</strong> and Admin/HOD download the Admin app at <strong>rollsync.malac.pp.ua/admin</strong> — this page is Student app only.</p>
               </div>
