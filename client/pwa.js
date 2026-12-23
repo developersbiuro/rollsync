@@ -76,11 +76,100 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+
+/* Fast desktop download INSIDE Chrome's download list (owner
+   2026-12-23: "Chrome list + fast dono"). The button is a plain
+   anchor to /__fast/<file>, so Chrome's download manager owns it
+   (visible in chrome://downloads, pause/resume). This worker
+   intercepts that URL and streams parallel 1 MB Range chunks from
+   four hostnames (one hostname = one HTTP/2 connection, which
+   crawled at 3.2 KB/s on the owner's net) into the download.
+   A Range request from Chrome (resume) streams only that slice. */
+const FAST_FILES = ['RollSync-Admin-Setup-1.0.3.exe', 'RollSync-Teacher-Setup-1.0.3.exe'];
+const FAST_HOSTS = ['', 'https://qattend.vercel.app', 'https://qattend.malac.pp.ua', 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com'];
+async function fastChunk(file, start, end, seed) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const host = FAST_HOSTS[(seed + attempt) % FAST_HOSTS.length];
+    const ctrl = new AbortController();
+    try {
+      const res = await fetch(host + '/' + file, { headers: { Range: 'bytes=' + start + '-' + end }, signal: ctrl.signal });
+      if (res.status !== 206) throw new Error('range ' + res.status);
+      const reader = res.body.getReader();
+      const parts = []; let got = 0;
+      for (;;) {
+        const read = await Promise.race([
+          reader.read(),
+          new Promise((_, rej) => setTimeout(() => { ctrl.abort(); rej(new Error('chunk stalled')); }, 8000)),
+        ]);
+        if (read.done) break;
+        parts.push(read.value); got += read.value.length;
+      }
+      if (got !== end - start + 1) throw new Error('short chunk ' + got);
+      const out = new Uint8Array(got); let off = 0;
+      for (const part of parts) { out.set(part, off); off += part.length; }
+      return out;
+    } catch (e) { lastErr = e; try { ctrl.abort(); } catch (_) {} }
+  }
+  throw lastErr || new Error('chunk failed');
+}
+async function fastDownloadResponse(req, file) {
+  const probe = await fetch('/' + file, { headers: { Range: 'bytes=0-0' } });
+  const cr = probe.headers.get('content-range') || '';
+  const total = parseInt((cr.split('/')[1] || ''), 10);
+  if (!total) return fetch('/' + file);
+  let start = 0, end = total - 1, status = 200;
+  const range = req.headers.get('range');
+  const m = range && /bytes=(\d*)-(\d*)/.exec(range);
+  if (m && (m[1] || m[2])) {
+    if (m[1]) start = parseInt(m[1], 10);
+    if (m[2]) end = Math.min(parseInt(m[2], 10), total - 1);
+    if (!m[1] && m[2]) { start = Math.max(0, total - parseInt(m[2], 10)); end = total - 1; }
+    status = 206;
+  }
+  const CHUNK = 1048576, WINDOW = 12;
+  const count = Math.ceil((end - start + 1) / CHUNK);
+  const pending = new Map();
+  let nextStart = 0, nextSend = 0;
+  const launch = () => {
+    while (nextStart < count && nextStart < nextSend + WINDOW) {
+      const i = nextStart++;
+      const cs = start + i * CHUNK, ce = Math.min(cs + CHUNK - 1, end);
+      pending.set(i, fastChunk(file, cs, ce, i));
+    }
+  };
+  const stream = new ReadableStream({
+    async pull(controller) {
+      try {
+        launch();
+        if (nextSend >= count) { controller.close(); return; }
+        const data = await pending.get(nextSend);
+        pending.delete(nextSend); nextSend++;
+        controller.enqueue(data);
+        launch();
+        if (nextSend >= count) controller.close();
+      } catch (e) { controller.error(e); }
+    },
+  });
+  const headers = {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': String(end - start + 1),
+    'Content-Disposition': 'attachment; filename="' + file + '"',
+    'Accept-Ranges': 'bytes',
+  };
+  if (status === 206) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + total;
+  return new Response(stream, { status, headers });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/__fast/')) {
+    const file = decodeURIComponent(url.pathname.slice(8));
+    if (FAST_FILES.includes(file)) { event.respondWith(fastDownloadResponse(req, file)); return; }
+  }
   /* API + auth: network-only, never cached. Attendance, sessions and
      every record always come from the live server. */
   if (url.pathname.startsWith('/api/')) return;

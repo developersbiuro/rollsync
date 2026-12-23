@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
-import { fastDownload } from '../fastDownload.js';
 import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
 
 function EyeToggle({ show, onToggle }) {
@@ -17,54 +16,23 @@ function EyeToggle({ show, onToggle }) {
   );
 }
 
-/* Owner 2026-12-22: single-connection download crawled at 80 KB/s, then
-   3.2 KB/s, on his net while the server serves ~2 MB/s. Parallel fetch
-   on ONE hostname still shares one HTTP/2 connection, so chunks are
-   fetched round-robin from FOUR hostnames serving the same Vercel Blob
-   file (each hostname = its own connection pool/edge route), 1 MB
-   chunks, 16 workers, per-chunk retry on the next host. No silent
-   fallback to the slow direct download — that is what put a 6-hour
-   Chrome download on his screen; failure shows a retry message. */
-const DL_HOSTS = [
-  '',
-  'https://qattend.vercel.app',
-  'https://qattend.malac.pp.ua',
-  'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com',
-];
+/* Owner 2026-12-23: download must appear in Chrome's download list
+   AND stay fast. A plain anchor to /__fast/<file> starts a normal
+   Chrome download (visible, pause/resume in chrome://downloads);
+   the service worker intercepts that URL and streams the file from
+   parallel Range chunks across four hostnames into the download.
+   Without the worker, the same URL rewrites to the Blob file on the
+   Vercel edge route (normal single-connection Chrome download). */
 function DesktopDownloadButton({ entrance }) {
   const file = entrance === 'admin' ? 'RollSync-Admin-Setup-1.0.3.exe' : 'RollSync-Teacher-Setup-1.0.3.exe';
-  const [label, setLabel] = useState('');
-  const [busyDl, setBusyDl] = useState(false);
-  async function start(e) {
-    e.preventDefault();
-    if (busyDl) return;
-    setBusyDl(true);
-    setLabel('Fast download starting…');
-    try {
-      const { blob } = await fastDownload({
-        file, hosts: DL_HOSTS,
-        onProgress: ({ doneBytes, total, mbps, retries }) => {
-          const pct = Math.min(100, Math.round(doneBytes / total * 100));
-          setLabel(`Downloading… ${pct}% · ${(doneBytes / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB · ${mbps.toFixed(1)} MB/s${retries ? ' · reconnecting…' : ''} — keep this tab open`);
-        },
-      });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = file;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      setLabel('Download complete — check your Downloads folder');
-    } catch {
-      setLabel('Fast download stopped — tap again to retry');
-    } finally { setBusyDl(false); }
-  }
   return (
-    <a className="login-download-btn" href={'/' + file} download={file} onClick={start} aria-disabled={busyDl}>
+    <a className="login-download-btn" href={'/__fast/' + file} download={file}>
       <span className="login-download-icon" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
       </span>
       <span className="login-download-text">
         <span className="login-download-main">{entrance === 'admin' ? 'Download Admin Desktop App' : 'Download Teacher Desktop App'}</span>
-        <span className="login-download-sub">{label || (entrance === 'admin' ? 'Windows .exe · 72.0 MB · fast download · Admin/HOD login only' : 'Windows .exe · 72.0 MB · fast download · teacher login only')}</span>
+        <span className="login-download-sub">{entrance === 'admin' ? 'Windows .exe · 72.0 MB · fast download · Admin/HOD login only' : 'Windows .exe · 72.0 MB · fast download · teacher login only'}</span>
       </span>
     </a>
   );
