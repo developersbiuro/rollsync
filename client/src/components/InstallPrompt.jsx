@@ -69,6 +69,9 @@ export default function InstallPrompt() {
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
+  const appUpdateRef = useRef(null);
+  const closeAppUpdate = useCallback(() => setAppUpdateDismissed(true), []);
+  useFocusTrap(appUpdateRef, Boolean(appUpdate && !appUpdateDismissed), closeAppUpdate);
 
   useEffect(() => {
     const onAvailable = () => setPromptEvent(window.__rollsyncInstallPrompt || null);
@@ -106,8 +109,17 @@ export default function InstallPrompt() {
     const onVisible = () => { if (document.visibilityState === 'visible') check(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', check);
+    /* Owner 2026-12-23: APK downloads fine but the update popup
+       never appeared. The native dialog only fires on cold launch
+       and the old web banner sat at the bottom where it is easily
+       missed behind the app's bottom tabs. This layer now shows a
+       proper centred popup and re-checks every minute while the
+       app stays open, so a release shipped mid-session is offered
+       without force-stopping the app. */
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, 60000);
     return () => {
       alive = false;
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', check);
     };
@@ -159,10 +171,17 @@ export default function InstallPrompt() {
         </div>
       )}
       {appUpdate && !appUpdateDismissed && (
-        <div className="pwa-banner no-print" role="status">
-          <span><strong>Update available.</strong> A new version of RollSync (v{appUpdate.versionName}) is ready. Tap Update to download and install it.</span>
-          <a className="btn small" href={appUpdate.downloadUrl}>Update</a>
-          <button type="button" className="btn small ghost" onClick={() => setAppUpdateDismissed(true)}>Later</button>
+        <div className="help-overlay app-update-overlay no-print" role="dialog" aria-modal="true" aria-label="Update available">
+          <div ref={appUpdateRef} className="help-modal app-update-modal">
+            <h3 style={{ margin: '0 0 8px' }}>Update available</h3>
+            <p style={{ margin: '0 0 18px', lineHeight: 1.55 }}>
+              A new version of RollSync (v{appUpdate.versionName}) is available. Update now?
+            </p>
+            <div className="app-update-actions">
+              <button type="button" className="btn ghost" onClick={() => setAppUpdateDismissed(true)}>Later</button>
+              <a className="btn" href={appUpdate.downloadUrl}>Update</a>
+            </div>
+          </div>
         </div>
       )}
       {showInstall && (

@@ -2138,3 +2138,10 @@ button.is-processing::after, .btn.is-processing::after {
 @keyframes rs-spin { to { transform: rotate(360deg); } }
 .pwa-banner { z-index: 1400; pointer-events: auto; }
 .pwa-banner .btn { min-height: 44px; padding: 10px 18px; }
+
+/* APK update popup (owner 2026-12-23): centred dialog above every
+   app surface incl. bottom tabs — the old bottom banner was missed. */
+.app-update-overlay { z-index: 2000; }
+.app-update-modal { max-width: 420px; }
+.app-update-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.app-update-actions .btn { min-height: 44px; padding: 10px 22px; }
