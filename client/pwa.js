@@ -81,7 +81,7 @@ self.addEventListener('message', (event) => {
    2026-12-23: "Chrome list + fast dono"). The button is a plain
    anchor to /__fast/<file>, so Chrome's download manager owns it
    (visible in chrome://downloads, pause/resume). This worker
-   intercepts that URL and streams parallel 1 MB Range chunks from
+   intercepts that URL and streams parallel 256 KB Range chunks from
    four hostnames (one hostname = one HTTP/2 connection, which
    crawled at 3.2 KB/s on the owner's net) into the download.
    A Range request from Chrome (resume) streams only that slice. */
@@ -97,14 +97,23 @@ async function fastChunk(file, start, end, seed) {
       if (res.status !== 206) throw new Error('range ' + res.status);
       const reader = res.body.getReader();
       const parts = []; let got = 0;
-      for (;;) {
-        const read = await Promise.race([
-          reader.read(),
-          new Promise((_, rej) => setTimeout(() => { ctrl.abort(); rej(new Error('chunk stalled')); }, 5000)),
-        ]);
-        if (read.done) break;
-        parts.push(read.value); got += read.value.length;
-      }
+      /* Idle timeout ONLY: abort if NO byte arrives for 15s.
+         The old code armed a 5s abort timer on every read and
+         never cleared it, so any 1 MB chunk taking >5s total
+         (owner net ~20-60 KB/s per connection = 17-50s/chunk)
+         was aborted mid-flow and retried forever — downloads
+         crawled at 19-28 KB/s despite 5.4 Mbps (2026-12-23). */
+      let idle = null;
+      const armIdle = () => { clearTimeout(idle); idle = setTimeout(() => ctrl.abort(), 15000); };
+      try {
+        armIdle();
+        for (;;) {
+          const read = await reader.read();
+          if (read.done) break;
+          armIdle();
+          parts.push(read.value); got += read.value.length;
+        }
+      } finally { clearTimeout(idle); }
       if (got !== end - start + 1) throw new Error('short chunk ' + got);
       const out = new Uint8Array(got); let off = 0;
       for (const part of parts) { out.set(part, off); off += part.length; }
@@ -127,7 +136,7 @@ async function fastDownloadResponse(req, file) {
     if (!m[1] && m[2]) { start = Math.max(0, total - parseInt(m[2], 10)); end = total - 1; }
     status = 206;
   }
-  const CHUNK = 1048576, WINDOW = 16;
+  const CHUNK = 262144, WINDOW = 24;
   const count = Math.ceil((end - start + 1) / CHUNK);
   const pending = new Map();
   let nextStart = 0, nextSend = 0;
