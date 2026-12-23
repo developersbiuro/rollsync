@@ -14,10 +14,10 @@ const ROLE = {
   admin: {
     title: 'Admin / HOD',
     apk: 'RollSync-Admin.apk',
-    exe: 'RollSync-Admin-Setup-1.0.3.exe',
+    exe: 'RollSync-Admin-Setup-1.0.4.exe',
     apkKey: 'androidAdmin',
     desktopKey: 'desktopAdmin',
-    apkFallback: '1.0.3',
+    apkFallback: '1.0.4',
     loginHref: '/admin',
     loginLabel: 'Admin / HOD login',
     note: 'Admin/HOD login only — teacher and student accounts cannot sign in to this app.',
