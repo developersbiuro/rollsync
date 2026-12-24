@@ -29,7 +29,7 @@ export const GUIDES = {
       'If there are many students, use CSV Import — a preview is shown first, then you confirm.',
       'If a student has attached a document (such as a medical certificate), a file button appears on the application — pressing it opens the document. Only Admin/HOD and the assigned teacher can view it, and every access is written to the change history.',
       'Press the Send on WhatsApp button — your own WhatsApp will open with the message already written. Just press Send, and the message will go from your own number. You can also edit the message before sending.',
-      'For a subject, enter just the name, code, type (Theory/Practical/Both) and credit hours in the Subject Catalogue; "+ Add new subject" is also available from other screens.',
+      'For a subject, enter just the name, code, type (Theory/Practical/Both) and credit hours in the Subjects List; "+ Add new subject" is also available from other screens.',
     ],
     notes: ['A student is never deleted — only deactivated, so the history stays safe.', 'The QR card is made from the College Roll, so do not enter the roll number incorrectly. If the card is reissued, the old card/screenshot will no longer scan.'],
   },
@@ -59,7 +59,7 @@ export const GUIDES = {
     notes: ['The email OTP expires in 10 minutes; the approval code is shown only once and expires in 30 minutes.', 'Keep the HOD email address updated so the OTP reaches the right inbox.'],
   },
   subjects: {
-    title: 'Subject Catalogue Guide',
+    title: 'Subjects List Guide',
     about: 'One university-wide catalogue. A subject is created only once — name, code, type (Theory/Practical/Both) and credit hours — and the same subject (for example Islamiyat) can be used in every programme, semester and class.',
     steps: [
       'Add Subject: enter the name, code, type and credit hours. No department is needed.',

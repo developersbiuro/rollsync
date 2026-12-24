@@ -93,22 +93,22 @@ const NAV = {
      navigation only — their routes/data are preserved. */
   admin: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'students', tab: 'students', label: 'Student Management', icon: 'userPlus', group: 'Teachers and HODs' },
-    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'Teachers and HODs' },
-    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'Teachers and HODs' },
-    { id: 'subjects', tab: 'subjects', label: 'Subject Catalogue', icon: 'book', group: 'Classes and Subjects' },
+    { id: 'students', tab: 'students', label: 'Students', icon: 'userPlus', group: 'Teachers and HODs' },
+    { id: 'teachers', tab: 'teachers', label: 'Teachers', icon: 'users', group: 'Teachers and HODs' },
+    { id: 'hods', tab: 'hods', label: 'HODs', icon: 'key', group: 'Teachers and HODs' },
+    { id: 'subjects', tab: 'subjects', label: 'Subjects List', icon: 'book', group: 'Classes and Subjects' },
     { id: 'academic', tab: 'academic', label: 'Departments, Programs & Semesters', icon: 'cap', group: 'Classes and Subjects' },
     { id: 'timetable', tab: 'timetable', label: 'Timetable & Classrooms', icon: 'calendar', group: 'Classes and Subjects' },
-    { id: 'promotion', tab: 'promotion', label: 'Student Promotion', icon: 'cap', group: 'Classes and Subjects' },
-    { id: 'examination', tab: 'examination', label: 'Examination Management', icon: 'file', group: 'Classes and Subjects' },
-    { id: 'digital-devices', tab: 'digital-devices', label: 'Live Attendance & Devices', icon: 'checkCircle', group: 'Attendance Work' },
-    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance Work' },
-    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance Work' },
-    { id: 'corrections', tab: 'corrections', label: 'Corrections & Exceptions', icon: 'checkCircle', group: 'Attendance Work' },
-    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance Work' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Changing QR Sessions (Fallback)', icon: 'qr', group: 'Attendance Work' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance Work' },
-    { id: 'reports', tab: 'reports', label: 'Reports and Downloads', icon: 'chart', group: 'Reports and Messages' },
+    { id: 'promotion', tab: 'promotion', label: 'Move to Next Semester', icon: 'cap', group: 'Classes and Subjects' },
+    { id: 'examination', tab: 'examination', label: 'Exams', icon: 'file', group: 'Classes and Subjects' },
+    { id: 'digital-devices', tab: 'digital-devices', label: 'Live Attendance', icon: 'checkCircle', group: 'Attendance' },
+    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance' },
+    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance' },
+    { id: 'corrections', tab: 'corrections', label: 'Corrections', icon: 'checkCircle', group: 'Attendance' },
+    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance' },
+    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Changing QR', icon: 'qr', group: 'Attendance' },
+    { id: 'cards', tab: 'cards', label: 'QR Cards', icon: 'qr', group: 'Attendance' },
+    { id: 'reports', tab: 'reports', label: 'Reports', icon: 'chart', group: 'Reports and Messages' },
     { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports and Messages' },
     { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Reports and Messages' },
     { id: 'roles', tab: 'roles', label: 'Who Can Do What', icon: 'key', group: 'System' },
@@ -282,6 +282,7 @@ export default function App() {
   const [notifs, setNotifs] = useState([]);
   const [query, setQuery] = useState('');
   const [profileTab, setProfileTab] = useState(null);
+  const [profileReturn, setProfileReturn] = useState(false);
   const [loginNotice, setLoginNotice] = useState('');
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
@@ -655,12 +656,11 @@ export default function App() {
   const profileExtraItems = items.filter((i) => !profileBottomTabs.includes(i.tab)
     && !(session.type === 'student' && i.tab === 'notifications'));
   const profileGroups = [...new Set(profileExtraItems.map((i) => i.group || 'More'))];
-  const allProfileTabs = [...profileContentTabs, ...profileGroups.map((g) => [`group:${g}`, g])];
+  const allProfileTabs = profileContentTabs; /* owner 2026-12-25: no tab inside tab — groups are headings in ONE list, rows open work directly */
   /* Owner 2026-12-24 23:48: tab press krne pr alag page open ho
      jese MALAC app me — profileTab null = Profile menu list page;
      a tab id = that section's own page (title + back to list). */
   const activeProfileTab = allProfileTabs.some(([id]) => id === profileTab) ? profileTab : null;
-  const activeProfileGroup = activeProfileTab && activeProfileTab.startsWith('group:') ? activeProfileTab.slice(6) : null;
   const activeProfileLabel = (allProfileTabs.find(([id]) => id === activeProfileTab) || [])[1] || '';
   const profileTabIcon = (id, label) => ({
     details: 'idCard', edit: 'sliders', notifications: 'bell', 'qr-card': 'qr',
@@ -797,13 +797,27 @@ export default function App() {
                 </span>
               </div>
               <nav className="card profile-menu-card" aria-label="Profile sections">
-                {allProfileTabs.map(([id, label]) => (
+                <div className="profile-menu-heading">My Account</div>
+                {profileContentTabs.map(([id, label]) => (
                   <button key={id} type="button" className="profile-menu-row"
                     onClick={() => { setProfileTab(id); window.scrollTo({ top: 0 }); }}>
                     <span className="profile-menu-ic">{I[profileTabIcon(id, label)](18)}</span>
                     <span className="profile-menu-label">{label}</span>
                     <span className="profile-menu-chev" aria-hidden="true">›</span>
                   </button>
+                ))}
+                {profileGroups.map((g) => (
+                  <React.Fragment key={g}>
+                    <div className="profile-menu-heading">{g}</div>
+                    {profileExtraItems.filter((i) => (i.group || 'More') === g).map((i) => (
+                      <button key={i.id} type="button" className="profile-menu-row"
+                        onClick={() => { goTo(i.tab, i.kind ? { kind: i.kind } : null); setProfileReturn(true); }}>
+                        <span className="profile-menu-ic">{I[i.icon] ? I[i.icon](18) : null}</span>
+                        <span className="profile-menu-label">{i.label}</span>
+                        <span className="profile-menu-chev" aria-hidden="true">›</span>
+                      </button>
+                    ))}
+                  </React.Fragment>
                 ))}
                 <button type="button" className="profile-menu-row danger" onClick={logout}>
                   <span className="profile-menu-ic">{I.logout(18)}</span>
@@ -822,21 +836,15 @@ export default function App() {
               <h2>{activeProfileLabel}</h2>
             </div>
           )}
-          <div className="profile-panel" hidden={nav.tab === 'profile' && !activeProfileTab}>
-          {nav.tab === 'profile' && activeProfileGroup && (
-            <div className="card profile-group-card">
-                <div className="profile-options">
-                  {profileExtraItems.filter((i) => (i.group || 'More') === activeProfileGroup).map((i) => (
-                    <button key={i.id} type="button" className="profile-option"
-                      onClick={() => goTo(i.tab, i.kind ? { kind: i.kind } : null)}>
-                      <span className="profile-option-ic">{I[i.icon] ? I[i.icon](20) : null}</span>
-                      <span className="profile-option-label">{i.label}</span>
-                      <span className="profile-option-chev" aria-hidden="true">›</span>
-                    </button>
-                  ))}
-                </div>
+          {nav.tab !== 'profile' && profileReturn && (
+            <div className="profile-subpage-head">
+              <button type="button" className="profile-back-btn"
+                onClick={() => { setProfileReturn(false); goTo('profile'); }}>
+                <span aria-hidden="true">‹</span> Profile
+              </button>
             </div>
           )}
+          <div className="profile-panel" hidden={nav.tab === 'profile' && !activeProfileTab}>
           <Suspense fallback={<div className="card">Loading…</div>}>
           {session.type === 'teacher' && (
             <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}

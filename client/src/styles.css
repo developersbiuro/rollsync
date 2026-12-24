@@ -2603,3 +2603,5 @@ html[data-theme="dark"] .filter-drawer-head,html[data-theme="dark"] .filter-draw
   .row>div{min-width:0}
   img,video,canvas,svg{max-width:100%}
 }
+.profile-menu-heading{padding:14px 16px 6px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#0A6E8C}
+html[data-theme="dark"] .profile-menu-heading{color:#5FC3E0}

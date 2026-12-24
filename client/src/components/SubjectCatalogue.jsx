@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Modal, PaginationControls, askConfirm } from './ui.jsx';
 
-/* Dedicated Subject Catalogue (owner spec 2026-12-19). This page
+/* Dedicated Subjects List (owner spec 2026-12-19). This page
    manages ONLY central subject records from GET /api/subjects —
    student/teacher registration and semester promotion live on their
    own pages and never render here. Subject form stays simple
@@ -77,7 +77,7 @@ export function SubjectCatalogue({ refresh }) {
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h3 style={{ marginBottom: 4 }}>Subject Catalogue</h3>
+          <h3 style={{ marginBottom: 4 }}>Subjects List</h3>
           <p className="muted" style={{ marginTop: 0 }}>Manage the university&apos;s central subject library. One subject record is reused across departments, programmes and semesters through timetable entries.</p>
         </div>
         <button type="button" className="btn amber" onClick={() => openForm(null)}>+ Add Subject</button>

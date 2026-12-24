@@ -420,7 +420,7 @@ export function Dashboard({ data, teacher = null, goTo }) {
   const showLocationCard = !isAdmin
     && (!!locationCode || !!(tStats && tStats.missingCentre && tStats.missingCentre.length));
   const quick = isAdmin ? [
-    { label: 'Live Attendance & Devices', icon: I.checkCircle(26), onClick: () => goTo && goTo('digital-devices') },
+    { label: 'Live Attendance', icon: I.checkCircle(26), onClick: () => goTo && goTo('digital-devices') },
     { label: 'Scan Student Card (Fallback)', icon: I.qr(26), onClick: () => goTo && goTo('scanner') },
     { label: 'Add Student', icon: I.userPlus(26), onClick: () => goTo && goTo('register', { kind: 'student' }) },
     { label: 'Create Report', icon: I.chart(26), onClick: () => goTo && goTo('reports') },

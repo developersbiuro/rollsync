@@ -3,7 +3,7 @@ import { HelpButton } from './Help.jsx';
 import { api, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, academicLists, departmentShort, programmesForDepartment, semestersForProgramme, fixSemesterFor } from '../api.js';
 import { Dashboard, Register, QrCards, Leaves, Scanner, LecturesView, ChangePassword, PromoteClassPanel } from './TeacherPortal.jsx';
 const SubjectCatalogue = lazy(() => import('./SubjectCatalogue.jsx').then((m) => ({ default: m.SubjectCatalogue })));
-import { todayLocal } from './Dashboard.jsx';
+import { todayLocal, I } from './Dashboard.jsx';
 const ReportsCenter = lazy(() => import('./ReportsCenter.jsx'));
 const AdminTeacherLeaveQueue = lazy(() => import('./TeacherLeave.jsx').then((m) => ({ default: m.AdminTeacherLeaveQueue })));
 import { NewsSection } from './News.jsx';
@@ -984,8 +984,7 @@ function WhatsAppAlertsCard() {
           <b>Before messages can go out</b>, create these two templates in ZapClaw (WhatsApp → Templates) with
           exactly the names above and wait for Meta&apos;s approval. Variables: {'{{1}}'} = student name,
           {'{{2}}'} = attendance %, {'{{3}}'} = required %. Messages are sent <b>from the MALAC WhatsApp number
-          +92 323 6016684</b> (the connected WhatsApp Business account). The ZapClaw free plan includes
-          500 messages/month — the once-per-level-per-week rule keeps usage low.
+          +92 323 6016684</b>. WhatsApp template messages are paid per message — keep this OFF until you decide to turn it on.
         </p>
         <label>Shortage template text</label>
         <div className="muted" style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>{WA_SHORTAGE_TEMPLATE_TEXT}</div>
@@ -1886,25 +1885,25 @@ function RolesPermissions({ data }) {
     catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
   const matrix = [
-    ['Manage faculties, departments, programmes, sessions', 'Yes', 'Yes', 'No', 'No'],
+    ['Departments, programs and sessions', 'Yes', 'Yes', 'No', 'No'],
     ['Create HOD accounts', 'Yes', 'No', 'No', 'No'],
-    ['Manage teachers & designations', 'Yes', 'Yes', 'Own profile', 'No'],
+    ['Teachers', 'Yes', 'Yes', 'Own profile', 'No'],
     ['Register / edit students', 'Yes', 'Yes', 'Assigned classes', 'Own profile'],
-    ['Subject list & giving subjects and timetable', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
-    ['Timetable create / publish', 'Yes', 'Yes', 'View own', 'View own'],
+    ['Subjects and timetable', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
+    ['Make and publish timetable', 'Yes', 'Yes', 'View own', 'View own'],
     ['Start Changing QR attendance', 'Yes', 'Yes', 'Assigned lectures', 'Scan only'],
-    ['Decide corrections & leave', 'Yes', 'Yes', 'Own lectures', 'Request only'],
-    ['Reports & exports', 'University-wide', 'University-wide', 'Assigned classes', 'Own records'],
-    ['Settings & change history', 'Yes', 'Yes', 'No', 'No'],
+    ['Corrections and leave', 'Yes', 'Yes', 'Own lectures', 'Request only'],
+    ['Reports and downloads', 'Whole college', 'Whole college', 'Assigned classes', 'Own records'],
+    ['Settings and change history', 'Yes', 'Yes', 'No', 'No'],
   ];
   return (
     <div>
       <div className="card">
-        <h3>User Roles &amp; Permissions</h3>
+        <h3>Who Can Do What</h3>
         
         <div className="tbl-wrap"><table>
           <thead><tr><th>What They Can Do</th><th>Admin</th><th>HOD</th><th>Teacher</th><th>Student</th></tr></thead>
-          <tbody>{matrix.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i}>{i === 0 ? <b>{c}</b> : c}</td>)}</tr>)}</tbody>
+          <tbody>{matrix.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i} data-label={['Work', 'Admin', 'HOD', 'Teacher', 'Student'][i]}>{i === 0 ? <b>{c}</b> : c}</td>)}</tr>)}</tbody>
         </table></div>
         <p className="muted" style={{ marginTop: 10 }}>Current accounts: {(data.teachers || []).length} teachers, {(data.students || []).length} students, {(data.subjects || []).length} subjects.</p>
       </div>
@@ -1912,7 +1911,7 @@ function RolesPermissions({ data }) {
         <h3>Data Check</h3>
         
         {err && <div className="error">{err}</div>}
-        <button type="button" className="btn amber" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Run Integrity Check'}</button>
+        <button type="button" className="btn amber" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check Data'}</button>
         {integrity && (
           <div style={{ marginTop: 12 }}>
             <p>{integrity.ok ? <b style={{ color: '#16845b' }}>All checks passed.</b> : <b style={{ color: '#c64f55' }}>Issues found — see below.</b>}</p>
@@ -1959,52 +1958,59 @@ function AdminProfile({ admin, section = 'details' }) {
    endpoint 404s and this card never renders. */
 function Settings({ onReset, msg, data, refresh }) {
   const [demoReset, setDemoReset] = useState(false);
-  const [tab, setTab] = useState('attendance');
+  /* Owner 2026-12-25: Settings = vertical list (MALAC style rows),
+     tap opens that setting directly. No button tabs, no empty
+     cards — Export/Study empty sections removed. */
+  const [open, setOpen] = useState(null);
   useEffect(() => {
     fetch('/api/health').then((r) => r.json()).then((h) => setDemoReset(!!h.demoReset)).catch(() => setDemoReset(false));
   }, []);
-  const tabs = [
-    ['university', 'University'], ['academic', 'Academic'], ['timetable', 'Timetable'],
-    ['attendance', 'Attendance'], ['security', 'Security'], ['export', 'Export'],
+  const rows = [
+    ['announcement', 'Post Announcement', 'news'],
+    ['holidays', 'Holidays', 'calendar'],
+    ['attendance', 'Attendance Rules', 'checkCircle'],
+    ['security', 'Login Security', 'key'],
+    ...(demoReset ? [['demo', 'Demo Data', 'file']] : []),
   ];
+  const openLabel = (rows.find(([id]) => id === open) || [])[1] || '';
+  if (!open) {
+    return (
+      <div className="profile-menu" style={{ marginTop: 0 }}>
+        {msg && <div className="success">{msg}</div>}
+        <nav className="card profile-menu-card" aria-label="Settings">
+          {rows.map(([id, label, icon]) => (
+            <button key={id} type="button" className="profile-menu-row"
+              onClick={() => { setOpen(id); window.scrollTo({ top: 0 }); }}>
+              <span className="profile-menu-ic">{I[icon] ? I[icon](18) : null}</span>
+              <span className="profile-menu-label">{label}</span>
+              <span className="profile-menu-chev" aria-hidden="true">›</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+    );
+  }
   return (
     <div>
-      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
-        {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id}
-            className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
-        ))}
+      <div className="profile-subpage-head" style={{ marginTop: 0, marginBottom: 12 }}>
+        <button type="button" className="profile-back-btn" onClick={() => { setOpen(null); window.scrollTo({ top: 0 }); }}>
+          <span aria-hidden="true">‹</span> Settings
+        </button>
+        <h2>{openLabel}</h2>
       </div>
       {msg && <div className="success">{msg}</div>}
-      {tab === 'university' && (
-        <div className="card"><h3>University Settings</h3>
-          
-          <AnnouncementCard />
-        </div>)}
-      {tab === 'academic' && (
-        <div className="card"><h3>Study Settings</h3>
-          
-          <DemoDataCard refresh={refresh} />
-        </div>)}
-      {tab === 'timetable' && (
-        <div className="card"><h3>Timetable Settings</h3>
-          
-          <HolidaysCard />
-        </div>)}
-      {tab === 'attendance' && (<><ThresholdSetting /><WhatsAppAlertsCard /></>)}
-      {tab === 'security' && (<>
-        <SystemHealthCard /><MfaSettingsCard /><ChangePassword />
-        {demoReset && (
-          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div><h3 style={{ margin: 0 }}>Demo Data</h3>
-              <span className="muted">Restore the original demo seed — every registration, attendance record and leave added since will be lost.</span></div>
-            <button className="btn red" onClick={onReset}>Reset Demo Data</button>
-          </div>)}
+      {open === 'announcement' && <AnnouncementCard />}
+      {open === 'holidays' && <HolidaysCard />}
+      {open === 'attendance' && (<><ThresholdSetting /><WhatsAppAlertsCard /></>)}
+      {open === 'security' && (<><MfaSettingsCard /><ChangePassword /></>)}
+      {open === 'demo' && demoReset && (<>
+        <DemoDataCard refresh={refresh} />
+        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div><h3 style={{ margin: 0 }}>Reset Demo Data</h3>
+            <span className="muted">Restore the original demo data — records added since will be lost.</span></div>
+          <button className="btn red" onClick={onReset}>Reset Demo Data</button>
+        </div>
       </>)}
-      {tab === 'export' && (
-        <div className="card"><h3>Download Settings</h3>
-          
-        </div>)}
     </div>
   );
 }
