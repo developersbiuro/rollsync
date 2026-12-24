@@ -1950,18 +1950,18 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync.apk',
   },
   androidTeacher: {
-    versionCode: 12,
-    versionName: '1.0.11',
+    versionCode: 13,
+    versionName: '1.0.12',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher.apk',
   },
   androidAdmin: {
-    versionCode: 12,
-    versionName: '1.0.11',
+    versionCode: 13,
+    versionName: '1.0.12',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin.apk',
   },
   androidStudent: {
-    versionCode: 14,
-    versionName: '1.0.13',
+    versionCode: 15,
+    versionName: '1.0.14',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktopTeacher: {
@@ -1976,7 +1976,7 @@ const APP_RELEASE = {
     version: '1.0.5',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
-  notes: 'Tap Update.',
+  notes: 'Updating automatically.',
 };
 
 app.get('/api/app/version', (req, res) => {

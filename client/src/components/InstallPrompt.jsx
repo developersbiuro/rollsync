@@ -84,7 +84,24 @@ export default function InstallPrompt() {
         const r = await fetch('/api/app/version', { cache: 'no-store' });
         const v = await r.json();
         const rel = v?.[key];
-        if (alive && rel?.versionName && newer(rel.versionName, m[2])) setAppUpdate(rel);
+        if (alive && rel?.versionName && newer(rel.versionName, m[2])) {
+          setAppUpdate(rel);
+          /* Owner 2026-12-24: jese pehle automatically update hoti
+             thi — app khulte hi download + system installer, tap
+             ka intezar nahi. Ek version par ek dafa per session
+             (installer cancel kare to loop nahi); card fallback
+             ke tor par rehta hai. Purani installed apps bhi live
+             site se yehi auto-update lengi. */
+          try {
+            const k = `rollsync_auto_update_${rel.versionName}`;
+            if (!sessionStorage.getItem(k)
+              && window.RollSyncApp
+              && typeof window.RollSyncApp.checkForUpdates === 'function') {
+              sessionStorage.setItem(k, '1');
+              window.RollSyncApp.checkForUpdates();
+            }
+          } catch { /* card se manual Update mojood hai */ }
+        }
         else if (alive) setAppUpdate(null);
       } catch { /* silent */ }
     };
@@ -152,7 +169,7 @@ export default function InstallPrompt() {
             <strong>Update available</strong>
             <br />
             <span style={{ opacity: .85, fontSize: 13 }}>
-              RollSync v{appUpdate.versionName} is ready.
+              RollSync v{appUpdate.versionName} is downloading automatically…
             </span>
           </span>
           <button type="button" className="btn small" onClick={startAppUpdate}>Update</button>
