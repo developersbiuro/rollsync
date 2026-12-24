@@ -46,9 +46,9 @@ function rollsyncPwa() {
       emit('favicon-v9-32.png', Buffer.from(FAVICONS.png32, 'base64'));
       emit('favicon-v9-48.png', Buffer.from(FAVICONS.png48, 'base64'));
       emit('favicon.ico', Buffer.from(FAVICONS.ico, 'base64'));
-      /* Role favicons: Student/Admin Match 2 navy badge, Teacher D1
-         light silver-blue badge (owner 2026-12-24). main.jsx swaps
-         them in on /admin, /teacher and /download with ?v=10. */
+      /* Role favicons: Student Match 2 navy, Teacher D1 light
+         silver-blue, Admin blend (owner 2026-12-24). main.jsx swaps
+         them in on /admin, /teacher and /download with ?v=11. */
       for (const role of ['admin', 'teacher', 'student']) {
         emit(`favicon-${role}-32.png`, Buffer.from(ROLE_ICONS[role].png32, 'base64'));
         emit(`favicon-${role}-48.png`, Buffer.from(ROLE_ICONS[role].png48, 'base64'));
