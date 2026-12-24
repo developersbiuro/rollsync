@@ -1957,7 +1957,7 @@ const APP_RELEASE = {
   androidAdmin: {
     versionCode: 15,
     versionName: '1.0.14',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin.apk',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-1.0.14.apk',
   },
   androidStudent: {
     versionCode: 16,

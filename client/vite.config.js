@@ -70,6 +70,8 @@ function rollsyncPwa() {
       /* Owner 2026-12-20: /teacher = Teacher app only, /admin = Admin/HOD app only */
       emit('RollSync-Teacher.apk', Buffer.from(ROLLSYNC_TEACHER_APK_BASE64, 'base64'));
       emit('RollSync-Admin.apk', Buffer.from(ROLLSYNC_ADMIN_APK_BASE64, 'base64'));
+      /* Versioned name: CDN cache purani APK pakar leti thi (owner 2026-12-24 Admin auto-update na ana) — update URL hamesha versioned. */
+      emit('RollSync-Admin-1.0.14.apk', Buffer.from(ROLLSYNC_ADMIN_APK_BASE64, 'base64'));
     },
   };
 }
