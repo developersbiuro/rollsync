@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { api, departmentShort } from '../api.js';
 
-/* Exam Authorization Slips.
+/* Exam Permission Slips.
    Admin/HOD: Examination section (cycle config, events, thresholds,
    eligibility, bulk generate/publish, review/override, verify,
    CSV/PDF reports). Teacher: threshold section inside My Classes
    (own assigned subjects/classes only — server enforced).
-   Student: own published slips inside My Academics / Attendance &
+   Student: own published slips inside My Subjects and Class / Attendance &
    Reports + a dashboard card. No new teacher/student nav items. */
 
 const SEMS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -49,7 +49,7 @@ function SlipCard({ slip }) {
         </table>
       </div>
       <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-        Consolidated: {slip.consolidated.attended}/{slip.consolidated.held} ({slip.consolidated.percentage}%)
+        Combined: {slip.consolidated.attended}/{slip.consolidated.held} ({slip.consolidated.percentage}%)
         {' '}· Verification code: <b>{slip.verificationCode}</b>
       </div>
       {err && <div className="error">{err}</div>}
@@ -72,14 +72,14 @@ export function StudentExamSlips({ compact = false, goTo }) {
     const latest = data.slips[0];
     return (
       <div className="card">
-        <h3>Exam Authorization Slip</h3>
+        <h3>Exam Permission Slip</h3>
         {latest ? (
           <p>
             <b>{latest.eventName}</b>{' '}
             <span className={`chip ${latest.effectiveEligible ? 'present' : 'absent'}`}>
               {latest.effectiveEligible ? 'Eligible' : 'Not Eligible'}
             </span>{' '}
-            <span className="muted">Consolidated attendance {latest.consolidated.percentage}% as of {latest.cutoffDate}.</span>
+            <span className="muted">Combined attendance {latest.consolidated.percentage}% as of {latest.cutoffDate}.</span>
           </p>
         ) : (
           <p className="muted">An exam is published for your semester — your authorization slip will appear here once the college publishes it.</p>
@@ -93,7 +93,7 @@ export function StudentExamSlips({ compact = false, goTo }) {
   return (
     <div className="card">
       <h3>Exam Authorization</h3>
-      <p className="muted">Your published exam authorization slips. Eligibility is calculated subject-wise from attendance held up to the cutoff date.</p>
+      
       {err && <div className="error">{err}</div>}
       {!data && !err && <p className="muted">Loading…</p>}
       {data && data.slips.length === 0 && (
@@ -165,7 +165,7 @@ function ThresholdForm({ events, subjects, scopes, onSaved }) {
             )}</div>
         ))}
       </div>
-      <label>Reason (required, recorded in audit log)</label>
+      <label>Reason (required, recorded in change history)</label>
       <input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}
         placeholder="e.g. Department decision for this semester" required />
       <button className="btn amber" style={{ marginTop: 8 }} disabled={busy || !events.length}>
@@ -228,12 +228,8 @@ export function TeacherExamThresholds({ teacher }) {
   }
   return (
     <div className="card">
-      <h3>Exam Authorization Slips</h3>
-      <p className="muted">
-        Select your class, set the attendance percentage, and issue the slips.
-        Every student of the class gets a published slip — eligible or not eligible with the reason —
-        and is notified to download it from the Student app.
-      </p>
+      <h3>Exam Permission Slips</h3>
+      
       {err && <div className="error">{err}</div>}
       {classes.length === 0 && <p className="muted">No class is assigned yet — your classes will appear here once the timetable with your lectures is published.</p>}
       {classes.length > 0 && (
@@ -311,10 +307,7 @@ function AdminSimpleIssue({ onIssued }) {
   return (
     <div className="card">
       <h3>Issue Exam Slips — Whole Semester</h3>
-      <p className="muted">
-        Select the semester and attendance percentage. Slips for every department and class
-        of that semester are generated and published, and students are notified.
-      </p>
+      
       {err && <div className="error">{err}</div>}
       <form onSubmit={issue}>
         <div className="row">
@@ -412,11 +405,8 @@ export function AdminExamination({ data }) {
   return (
     <div>
       <div className="card">
-        <h3>Examination — Exam Authorization Slips</h3>
-        <p className="muted">
-          Issue slips for a whole semester below, review or override any slip, and verify slip codes.
-          Advanced cycle, event and threshold settings are at the bottom if ever needed.
-        </p>
+        <h3>Examination — Exam Permission Slips</h3>
+        
         {err && <div className="error">{err}</div>}
         {msg && <div className="success">{msg}</div>}
       </div>
@@ -558,7 +548,7 @@ export function AdminExamination({ data }) {
             </p>
             <div className="tbl-wrap">
               <table>
-                <thead><tr><th>Roll</th><th>Student</th><th>Class</th><th>Consolidated</th><th>Subject-wise</th><th>Status</th></tr></thead>
+                <thead><tr><th>Roll</th><th>Student</th><th>Class</th><th>Combined</th><th>Subject by Subject</th><th>Status</th></tr></thead>
                 <tbody>
                   {eligibility.rows.map((r) => (
                     <tr key={r.studentId}>
@@ -579,8 +569,8 @@ export function AdminExamination({ data }) {
       </div>
 
       <div className="card">
-        <h3>Subject-wise Thresholds</h3>
-        <p className="muted">HOD/Admin decides thresholds and locks them — an HOD/Admin threshold overrides any teacher threshold. Teachers decide thresholds for their own assigned subjects/classes from My Classes; where neither is set, the Admin default applies.</p>
+        <h3>Subject by Subject Thresholds</h3>
+        
         <ThresholdForm events={events} subjects={subjects} scopes={[]} onSaved={() => load(eventId)} />
         {thresholds.length > 0 && (
           <div className="tbl-wrap" style={{ marginTop: 10 }}>
@@ -608,8 +598,8 @@ export function AdminExamination({ data }) {
       </details>
 
       <div className="card">
-        <h3>HOD / Admin Review</h3>
-        <p className="muted">Approve a slip as calculated, or override its eligibility. A reason is required and every decision is audited. Review covers the whole college.</p>
+        <h3>HOD / Admin Check</h3>
+        
         {review.length === 0 && <p className="muted">No current slips for the selected exam — generate slips first.</p>}
         {review.map((s) => (
           <div key={s.id} style={{ borderTop: '1px dashed var(--line, #dde3ec)', padding: '10px 0' }}>
@@ -617,7 +607,7 @@ export function AdminExamination({ data }) {
             <span className={`chip ${s.effectiveEligible ? 'present' : 'absent'}`}>{s.effectiveEligible ? 'Eligible' : 'Not Eligible'}</span>{' '}
             <span className="chip leave">{s.review.status}</span>
             <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-              {s.reason} · Consolidated {s.consolidated.percentage}%
+              {s.reason} · Combined {s.consolidated.percentage}%
               {s.review.status !== 'pending' ? ` · ${s.review.status} by ${s.review.byName}: ${s.review.reason}` : ''}
             </div>
             <div className="row" style={{ alignItems: 'end', marginTop: 6 }}>

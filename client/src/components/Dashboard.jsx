@@ -314,7 +314,7 @@ export function TodayLectures({ lectures, onViewAll, title = "Today's Lectures" 
         <h3><span className="dash-ic">{I.book(20)}</span> {title}</h3>
         {onViewAll && <button className="link-btn" onClick={onViewAll}>View All →</button>}
       </div>
-      {lectures.length === 0 && <p className="muted">No lectures recorded today yet. Lectures appear here as teachers open their class rosters.</p>}
+      {lectures.length === 0 && <p className="muted">No lectures recorded today yet. Lectures appear here as teachers open their class lists.</p>}
       {lectures.length > 0 && (
         <div className="tbl-wrap">
           <table className="dash-tbl">

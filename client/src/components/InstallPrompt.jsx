@@ -45,6 +45,8 @@ export default function InstallPrompt() {
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pull, setPull] = useState(0);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
@@ -54,7 +56,7 @@ export default function InstallPrompt() {
     const onInstalled = () => { setInstalled(true); setPromptEvent(null); };
     const onOnline = () => setOffline(false);
     const onOffline = () => setOffline(true);
-    const onUpdate = () => setUpdateReady(true);
+    const onUpdate = () => { setUpdateReady(true); };
     window.addEventListener('rollsync-install-available', onAvailable);
     window.addEventListener('rollsync-installed', onInstalled);
     window.addEventListener('online', onOnline);
@@ -98,20 +100,69 @@ export default function InstallPrompt() {
     setTimeout(reloadOnce, worker ? 800 : 50);
   }
 
+  /* Owner 2026-12-25: refresh banner khatam — web layer updates
+     silently by itself, no banner/toast. */
+  useEffect(() => {
+    if (!updateReady) return undefined;
+    const busy = () => {
+      const el = document.activeElement;
+      return (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+        || document.querySelector('.help-overlay, [role="dialog"]');
+    };
+    if (!busy()) { applyUpdate(); return undefined; }
+    const t = setInterval(() => { if (!busy()) { clearInterval(t); applyUpdate(); } }, 5000);
+    return () => clearInterval(t);
+  }, [updateReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Owner 2026-12-25: Daraz jaisa swipe down to refresh — pull
+     down from the very top, logo circle + "Pull down to
+     refresh...", release refreshes. Only at scroll top. */
+  useEffect(() => {
+    let startY = null; let dy = 0;
+    const rootEl = () => document.getElementById('root');
+    const setShift = (v) => { const r = rootEl(); if (r) { r.style.transform = v ? `translateY(${v}px)` : ''; r.style.transition = v ? 'none' : 'transform .25s ease'; } };
+    const onStart = (e) => { if (window.scrollY <= 0 && !pullRefreshing) { startY = e.touches[0].clientY; dy = 0; } else startY = null; };
+    const onMove = (e) => {
+      if (startY === null) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy > 0 && window.scrollY <= 0) { e.preventDefault(); const v = Math.min(dy * 0.45, 96); setPull(v); setShift(v); }
+      else { setPull(0); setShift(0); }
+    };
+    const onEnd = () => {
+      if (startY === null) return;
+      const go = dy > 150;
+      startY = null; dy = 0;
+      if (go) { setPullRefreshing(true); setPull(64); setShift(64); setTimeout(() => window.location.reload(), 450); }
+      else { setPull(0); setShift(0); }
+    };
+    document.addEventListener('touchstart', onStart, { passive: true });
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onEnd);
+    document.addEventListener('touchcancel', onEnd);
+    return () => {
+      document.removeEventListener('touchstart', onStart);
+      document.removeEventListener('touchmove', onMove);
+      document.removeEventListener('touchend', onEnd);
+      document.removeEventListener('touchcancel', onEnd);
+      setShift(0);
+    };
+  }, [pullRefreshing]);
+
   const showInstall = !isInstalledApp() && !installed && !dismissed && (promptEvent || isIos());
 
+  const roleColour = /RollSyncAdmin/.test(navigator.userAgent) || window.location.pathname.startsWith('/admin') ? '#0c2239'
+    : /RollSyncTeacher/.test(navigator.userAgent) || window.location.pathname.startsWith('/teacher') ? '#0b6e8d' : '#0e7490';
   return (
     <>
-      {offline && (
-        <div className="pwa-banner pwa-offline no-print" role="alert">
-          <span><strong>No internet connection.</strong> RollSync data comes from the live server — internet is required for attendance, sign-in and reports. This message will disappear when the connection returns.</span>
+      {(pull > 4 || pullRefreshing) && (
+        <div className="no-print" aria-hidden="true" style={{ position: 'fixed', top: 0, left: 0, right: 0, height: Math.max(pull, pullRefreshing ? 64 : 0), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, zIndex: 60, pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{ width: 38, height: 38, borderRadius: '50%', background: roleColour, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 14, transform: pullRefreshing ? 'none' : `rotate(${pull * 3}deg)`, transition: 'transform .1s linear' }}>RS</div>
+          <div style={{ fontSize: 12, opacity: 0.75 }}>{pullRefreshing ? 'Refreshing...' : 'Pull down to refresh... ˅˅'}</div>
         </div>
       )}
-      {updateReady && (
-        <div className="pwa-banner no-print" role="status">
-          <span><strong>A new version is ready.</strong> Refresh to run the latest RollSync.</span>
-          <button type="button" className="btn small" onClick={applyUpdate} disabled={refreshing} aria-busy={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" className="btn small ghost" onClick={() => setUpdateReady(false)} aria-label="Close">✕</button>
+      {offline && (
+        <div className="pwa-banner pwa-offline no-print" role="alert">
+          <span><strong>No internet.</strong> Please turn on internet and try again.</span>
         </div>
       )}
       {showInstall && (

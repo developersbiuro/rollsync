@@ -235,10 +235,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
     <div>
       <div className="card">
         <h3>{editingId ? 'Edit Teaching Assignment' : 'Assign Teacher'} <HelpButton guide="teaching" /></h3>
-        <p className="muted">
-          Pick the class field by field — Department, Programme, Session, Semester, Shift, Group —
-          then the Subject, then the Teacher. A teacher must belong to the class&apos;s department.
-        </p>
+        
         {err && <div className="error" style={{ marginBottom: 10 }}>{err}</div>}
         {msg && <div className="success" style={{ marginBottom: 10 }}>{msg}</div>}
         <form onSubmit={save}>
@@ -426,12 +423,7 @@ export function TeachingAssignmentsSection({ data, preset = null }) {
           </div>
         </div>
         {rows === null && <p className="muted">Loading…</p>}
-        {rows !== null && rows.length === 0 && (
-          <p className="muted">
-            No teaching assignments yet. Assign the first teacher above — the old checkbox class scopes
-            keep working in parallel, so nobody loses access while you add these.
-          </p>
-        )}
+        
         {rows !== null && rows.length > 0 && shown.length === 0 && <p className="muted">No assignments match this search.</p>}
         {shown.length > 0 && (
           <div className="tbl-wrap">

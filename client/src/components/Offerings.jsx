@@ -201,12 +201,7 @@ export function OfferingsSection({ data, refresh, goTo }) {
     <div>
       <div className="card">
         <h3>{editingId ? 'Edit Subject Offering' : 'Add Subject Offering'} <HelpButton guide="offerings" /></h3>
-        <p className="muted">
-          Pick the class first (department → programme → session → semester → shift), then the subject.
-          The same subject can be offered in a different semester to the next batch — add another offering;
-          the catalogue record and the old batch stay untouched. After saving, the class stays selected so
-          you can add that class&apos;s subjects one after another.
-        </p>
+        
         {err && <div className="error" style={{ marginBottom: 10 }}>{err}</div>}
         {msg && <div className="success" style={{ marginBottom: 10 }}>{msg}</div>}
         <form onSubmit={save}>
@@ -268,11 +263,11 @@ export function OfferingsSection({ data, refresh, goTo }) {
               <input value={form.academicYear} onChange={(e) => set({ academicYear: e.target.value })} placeholder="2026-27" />
             </div>
             <div>
-              <label>Effective from (optional)</label>
+              <label>Start date (optional)</label>
               <input type="date" value={form.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} />
             </div>
             <div>
-              <label>Effective to (optional)</label>
+              <label>End date (optional)</label>
               <input type="date" value={form.effectiveTo} onChange={(e) => set({ effectiveTo: e.target.value })} />
             </div>
             <div>
@@ -333,13 +328,7 @@ export function OfferingsSection({ data, refresh, goTo }) {
           </div>
         </div>
         {rows === null && <p className="muted">Loading…</p>}
-        {rows !== null && rows.length === 0 && (
-          <p className="muted">
-            No subject offerings yet. Add the first one above — pick a class, then its subjects one by one,
-            exactly like a row of the paper timetable. Nothing is created automatically from the old
-            teacher assignments (see the migration check below for why).
-          </p>
-        )}
+        
         {rows !== null && rows.length > 0 && shown.length === 0 && (
           <p className="muted">No offerings match these filters.</p>
         )}
@@ -384,11 +373,7 @@ export function OfferingsSection({ data, refresh, goTo }) {
 
       <div className="card">
         <h3>Migration check (old teacher assignments)</h3>
-        <p className="muted">
-          Dry-run only: shows what the old checkbox assignments suggest, and why no offering is created
-          automatically — the old scopes never recorded programme, semester, group or academic year, so
-          deriving offerings would invent academic facts.
-        </p>
+        
         <button type="button" className="btn small ghost" disabled={busy} onClick={loadPreview}>
           Run migration check
         </button>

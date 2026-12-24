@@ -74,7 +74,7 @@ export function TeacherLeaveSelfService({ teacher, data }) {
     <div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3><span className="dash-ic">{I.calendar(20)}</span> My Leave</h3>
-        <p className="muted">Apply for your own leave here. The Admin/HOD decides; name a substitute and add a coverage note so your lectures are covered. Approved leave is marked in teacher attendance automatically.</p>
+        
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         <form onSubmit={apply}>
@@ -124,7 +124,7 @@ export function TeacherLeaveSelfService({ teacher, data }) {
 
       <div className="card">
         <h3><span className="dash-ic">{I.clock(20)}</span> My Lecture Rescheduling Requests</h3>
-        <p className="muted">File a request from <b>My Lectures</b> (Reschedule button on a scheduled lecture). The Admin/HOD decides — the lecture moves only after approval, and students are notified.</p>
+        
         {requests === null && <p className="muted">Loading…</p>}
         {requests && requests.length === 0 && <p className="muted">No rescheduling requests yet.</p>}
         {(requests || []).map((r) => (
@@ -166,7 +166,7 @@ export function AdminTeacherLeaveQueue({ data }) {
   async function decideLeave(leave, status) {
     const c = cov(leave.id);
     const reason = (c.reason || '').trim();
-    if (status === 'Rejected' && !reason) { setErr('Remarks are required when rejecting — tell the teacher why.'); return; }
+    if (status === 'Rejected' && !reason) { setErr('Notes are required when rejecting — tell the teacher why.'); return; }
     setErr(''); setMsg(''); setBusy(leave.id);
     try {
       const r = await api.post(`/api/teacher-leaves/${leave.id}/decision`, {
@@ -201,7 +201,7 @@ export function AdminTeacherLeaveQueue({ data }) {
     <div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3><span className="dash-ic">{I.calendar(20)}</span> Teacher Leave Applications{pendingLeaves.length ? ` — ${pendingLeaves.length} pending` : ''}</h3>
-        <p className="muted">Teachers apply for their own leave. Approve with a coverage note and substitute where needed; approval marks teacher attendance Leave (already-marked dates are never overwritten).</p>
+        
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <div className="success" role="status">{msg}</div>}
         {leaves === null && <p className="muted">Loading…</p>}
@@ -223,7 +223,7 @@ export function AdminTeacherLeaveQueue({ data }) {
               <div><label>Coverage Note</label>
                 <input value={cov(l.id).note !== undefined ? cov(l.id).note : (l.coverageNote || '')}
                   onChange={(e) => setCov(l.id, { note: e.target.value })} placeholder="How are the lectures covered?" /></div>
-              <div><label>Remarks (required to reject)</label>
+              <div><label>Notes (required to reject)</label>
                 <input value={cov(l.id).reason || ''} onChange={(e) => setCov(l.id, { reason: e.target.value })} placeholder="Decision remarks" /></div>
             </div>
             <p style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -249,7 +249,7 @@ export function AdminTeacherLeaveQueue({ data }) {
 
       <div className="card">
         <h3><span className="dash-ic">{I.clock(20)}</span> Lecture Rescheduling Requests{pendingRequests.length ? ` — ${pendingRequests.length} pending` : ''}</h3>
-        <p className="muted">Teachers ask to move a scheduled lecture. Approving re-checks teacher, class and room conflicts at decision time, then moves the lecture and notifies students.</p>
+        
         {requests === null && <p className="muted">Loading…</p>}
         {requests && pendingRequests.length === 0 && <p className="muted">No pending rescheduling requests.</p>}
         {pendingRequests.map((r) => (

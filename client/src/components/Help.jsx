@@ -10,12 +10,12 @@ import { useFocusTrap } from './ui.jsx';
 export const GUIDES = {
   dashboard: {
     title: 'Dashboard Guide',
-    about: 'A summary of attendance across the whole college — class-wise, subject-wise and teacher-wise. The numbers come from real records; there is no fake data.',
+    about: 'A summary of attendance across the whole college — class by class, subject by subject and teacher by teacher. The numbers come from real records; there is no fake data.',
     steps: [
       'The cards at the top show total students, teachers, subjects and today’s attendance.',
-      'In Class-wise Attendance, click a class to open the subjects for that class.',
-      'Use the toggle for the teacher-wise view — you will see subject × class rows for each teacher.',
-      'Percentage = (Present + Late) ÷ Eligible lectures. Exactly 75% is NOT a defaulter; below 75% is a defaulter.',
+      'In Class by Class Attendance, click a class to open the subjects for that class.',
+      'Use the toggle for the teacher by teacher view — you will see subject × class rows for each teacher.',
+      'Percentage = (Present + Late) ÷ Lectures counted. Exactly 75% is fine. Below 75% is short attendance.',
     ],
     notes: ['A teacher sees only their own assigned classes.', 'Scheduled lectures that have not taken place are not counted in the percentage.'],
   },
@@ -27,7 +27,7 @@ export const GUIDES = {
       'Then select Department → Programme → Session → Semester → Shift → Group (the Programme list is filtered automatically by department).',
       'Save. If the College Roll is a duplicate, the system will block it.',
       'If there are many students, use CSV Import — a preview is shown first, then you confirm.',
-      'If a student has attached a document (such as a medical certificate), a file button appears on the application — pressing it opens the document. Only Admin/HOD and the assigned teacher can view it, and every access is written to the audit log.',
+      'If a student has attached a document (such as a medical certificate), a file button appears on the application — pressing it opens the document. Only Admin/HOD and the assigned teacher can view it, and every access is written to the change history.',
       'Press the Send on WhatsApp button — your own WhatsApp will open with the message already written. Just press Send, and the message will go from your own number. You can also edit the message before sending.',
       'For a subject, enter just the name, code, type (Theory/Practical/Both) and credit hours in the Subject Catalogue; "+ Add new subject" is also available from other screens.',
     ],
@@ -104,13 +104,13 @@ export const GUIDES = {
     about: 'The HOD/Super Admin marks each teacher’s daily attendance — Present, Absent, Late or Leave.',
     steps: [
       'Select the date (today by default). A list of all active teachers will appear.',
-      'Next to each teacher, press Present / Absent / Late / Leave. Remarks are optional.',
+      'Next to each teacher, press Present / Absent / Late / Leave. Notes are optional.',
       'If everyone is present, press "Mark All Present", then change anyone who is absent or late.',
       'Press "Save Attendance" — everything is saved in one go.',
       'To change attendance for a past date, select the date and always write the reason.',
-      'In the Monthly Summary below, each teacher’s Present/Absent/Late/Leave and % are shown; download it with Export CSV.',
+      'In the Monthly Summary below, each teacher’s Present/Absent/Late/Leave and % are shown; download it with Download CSV.',
     ],
-    notes: ['A teacher has only one attendance record per day — saving again updates that same record.', 'Every mark/change is written to the audit log, showing who marked it and when.'],
+    notes: ['A teacher has only one attendance record per day — saving again updates that same record.', 'Every mark/change is written to the change history, showing who marked it and when.'],
   },
   myTeacherAttendance: {
     title: 'My Attendance Guide (Teacher)',
@@ -123,7 +123,7 @@ export const GUIDES = {
     notes: ['Percentage = (Present + Late) ÷ (Total − Leave).'],
   },
   lectures: {
-    title: 'My Lectures Guide (Lecture-wise)',
+    title: 'My Lectures Guide (Lecture by Lecture)',
     about: 'Your lectures in order: a Morning section and an Evening section, 1st Lecture, 2nd Lecture, 3rd Lecture… with the period number and time.',
     steps: [
       'Select the date (today by default). Your lectures will appear in the Morning/Evening sections in period order.',
@@ -141,7 +141,7 @@ export const GUIDES = {
       'Scan the QR on the student’s ID card — the QR contains a secret card code along with the College Roll, so an old card will not scan.',
       'If the camera does not work, press Present / Absent / Late next to the student in the list.',
       'Press the Send on WhatsApp button — your own WhatsApp will open with the message already written. Just press Send, and the message will go from your own number. You can also edit the message before sending.',
-      'If you make a mistake, mark the correct status again; the correction is written to the audit log.',
+      'If you make a mistake, mark the correct status again; the correction is written to the change history.',
       'When everyone is marked, close the lecture.',
     ],
     notes: ['A student is counted only once in a lecture — a duplicate scan will say "already marked".', 'A deactivated student cannot be marked.'],
@@ -160,13 +160,13 @@ export const GUIDES = {
   },
   reports: {
     title: 'Reports Guide',
-    about: '9 report types: Daily, Lecture-wise, Student Summary, Subject-wise, Department-wise, Teacher-wise, Monthly, Semester, Defaulters.',
+    about: '9 report types: Daily, Lecture by Lecture, Student Summary, Subject by Subject, Department by Department, Teacher by Teacher, Monthly, Semester, Short Attendance.',
     steps: [
       'Select the report type, then apply the filters (department, programme, session, semester, shift, dates).',
       'View the result in the summary cards and table; sorting and pages are below.',
       'For export, select CSV / Excel / PDF — a preview is shown first, then it downloads.',
-      'The Defaulter report lists students whose attendance is below the threshold.',
-      'Defaulter and Summary rows have a Send on WhatsApp button — your own WhatsApp will open with the shortage message already written (the student’s name, their attendance % and the required %). Just press Send, and the message will go from your own number.',
+      'The Short Attendance report lists students whose attendance is below the minimum.',
+      'Short Attendance and Summary rows have a Send on WhatsApp button — your own WhatsApp will open with the shortage message already written (the student’s name, their attendance % and the required %). Just press Send, and the message will go from your own number.',
     ],
     notes: ['Every report uses the same single calculation as the dashboard.', 'A teacher receives data only for their own classes.'],
   },
@@ -196,26 +196,26 @@ export const GUIDES = {
   },
   settings: {
     title: 'Settings Guide',
-    about: 'Attendance policy, defaulter threshold, teacher workload warning, WhatsApp alerts, demo dataset and system health.',
+    about: 'Attendance policy, minimum attendance, warning for too many lectures, WhatsApp alerts, demo dataset and system health.',
     steps: [
-      'Set the Defaulter Threshold (75% by default). The Late counts and Leave exclude switches are also here — saving applies them everywhere at once.',
+      'Set the Minimum Attendance (75% by default). The Late counts and Leave exclude switches are also here — saving applies them everywhere at once.',
       'Teacher workload warning: beyond this many assignments, the system asks for confirmation (it does not block).',
       'WhatsApp alerts: first get both templates approved in ZapClaw, then enter the API key and switch the toggle ON.',
       'The Demo Dataset card loads/removes the college timetable demo data — removal deletes only the demo records.',
       'Lectures are also generated daily in the background (daily maintenance); opening the timetable screen also tops them up automatically — neither method creates duplicate lectures.',
-      'MFA (Two-Factor): switch it ON from the MFA card in Settings — enter your email, an OTP code will arrive in your email, and confirm with that 6-digit code. No authenticator app is needed. At every login, after the password, the OTP will arrive by email. Keep your recovery codes safe.',
+      'MFA (Two-Factor): switch it ON from the MFA card in Settings — enter your email, an OTP code will arrive in your email, and confirm with that 6-digit code. No authenticator app is needed. At every login, after the password, the OTP will arrive by email. Keep your backup codes safe.',
     ],
-    notes: ['Policy changes are written to the audit log.', 'Removing demo data does not affect real records.'],
+    notes: ['Policy changes are written to the change history.', 'Removing demo data does not affect real records.'],
   },
   audit: {
-    title: 'Audit Log Guide',
+    title: 'Change History Guide',
     about: 'Every important change in the system is recorded here — who did what, and when. This record cannot be deleted or edited.',
     steps: [
       'Use the Type filter to see only one kind of action (for example teaching-assignment-create).',
       'Apply the Actor and date range filters.',
-      'Download the filtered log with Export CSV.',
+      'Download the filtered log with Download CSV.',
     ],
-    notes: ['Passwords and codes are never written to the audit log.'],
+    notes: ['Passwords and codes are never written to the change history.'],
   },
   cards: {
     title: 'QR ID Cards Guide',
@@ -229,14 +229,14 @@ export const GUIDES = {
   },
   myAttendance: {
     title: 'My Attendance Guide',
-    about: 'Your own attendance — overall percentage, subject-wise breakdown and lecture-by-lecture history.',
+    about: 'Your own attendance — overall percentage, subject by subject breakdown and lecture-by-lecture history.',
     steps: [
       'At the top, check your overall percentage and Present/Absent/Total lectures.',
-      'In the subject-wise table, attendance for each subject is shown separately.',
+      'In the subject by subject table, attendance for each subject is shown separately.',
       'The history shows the date and status of every lecture. Use the filter to select a date range.',
       'If an entry looks wrong, send a Correction Request for it — the teacher/Admin will decide.',
     ],
-    notes: ['With attendance below 75%, you may appear on the defaulter list.', 'Lectures covered by approved leave are not counted in the percentage.'],
+    notes: ['With attendance below 75%, you may appear on the short attendance list.', 'Lectures covered by approved leave are not counted in the percentage.'],
   },
   mySubjects: {
     title: 'My Subjects Guide',
@@ -300,7 +300,7 @@ export const GUIDES = {
       'Android (Chrome): press the "Install App" banner, then confirm Install. The icon will appear on your home screen.',
       'iPhone/iPad (Safari): press the Share button → "Add to Home Screen" → Add. Apple does not show a prompt itself, so these steps have to be done manually.',
       'After installing, your login stays the same — Admin, HOD, Teacher and Student accounts all work as before.',
-      'When a new version arrives, the app itself will say "A new version is ready — please refresh"; there is no risk of being stuck on an old version.',
+      'The app updates itself. You do not need to refresh it.',
     ],
     notes: [
       'Internet is required for attendance and data — attendance is not saved offline, and the app will clearly tell you when there is no internet.',

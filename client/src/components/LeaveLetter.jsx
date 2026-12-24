@@ -47,7 +47,7 @@ export default function LeaveLetter({ leave: l, footerExtra = null }) {
       </div>
       <table>
         <tbody>
-          <tr><td className="k">Applicant Name</td><td><b>{l.studentName}</b></td></tr>
+          <tr><td className="k">Name of Person Asking</td><td><b>{l.studentName}</b></td></tr>
           <tr><td className="k">Roll / ID</td><td>College Roll No: {l.collegeRoll} • GC Roll No: {l.gcRoll || '—'}</td></tr>
           <tr><td className="k">Department</td><td>{l.department || '—'}</td></tr>
           <tr><td className="k">Session / Shift</td><td>{l.session || '—'} • {l.shift || '—'}</td></tr>

@@ -76,7 +76,7 @@ const FEATURES = [
   },
   {
     icon: 'qr', title: 'Dynamic QR and QR ID Cards',
-    text: 'If GPS is weak in a room, attendance can still be marked with the teacher’s Dynamic QR code, which refreshes every 10 seconds, or by scanning the QR code on the student’s college ID card. Reissuing a card invalidates the old code.',
+    text: 'If GPS is weak in a room, attendance can still be marked with the teacher’s Changing QR code, which refreshes every 10 seconds, or by scanning the QR code on the student’s college ID card. Reissuing a card invalidates the old code.',
   },
   {
     icon: 'calendar', title: 'Timetable and Lectures',
@@ -84,7 +84,7 @@ const FEATURES = [
   },
   {
     icon: 'chart', title: 'Reports and Percentages',
-    text: 'Attendance registers, subject-wise and student-wise percentages, and low-attendance (defaulter) lists are generated from the same records marked in class. Exactly 75% is not counted as a defaulter.',
+    text: 'Attendance registers, subject by subject and student-wise percentages, and low-attendance (defaulter) lists are generated from the same records marked in class. Exactly 75% is not counted as a defaulter.',
   },
   {
     icon: 'file', title: 'Leave Applications',
@@ -96,7 +96,7 @@ const FEATURES = [
   },
   {
     icon: 'shield', title: 'Role-Based Access, Integrity and Audit',
-    text: 'Students see only their own record, teachers their assigned classes, and HODs and administration manage the college. Duplicate rolls, emails and subjects are blocked, mistaken records can be deleted safely when nothing is linked to them, and important actions are written to an audit trail.',
+    text: 'Students see only their own record, teachers their assigned classes, and HODs and administration manage the college. Duplicate rolls, emails and subjects are blocked, mistaken records can be deleted safely when nothing is linked to them, and important actions are written to an change history.',
   },
 ];
 
@@ -119,7 +119,7 @@ const PORTALS = [
   {
     icon: 'key', title: 'Super Admin Portal',
     text: 'The Super Admin controls the whole system at /admin: accounts and roles, HOD appointments, academic setup, settings, data-integrity checks and the complete reporting and audit view.',
-    points: ['Accounts, roles and settings', 'Full reports and audit trail', 'Integrity checks and safe deletion'],
+    points: ['Accounts, roles and settings', 'Full reports and change history', 'Integrity checks and safe deletion'],
   },
 ];
 
@@ -138,7 +138,7 @@ const STEPS = [
   },
   {
     title: 'Records, leave and reports follow',
-    text: 'The teacher sees the live list. Weak GPS gives a Pending result with the reason, never a false Present; Dynamic QR and QR ID cards remain as fallbacks, and percentages and defaulter lists are generated from the final record.',
+    text: 'The teacher sees the live list. Weak GPS gives a Pending result with the reason, never a false Present; Dynamic QR and QR ID cards remain as fallbacks, and percentages and short attendance lists are generated from the final record.',
   },
 ];
 
@@ -321,7 +321,7 @@ function DynamicQrSection({ link }) {
               <strong>When GPS is weak, RollSync says so.</strong> Indoor location can be uncertain,
               so an unclear reading becomes Pending with the reason shown — never a guessed
               Present and never an automatic Absent. The student can try again, and the teacher’s
-              Dynamic QR code (refreshed every 10 seconds) and the student QR ID card remain
+              Changing QR code (refreshed every 10 seconds) and the student QR ID card remain
               available as fallbacks. Location is read only at Check In, never tracked in the
               background.
             </span>
@@ -360,8 +360,8 @@ function ReportsSecuritySection() {
             <span className="public-card-ic">{Ic.chart(24)}</span>
             <h3>Reports</h3>
             <ul className="public-checklist">
-              <li><span className="public-check">{Ic.check(16)}</span>Daily and lecture-wise attendance registers</li>
-              <li><span className="public-check">{Ic.check(16)}</span>Student-wise and subject-wise attendance percentages</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Daily and lecture by lecture attendance registers</li>
+              <li><span className="public-check">{Ic.check(16)}</span>Student-wise and subject by subject attendance percentages</li>
               <li><span className="public-check">{Ic.check(16)}</span>Low-attendance (defaulter) identification for follow-up</li>
               <li><span className="public-check">{Ic.check(16)}</span>Leave status reflected in the final record</li>
               <li><span className="public-check">{Ic.check(16)}</span>Pending GPS results kept separate from Present and Absent</li>
@@ -374,7 +374,7 @@ function ReportsSecuritySection() {
               <li><span className="public-check">{Ic.check(16)}</span>Accounts are issued by the college — there is no public sign-up</li>
               <li><span className="public-check">{Ic.check(16)}</span>Role-based access: students, teachers, HODs and Super Admin see only what their role allows</li>
               <li><span className="public-check">{Ic.check(16)}</span>Password recovery by a one-time code sent to the registered email address</li>
-              <li><span className="public-check">{Ic.check(16)}</span>An audit trail records important actions and attendance corrections</li>
+              <li><span className="public-check">{Ic.check(16)}</span>An change history records important actions and attendance corrections</li>
               <li><span className="public-check">{Ic.check(16)}</span>Location read only at Check In — no background tracking, no facial recognition</li>
             </ul>
           </article>
@@ -436,7 +436,7 @@ function Home({ link }) {
       <section className="public-section">
         <div className="public-wrap">
           <SectionHead kicker="Features" title="Attendance, timetable and leave — one college record"
-            lead="From the timetable that creates each lecture to the defaulter list at the end of term, RollSync keeps the whole attendance cycle together — GPS check-in first, Dynamic QR and ID cards as fallbacks." />
+            lead="From the timetable that creates each lecture to the short attendance list at the end of term, RollSync keeps the whole attendance cycle together — GPS check-in first, Dynamic QR and ID cards as fallbacks." />
           <FeatureGrid items={FEATURES.slice(0, 6)} />
           <p className="public-center-btn">
             {link('/features', 'btn ghost public-btn', (<>Explore all features {Ic.arrow(17)}</>))}
@@ -490,13 +490,13 @@ function About({ link }) {
             <h2>Why RollSync exists</h2>
             <p>
               Paper registers are slow to mark, easy to lose and hard to turn into the percentages
-              and defaulter lists a college needs each term. RollSync was built so that attendance
+              and short attendance lists a college needs each term. RollSync was built so that attendance
               is recorded once, at the lecture itself, and every register, percentage and report is
               generated from that single record.
             </p>
             <p>
               The system covers the full cycle: academic setup (departments, classes, university-wide
-              subjects and timetable allocation), class timetables with teachers allocated directly
+              subjects and giving subjects and timetable), class timetables with teachers allocated directly
               in them, GPS attendance from the teacher’s device with Dynamic QR and student QR ID
               cards as fallbacks, leave applications, announcements and notifications, and
               reporting for teachers, HODs and administration.
@@ -586,7 +586,7 @@ function HowItWorks({ link }) {
               <span className="public-card-ic">{Ic.idCard(24)}</span>
               <h3>Student QR ID card</h3>
               <p>
-                Where GPS is weak, attendance can be marked with the teacher&apos;s Dynamic QR code, or by
+                Where GPS is weak, attendance can be marked with the teacher&apos;s Changing QR code, or by
                 scanning the QR code on the student&apos;s college ID card. The card code carries a secret, and reissuing a card
                 invalidates the previous code, so an old print or screenshot no longer works.
               </p>
@@ -596,7 +596,7 @@ function HowItWorks({ link }) {
               <h3>Corrections</h3>
               <p>
                 Genuine mistakes can be corrected by the teacher or administration, and corrections
-                are recorded in the audit trail with the attendance record, so the history of a
+                are recorded in the change history with the attendance record, so the history of a
                 record can always be checked.
               </p>
             </article>
@@ -705,13 +705,13 @@ function Privacy({ link }) {
 
           <LegalSection title="Data RollSync holds">
             <ul>
-              <li><strong>Account and identity details</strong> issued or confirmed by the college: name, role (student, teacher, HOD or administrator), college roll number and related identifiers, department and class.</li>
+              <li><strong>Account and personal details</strong> issued or confirmed by the college: name, role (student, teacher, HOD or administrator), college roll number and related identifiers, department and class.</li>
               <li><strong>Contact details</strong> provided for the account, including the registered email address used for password recovery.</li>
               <li><strong>Academic setup:</strong> subjects, timetable with direct teacher allocation, and lectures.</li>
               <li><strong>Attendance records:</strong> present, absent, late and leave status per lecture, including how attendance was marked (GPS check-in, a Dynamic QR scan or an ID-card scan), the distance and GPS accuracy recorded at check-in, and any later correction.</li>
               <li><strong>Leave applications</strong> and their decisions, and college announcements and notifications.</li>
-              <li><strong>Device and QR data:</strong> the mobile bound to a student account (a public device key, never the private key), the code on a student ID card, and the short-lived codes used in Dynamic QR sessions, which expire after about 10 seconds.</li>
-              <li><strong>Security and audit records:</strong> sign-in and session information and an audit trail of important actions, used to protect accounts and to check how a record was created or changed.</li>
+              <li><strong>Device and QR data:</strong> the mobile bound to a student account (a public device key, never the private key), the code on a student ID card, and the short-lived codes used in Changing QR sessions, which expire after about 10 seconds.</li>
+              <li><strong>Security and audit records:</strong> sign-in and session information and an change history of important actions, used to protect accounts and to check how a record was created or changed.</li>
             </ul>
           </LegalSection>
 
@@ -753,7 +753,7 @@ function Privacy({ link }) {
               eligibility and related administration, in line with college record-keeping practice.
               Accounts are protected by passwords, role-based access and session controls; password
               recovery uses a one-time code sent to the registered email address. The system keeps
-              an audit trail so that changes to attendance records can be reviewed.
+              an change history so that changes to attendance records can be reviewed.
             </p>
             <p>
               RollSync keeps you signed in with a secure session cookie in the browser, or a protected token in the app. It does
@@ -808,8 +808,8 @@ function Terms({ link }) {
           <LegalSection title="Honest attendance">
             <ul>
               <li>Only mark your own attendance, and only for a lecture you are attending.</li>
-              <li>Do not check in for someone else, lend your bound mobile or account for attendance, share or relay a live Dynamic QR code, or use another student&apos;s ID card or account. This is proxy attendance and is treated as misconduct under college rules.</li>
-              <li>Teachers and administrators must mark and correct attendance accurately; corrections are recorded in the audit trail.</li>
+              <li>Do not check in for someone else, lend your bound mobile or account for attendance, share or relay a live Changing QR code, or use another student&apos;s ID card or account. This is proxy attendance and is treated as misconduct under college rules.</li>
+              <li>Teachers and administrators must mark and correct attendance accurately; corrections are recorded in the change history.</li>
               <li>A GPS check-in records that your bound mobile was inside the teacher&apos;s attendance circle when you pressed Check In; a Dynamic QR scan records that a current code was scanned from your account. The college may still verify presence in the classroom, and the teacher&apos;s record in the room prevails in case of dispute.</li>
             </ul>
           </LegalSection>

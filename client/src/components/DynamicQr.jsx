@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { api } from '../api.js';
 import { I, todayLocal } from './Dashboard.jsx';
 
-/* Dynamic QR Attendance (frontend).
+/* Changing QR Attendance (frontend).
    Teacher displays a short-lived QR (token rotates every
    refreshSeconds, 10 s by default); students scan it with their own
    phone camera; the server validates the token and marks attendance.
@@ -75,8 +75,8 @@ function DisabledNotice() {
   return (
     <div className="card dqr-disabled">
       <span className="dqr-disabled-ic">{I.qr(28)}</span>
-      <h3>Dynamic QR Attendance is currently turned off</h3>
-      <p className="muted">The Super Admin has disabled Dynamic QR attendance. Please use the regular attendance marking until it is switched back on.</p>
+      <h3>Changing QR Attendance is currently turned off</h3>
+      
     </div>
   );
 }
@@ -128,7 +128,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
       try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ id: r.session.id })); } catch { /* ignore */ }
       setSession(r.session);
     } catch (ex) {
-      setErr(ex.message || 'Could not start Dynamic QR attendance.');
+      setErr(ex.message || 'Could not start Changing QR attendance.');
     } finally { setStartingId(''); }
   }
 
@@ -140,7 +140,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
   }, [loadLectures]);
 
   if (enabled === false && !session) {
-    return (<div><h3>Dynamic QR Attendance</h3><DisabledNotice /></div>);
+    return (<div><h3>Changing QR Attendance</h3><DisabledNotice /></div>);
   }
   if (session) {
     return <TeacherSessionScreen session={session} refreshSeconds={refreshSeconds} goTo={goTo} onEnded={onEnded} />;
@@ -149,7 +149,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
   return (
     <div>
       <div className="card">
-        <h3><span className="dash-ic">{I.qr(20)}</span> Dynamic QR Attendance</h3>
+        <h3><span className="dash-ic">{I.qr(20)}</span> Changing QR Attendance</h3>
         <p className="muted">
           Start attendance for one of today&apos;s lectures and show the QR code on the classroom screen.
           The code refreshes every {refreshSeconds} seconds, so a photo of it cannot be reused — students
@@ -165,9 +165,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
         )}
         <h4 className="dqr-subhead">Today&apos;s Lectures — {fmtDate(todayLocal())}</h4>
         {lectures === null && <p className="muted">Loading today&apos;s lectures…</p>}
-        {lectures && lectures.length === 0 && (
-          <p className="muted">No lectures assigned to you today. Timetable lectures appear here automatically; if a lecture is missing, check My Timetable or contact the Admin/HOD.</p>
-        )}
+        
         {(lectures || []).map((l) => {
           const canStart = l.status === 'Scheduled' || l.status === 'Open';
           return (
@@ -197,7 +195,7 @@ export function TeacherDynamicQr({ teacher, goTo }) {
         })}
         <p className="muted" style={{ marginTop: 10 }}>
           Teacher: {teacher ? teacher.name : ''}. Students who cannot scan can still be marked from
-          Mark Attendance (ID-card scan or roster) as usual.
+          Mark Attendance (ID-card scan or student list) as usual.
         </p>
       </div>
     </div>
@@ -286,7 +284,7 @@ function TeacherSessionScreen({ session: initialSession, refreshSeconds, goTo, o
   }, [fetchToken, fetchStatus]);
 
   async function endAttendance() {
-    if (!await askConfirm('End Dynamic QR attendance for this lecture?\n\nStudents will no longer be able to scan. Attendance already marked stays saved; anyone not marked yet can still be marked from Mark Attendance.')) return;
+    if (!await askConfirm('End Changing QR attendance for this lecture?\n\nStudents will no longer be able to scan. Attendance already marked stays saved; anyone not marked yet can still be marked from Mark Attendance.')) return;
     setEnding(true); setErr('');
     try {
       const r = await api.post(`/api/dynamic-qr/sessions/${initialSession.id}/end`, {});
@@ -495,7 +493,7 @@ export function LectureQrPanel({ lectureId }) {
 
 const SCAN_MESSAGES = {
   expired: 'This QR code has expired. Look at the classroom screen and scan the new code now showing.',
-  invalid: 'This is not a valid attendance QR code. Scan the Dynamic QR code shown by your teacher.',
+  invalid: 'This is not a valid attendance QR code. Scan the Changing QR code shown by your teacher.',
   closed: 'Attendance for this lecture is closed. Please speak to your teacher.',
   'already-marked': 'Your attendance is already marked for this lecture. You do not need to scan again.',
   'not-enrolled': 'You are not enrolled in this class, so this QR code cannot mark your attendance. If this is wrong, contact your teacher or the Admin/HOD office.',
@@ -570,7 +568,7 @@ export function StudentScanQr({ student, goTo }) {
     /* The printed ID-card QR (RS1.…) is for the teacher's scanner,
        not this screen — guide the student instead of submitting it. */
     if (/^RS1\./.test(token)) {
-      setHint('That is an ID-card QR code. Scan the Dynamic QR code on your teacher\u2019s screen instead.');
+      setHint('That is an ID-card QR code. Scan the Changing QR code on your teacher\u2019s screen instead.');
       return;
     }
     if (token === lastTokenRef.current) return; // same code still in frame
@@ -583,7 +581,7 @@ export function StudentScanQr({ student, goTo }) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setError({
         code: 'unsupported',
-        message: 'Camera scanning is not supported in this browser. Open RollSync in Chrome (or the RollSync app) over a secure connection, or ask your teacher to mark you from the roster.',
+        message: 'Camera scanning is not supported in this browser. Open RollSync in Chrome (or the RollSync app) over a secure connection, or ask your teacher to mark you from the student list.',
       });
       return;
     }
@@ -634,12 +632,12 @@ export function StudentScanQr({ student, goTo }) {
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         setError({
           code: 'permission',
-          message: 'Camera permission was denied. Allow camera access for RollSync in your browser settings, then tap Open Camera again — or ask your teacher to mark you from the roster.',
+          message: 'Camera permission was denied. Allow camera access for RollSync in your browser settings, then tap Open Camera again — or ask your teacher to mark you from the student list.',
         });
       } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
         setError({
           code: 'no-camera',
-          message: 'No camera was found on this device. Use a phone with a camera, or ask your teacher to mark you from the roster.',
+          message: 'No camera was found on this device. Use a phone with a camera, or ask your teacher to mark you from the student list.',
         });
       } else if (name === 'NotReadableError') {
         setError({
@@ -649,7 +647,7 @@ export function StudentScanQr({ student, goTo }) {
       } else {
         setError({
           code: 'camera',
-          message: 'The camera could not be started here (it needs a secure connection and camera permission). Try Chrome or the RollSync app, or ask your teacher to mark you from the roster.',
+          message: 'The camera could not be started here (it needs a secure connection and camera permission). Try Chrome or the RollSync app, or ask your teacher to mark you from the student list.',
         });
       }
     } finally { setStarting(false); }
@@ -670,7 +668,7 @@ export function StudentScanQr({ student, goTo }) {
       <div className="card dqr-student">
         <h3><span className="dash-ic">{I.qr(20)}</span> Scan Attendance QR</h3>
         <p className="muted">
-          Point your camera at the Dynamic QR code on your teacher&apos;s screen.
+          Point your camera at the Changing QR code on your teacher&apos;s screen.
           The code changes every few seconds, so scan the one currently showing.
           {student && student.name ? <> Signed in as <b>{student.name}</b>{student.collegeRoll ? ` (${student.collegeRoll})` : ''}.</> : null}
         </p>
@@ -722,10 +720,7 @@ export function StudentScanQr({ student, goTo }) {
                 </button>
               </div>
             )}
-            <p className="muted">
-              No camera or permission problem? Your teacher can still mark you from the class roster
-              or by scanning your ID card.
-            </p>
+            
           </>
         )}
       </div>
@@ -781,10 +776,10 @@ export function AdminDynamicQrSessions() {
   return (
     <div>
       <div className="card">
-        <h3><span className="dash-ic">{I.qr(20)}</span> Dynamic QR Sessions</h3>
+        <h3><span className="dash-ic">{I.qr(20)}</span> Changing QR Sessions</h3>
         <p className="muted">
-          Teacher-run Dynamic QR attendance sessions (QR refreshes every {refreshSeconds} seconds).
-          {enabled === false ? ' Dynamic QR is currently turned OFF — no new sessions can start.' : ''}
+          Teacher-run Changing QR attendance sessions (QR refreshes every {refreshSeconds} seconds).
+          {enabled === false ? ' Changing QR is currently turned OFF — no new sessions can start.' : ''}
         </p>
         {err && <div className="error">{err}</div>}
         <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
@@ -810,7 +805,7 @@ export function AdminDynamicQrSessions() {
 
         {sessions === null && <p className="muted">Loading sessions…</p>}
         {sessions && sessions.length === 0 && (
-          <p className="muted">No Dynamic QR sessions for this filter. Sessions appear here when a teacher starts Dynamic QR attendance.</p>
+          <p className="muted">No Changing QR sessions for this filter. Sessions appear here when a teacher starts Changing QR attendance.</p>
         )}
         {sessions && sessions.length > 0 && (
           <div className="tbl-wrap">

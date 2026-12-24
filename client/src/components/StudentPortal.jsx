@@ -38,7 +38,7 @@ function StudentNotifications() {
     <div className="card">
       <h3>Notifications</h3>
       {err && <div className="error">{err}</div>}
-      {list && list.length === 0 && <p className="muted">No notifications yet. Lecture, attendance, leave and device updates will appear here. College announcements are in the Announcements tab.</p>}
+      {list && list.length === 0 && <p className="muted">No notifications yet.</p>}
       {list && list.some((n) => !n.read) && <p><button className="btn small ghost" onClick={markAll}>Mark all read</button></p>}
       <div className="row" style={{ marginBottom: 8 }}>
         {['All', 'Attendance', 'Timetable', 'Leave', 'Security', 'Announcements'].map((c) => (
@@ -145,9 +145,7 @@ function StudentMySubjects({ student }) {
       </p>
       {err && <div className="error">{err}</div>}
       {rows === null && <p className="muted">Loading…</p>}
-      {rows !== null && rows.length === 0 && (
-        <p className="muted">No subjects have been added for your class yet — they will appear here once the Admin/HOD publishes your class timetable.</p>
-      )}
+      {rows !== null && rows.length === 0 && <p className="muted">No subjects yet.</p>}
       {rows !== null && rows.length > 0 && (
         <div className="tbl-wrap">
           <table>
@@ -155,11 +153,11 @@ function StudentMySubjects({ student }) {
             <tbody>
               {rows.map((o) => (
                 <tr key={o.id}>
-                  <td><b>{o.subjectName}</b></td>
-                  <td>{o.subjectCode || '—'}</td>
-                  <td>{o.subjectType || 'Theory'}</td>
-                  <td>{o.teachers && o.teachers.length ? o.teachers.map((t) => t.teacherName).join(', ') : <span className="muted">No teacher assigned</span>}</td>
-                  <td>{o.groupName ? `Group ${o.groupName}` : 'Whole class'}</td>
+                  <td data-label="Subject"><b>{o.subjectName}</b></td>
+                  <td data-label="Code">{o.subjectCode || '—'}</td>
+                  <td data-label="Type">{o.subjectType || 'Theory'}</td>
+                  <td data-label="Teacher">{o.teachers && o.teachers.length ? o.teachers.map((t) => t.teacherName).join(', ') : <span className="muted">No teacher yet</span>}</td>
+                  <td data-label="Class">{o.groupName ? `Group ${o.groupName}` : 'Whole class'}</td>
                 </tr>
               ))}
             </tbody>
@@ -171,7 +169,7 @@ function StudentMySubjects({ student }) {
 }
 
 
-/* My Academics (owner 2026-12-19): enrollment + subjects + semester
+/* My Subjects and Class (owner 2026-12-19): enrollment + subjects + semester
    merged. Credit units: required = creditHours x 16 (configurable
    server-side), completed = Closed lectures only. */
 function StudentAcademics() {
@@ -184,31 +182,19 @@ function StudentAcademics() {
   return (
     <div>
       <div className="card">
-        <h3>My Academics</h3>
-        <div className="tbl-wrap"><table><tbody>
-          <tr><td style={{ width: 180 }}><b>Student</b></td><td>{e.name} · College Roll {e.collegeRoll}{e.gcRoll ? ` · GC Roll ${e.gcRoll}` : ''}</td></tr>
-          <tr><td><b>Department</b></td><td>{e.department}</td></tr>
-          <tr><td><b>Programme</b></td><td>{e.program} · Session {e.session}</td></tr>
-          <tr><td><b>Semester</b></td><td>{e.semester} Semester · {e.shift}{e.groupName ? ` · Group ${e.groupName}` : ' · Whole class'}</td></tr>
-          <tr><td><b>Enrollment</b></td><td>{e.active ? 'Active' : 'Inactive'} · {sem.teachingWeeks} teaching weeks · {sem.subjectCount} subjects · {sem.totalCreditHours} total credit hours</td></tr>
-          {(sem.startDate || sem.endDate) && <tr><td><b>Semester Dates</b></td><td>{sem.startDate || '—'} → {sem.endDate || '—'}</td></tr>}
-        </tbody></table></div>
-        <p className="muted" style={{ marginTop: 8 }}>1 credit hour = {sem.lectureUnitsPerCreditHour} lecture units. Enrollment changes are made by the college office only.</p>
-      </div>
-      <div className="card">
         <h3>My Subjects</h3>
         {data.subjects.length === 0 && <p className="muted">No subjects have been published for your class yet.</p>}
         {data.subjects.length > 0 && (
           <div className="tbl-wrap"><table>
-            <thead><tr><th>Subject</th><th>Type</th><th>Credit Hours</th><th>Teacher</th><th>Lecture Units</th><th>Progress</th></tr></thead>
+            <thead><tr><th>Subject</th><th>Type</th><th>Credit Hours</th><th>Teacher</th><th>Lectures Done</th><th>Progress</th></tr></thead>
             <tbody>{data.subjects.map((x) => (
               <tr key={x.subjectId || x.subject}>
-                <td><b>{x.subjectCode ? `${x.subjectCode} — ` : ''}{x.subject}</b>{x.warning ? <><br /><span className="muted">{x.warning}</span></> : null}</td>
-                <td>{x.subjectType}</td>
-                <td>{x.creditHours ?? 'Not recorded'}</td>
-                <td>{x.teachers.length ? x.teachers.join(', ') : <span className="muted">No teacher assigned</span>}</td>
-                <td>{x.requiredUnits == null ? '—' : `${x.completedUnits} of ${x.requiredUnits} completed · ${x.remainingUnits} remaining`}</td>
-                <td>{x.progressPercent == null ? '—' : <span className="chip present">{x.progressPercent}%</span>}</td>
+                <td data-label="Subject"><b>{x.subjectCode ? `${x.subjectCode} — ` : ''}{x.subject}</b>{x.warning ? <><br /><span className="muted">{x.warning}</span></> : null}</td>
+                <td data-label="Type">{x.subjectType}</td>
+                <td data-label="Credit Hours">{x.creditHours ?? '—'}</td>
+                <td data-label="Teacher">{x.teachers.length ? x.teachers.join(', ') : <span className="muted">No teacher yet</span>}</td>
+                <td data-label="Lectures Done">{x.requiredUnits == null ? '—' : `${x.completedUnits} of ${x.requiredUnits} · ${x.remainingUnits} left`}</td>
+                <td data-label="Progress">{x.progressPercent == null ? '—' : <span className="chip present">{x.progressPercent}%</span>}</td>
               </tr>))}</tbody>
           </table></div>
         )}
@@ -248,7 +234,7 @@ function StudentSecurity() {
     <div>
       <div className="card">
         <h3>Security &amp; Devices</h3>
-        <p className="muted">Your account is linked to one primary mobile device. Attendance verification is only accepted from this registered device.</p>
+        
         {err && <div className="error">{err}</div>}
         {msg && <div className="success">{msg}</div>}
         {!data && !err && <p className="muted">Loading device status…</p>}
@@ -258,12 +244,12 @@ function StudentSecurity() {
             <tr><td><b>Status</b></td><td><span className="chip present">{active.status}</span></td></tr>
             <tr><td><b>Registered</b></td><td>{active.registeredAt ? new Date(active.registeredAt).toLocaleString() : '—'}</td></tr>
             <tr><td><b>Last Used</b></td><td>{active.lastAuthenticatedAt ? new Date(active.lastAuthenticatedAt).toLocaleString() : '—'}</td></tr>
-            <tr><td><b>Device Key</b></td><td>{active.keyFingerprint}</td></tr>
+            <tr><td><b>Phone Key</b></td><td>{active.keyFingerprint}</td></tr>
           </tbody></table></div>
         ) : <p className="muted">No active device is registered yet — it binds automatically on first Student app login.</p>)}
         {data && data.devices.length > 1 && (
           <div style={{ marginTop: 10 }}>
-            <h4>Device History</h4>
+            <h4>Phone History</h4>
             {data.devices.map((d) => (
               <div className="roster-item" key={d.id}>
                 <div><b>{d.label || d.platform}</b> <span className="muted">key {d.keyFingerprint}{d.revocationReason ? ` · ${d.revocationReason}` : ''}</span></div>
@@ -274,13 +260,13 @@ function StudentSecurity() {
         )}
       </div>
       <div className="card">
-        <h3>Request Device Replacement / Report Lost Device</h3>
-        <p className="muted">A second device never becomes active automatically — Admin/HOD approval is required, and the old device is revoked only then.</p>
+        <h3>Ask for a New Phone / Report Lost Phone</h3>
+        
         <form onSubmit={submit}>
           <div className="row">
             <div><label>Request</label>
               <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value, category: e.target.value === 'lost' ? 'Lost' : 'New Mobile' })}>
-                <option value="replacement">Request Device Replacement</option>
+                <option value="replacement">Ask to Change Phone</option>
                 <option value="lost">Report Lost Device</option>
               </select></div>
             <div><label>Reason</label>
@@ -318,7 +304,7 @@ function StudentSecurity() {
         {sec && sec.sessions.length > 1 && <button type="button" className="btn small ghost" onClick={logoutOthers}>Logout Other Sessions</button>}
         {data && data.securityActivity.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <h4>Device Activity</h4>
+            <h4>Phone Use</h4>
             {data.securityActivity.slice(0, 10).map((x) => (
               <div className="roster-item" key={x.id}>
                 <div>{x.reason}<br /><span className="muted">{String(x.at || '').slice(0, 16).replace('T', ' ')}</span></div>
@@ -478,7 +464,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
   }
   if (!sum) return <div className="card">Loading…</div>;
   /* Phase 7 (G-15): the warn threshold comes from the summary payload
-     (the Admin's configured defaulter threshold), never hardcoded. */
+     (the Admin's configured minimum attendance), never hardcoded. */
   const threshold = sum.threshold != null ? sum.threshold : 75;
   const attSum = fSum || sum;
   const attByDate = {};
@@ -643,7 +629,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
           <LatestNews goTo={goTo} />
           <Suspense fallback={null}><StudentExamSlips compact goTo={goTo} /></Suspense>
           <div className="card">
-            <h3>Subject-wise Attendance</h3>
+            <h3>Subject by Subject Attendance</h3>
             <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Attended</th><th>%</th></tr></thead>
               <tbody>{sum.subjects.map((s) => (
                 <tr key={s.name}><td>{s.name}</td><td>{s.attended != null ? s.attended : s.present + (s.late || 0)}/{s.total}</td>
@@ -733,7 +719,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
             <StatCard color="navy" icon={I.book(26)} label="Held Lectures" value={attSum.overall.total} />
           </div>
           <div className="card">
-            <h3>Subject-wise Attendance</h3>
+            <h3>Subject by Subject Attendance</h3>
             <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Held</th><th>Present</th><th>Late</th><th>Absent</th><th>Leave</th><th>%</th></tr></thead>
               <tbody>{attSum.subjects.map((s) => (
                 <tr key={s.name}><td>{s.name}</td><td>{s.total}</td><td>{s.present}</td><td>{s.late || 0}</td><td>{s.absent || 0}</td><td>{s.leave || 0}</td>
@@ -743,7 +729,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
           <Calendar history={attSum.history} />
           <div className="card">
             <h3>History (lecture-by-lecture)</h3>
-            <p className="muted">If a record looks wrong, use <b>Request Correction</b> next to it — your teacher reviews the request; attendance itself is never edited by students.</p>
+            
             {dMsg && <div className="success">{dMsg}</div>}
             {dErr && <div className="error">{dErr}</div>}
             {attDates.map((d) => (
@@ -797,7 +783,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
             {(sum.disputes || []).map((d) => (
               <div className="roster-item" key={d.id}>
                 <div><b>{d.subject}</b> — {d.date}: {d.currentStatus} → {d.requestedStatus}<br />
-                  <span className="muted">{d.reason}{d.status !== 'Pending' ? ` • Decided by ${d.decidedBy}` : ''}{d.decisionRemarks ? ` • Remarks: ${d.decisionRemarks}` : ''}</span></div>
+                  <span className="muted">{d.reason}{d.status !== 'Pending' ? ` • Decided by ${d.decidedBy}` : ''}{d.decisionNotes ? ` • Notes: ${d.decisionNotes}` : ''}</span></div>
                 <span className={`chip ${d.status === 'Pending' ? 'leave' : d.status === 'Accepted' ? 'present' : 'absent'}`}>{d.status}</span>
               </div>
             ))}
@@ -874,7 +860,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
           {sum.leaves.map((l) => (
             <div className="roster-item" key={l.id} style={l.status === 'Withdrawn' ? { opacity: 0.6 } : {}}>
               <div><b>{l.leaveType || 'Leave'}</b> — {l.fromDate} → {l.toDate} ({l.totalDays || 1} day{(l.totalDays || 1) > 1 ? 's' : ''})<br />
-                <span className="muted">{l.reason}{l.reasonDetail ? ` — ${l.reasonDetail}` : ''}{l.semester ? ` • ${l.semester}` : ''}{l.decidedBy ? ` • Decided by: ${l.decidedBy}` : ''}{l.decisionReason ? ` • Remarks: ${l.decisionReason}` : ''}</span></div>
+                <span className="muted">{l.reason}{l.reasonDetail ? ` — ${l.reasonDetail}` : ''}{l.semester ? ` • ${l.semester}` : ''}{l.decidedBy ? ` • Decided by: ${l.decidedBy}` : ''}{l.decisionReason ? ` • Notes: ${l.decisionReason}` : ''}</span></div>
               <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <span className={`chip ${l.status === 'Approved' ? 'present' : l.status === 'Rejected' ? 'absent' : l.status === 'Withdrawn' ? 'none' : 'leave'}`}>{l.status}</span>
                 {l.status === 'Pending' && (

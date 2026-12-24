@@ -65,7 +65,7 @@ function validFix(pos) {
     latitude, longitude,
     accuracyM: Math.round(accuracy * 10) / 10,
     capturedAt: new Date(ts).toISOString(),
-    /* Server refuses a desktop/laptop fix as the GPS centre —
+    /* Server refuses a desktop/laptop fix as the classroom location —
        Wi-Fi/IP location can be kilometres wrong. */
     /* Touch + small screen counts as phone even in Chrome
        Desktop-site mode (desktop UA) — owner 2026-12-20. */
@@ -166,10 +166,7 @@ function DisabledNotice() {
   return (
     <div className="card">
       <h3>Verified Digital Attendance</h3>
-      <p className="muted">
-        GPS check-in is <b>not enabled on the server yet</b>. Attendance continues through
-        <b> Dynamic QR</b> and the <b>QR ID card</b> until the owner switches it on.
-      </p>
+      
     </div>
   );
 }
@@ -410,7 +407,7 @@ export function StudentDigitalCheckIn({ children = null, onScanQr = null, scanOp
       </div>
       {challenges.length > 0 && (
         <div className="card">
-          <h3>Additional Confirmation Required</h3>
+          <h3>Please Confirm Again</h3>
           {challenges.map((c) => (
             <div className="roster-item" key={c.challengeId}>
               <div>Confirm your attendance for the current lecture before {new Date(c.expiresAt).toLocaleTimeString()}.</div>
@@ -425,7 +422,7 @@ export function StudentDigitalCheckIn({ children = null, onScanQr = null, scanOp
         <details>
           <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Get Help</summary>
           <p className="muted">Attendance does not mark itself. Inside the classroom, tap <b>Check In</b> for the open lecture. Your location is read only for that tap — there is no background tracking — and the server checks that you are within the lecture radius of your teacher's location before recording Present/Late.</p>
-          <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow precise foreground location for RollSync, step near a window or closer to your teacher, wait a few seconds and tap Check In again. A Pending result is not Absent, and retrying will not create duplicate attendance. If it still stays Pending, use Request Review or the Dynamic QR fallback above.</p>
+          <p className="muted"><b>Location not detected?</b> Turn GPS/Location ON, allow exact location while the app is open for RollSync, step near a window or closer to your teacher, wait a few seconds and tap Check In again. A Pending result is not Absent, and retrying will not create duplicate attendance. If it still stays Pending, use Request Review or the Changing QR backup way above.</p>
           <h4>Registered Device</h4>
           {device === undefined && <p className="muted">Loading device status…</p>}
           {device === null && <p className="muted">This mobile is being bound to your account. Only one primary device is active at a time.</p>}
@@ -717,7 +714,7 @@ export function TeacherDigitalAttendance() {
          the classroom, never in the background. */
       const locResult = await captureForegroundLocationDetailed();
       const teacherLocation = locResult.fix;
-      if (!teacherLocation) setMsg(`${locResult.message} The lecture still opens in fallback-only mode (Dynamic QR / manual marking, GPS centre Pending).`);
+      if (!teacherLocation) setMsg(`${locResult.message} The lecture still opens in fallback-only mode (Changing QR / marking by hand, classroom location not set yet).`);
       const r = await api.post('/api/digital-attendance/sessions', {
         lectureId: lecture.id, teacherLocation, radiusM,
         ...(classroomId ? { roomId: classroomId } : {}),
@@ -795,11 +792,11 @@ export function TeacherDigitalAttendance() {
       {session && (
         <div>
           <h4>{session.subject} — {session.status}</h4>
-          <p><span className={`chip ${session.centreStatus === 'ready' ? 'present' : 'leave'}`}>{session.gpsCentreChip || (session.centreStatus === 'ready' ? 'GPS centre: OK' : 'GPS centre: not set')}</span></p>
+          <p><span className={`chip ${session.centreStatus === 'ready' ? 'present' : 'leave'}`}>{session.gpsCentreChip || (session.centreStatus === 'ready' ? 'classroom location: OK' : 'classroom location: not set')}</span></p>
           {session.status === 'Open' && <CentrePairingPanel session={session} onDone={() => refresh(session.id)} />}
           <p className="muted">{session.centreStatus === 'ready'
             ? `Lecture location ready — ${radiusBadge(session)} from ${session.centreSourceLabel || 'opener location'}${session.centreAccuracyM != null ? ` (centre accuracy ${session.centreAccuracyM} m)` : ''}. Students tap Check In.${session.centreAccuracyWarning ? ` ${session.centreAccuracyWarning}` : ''}${session.wrongPlaceFlag && session.wrongPlaceFlag.flagged ? ` Wrong-place flag: ${session.wrongPlaceFlag.note}` : ''}`
-            : `Fallback only — Dynamic QR / manual marking. GPS centre Pending — ${session.centreReason || 'student GPS check-ins will stay Pending until you (or an Admin/HOD in the room) update the lecture location.'}`}</p>
+            : `Backup way only — Changing QR / marking by hand. classroom location not set yet — ${session.centreReason || 'student GPS check-ins will stay Pending until you (or an Admin/HOD in the room) update the lecture location.'}`}</p>
           {session.status === 'Open' && session.lectureId && (
             <Suspense fallback={<p className="muted">Generating QR code…</p>}>
               <LectureQrPanel lectureId={session.lectureId} />
@@ -856,7 +853,7 @@ export function PendingReviewList() {
   }, []);
   useEffect(() => { load(); }, [load]);
   async function confirmOne(row, status) {
-    const reason = await askPrompt(`Confirm ${row.studentName} (${row.collegeRoll}) as ${status} for ${row.subject}?\nReason (required, audit log):`, 'Student was present in class; GPS stayed Pending.');
+    const reason = await askPrompt(`Confirm ${row.studentName} (${row.collegeRoll}) as ${status} for ${row.subject}?\nReason (required, change history):`, 'Student was present in class; GPS stayed Pending.');
     if (!reason || !reason.trim()) return;
     setBusy(row.id); setErr(''); setMsg('');
     try {
@@ -867,7 +864,7 @@ export function PendingReviewList() {
   async function confirmBulk(status) {
     const ids = Object.keys(selected).filter((id) => selected[id]);
     if (!ids.length) { setErr('Select at least one Pending student first.'); return; }
-    const reason = await askPrompt(`Confirm ${ids.length} selected student(s) as ${status}?\nReason (required, audit log):`, 'Students were present in class; GPS stayed Pending.');
+    const reason = await askPrompt(`Confirm ${ids.length} selected student(s) as ${status}?\nReason (required, change history):`, 'Students were present in class; GPS stayed Pending.');
     if (!reason || !reason.trim()) return;
     setBusy('bulk'); setErr(''); setMsg('');
     try {
@@ -879,7 +876,7 @@ export function PendingReviewList() {
   return (
     <div className="card">
       <h3>Pending GPS Review{rows && rows.length ? ` (${rows.length})` : ''}</h3>
-      <p className="muted">Pending / Outside / Under Review check-ins. Confirming records Present/Late manually with a reason — it is <b>not</b> labelled GPS-verified. Approved Leave and Digitally Verified records are never overwritten. Outside GPS is uncertain indoors, not proof of absence.</p>
+      
       {err && <div className="error" role="alert">{err}</div>}
       {msg && <div className="success" role="status">{msg}</div>}
       {rows === null && <p className="muted">Loading…</p>}
@@ -1008,7 +1005,7 @@ export function AdminDigitalDevices() {
       </div>
       {data && (
         <div className="card">
-          <h3>Device Replacement Requests{pending.length + pendingDevices.length > 0 ? ` (${pending.length + pendingDevices.length} pending)` : ''}</h3>
+          <h3>New Phone Requests{pending.length + pendingDevices.length > 0 ? ` (${pending.length + pendingDevices.length} pending)` : ''}</h3>
           {pending.length === 0 && pendingDevices.length === 0 && (
             <p className="muted">No pending replacement request. When a student logs in on a new mobile while his old mobile is still bound, the new mobile appears here as Pending — Approve makes it the active device and revokes the old one; Reject keeps the old device.</p>
           )}
@@ -1017,7 +1014,7 @@ export function AdminDigitalDevices() {
               <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.reason}</span><br />
                 <span className="muted">Old device: {r.oldDevice ? `${r.oldDevice.platform} · ${r.oldDevice.status} · key ${r.oldDevice.keyFingerprint}` : 'none'} → New device: {r.newDevice ? `${r.newDevice.platform} · Pending · key ${r.newDevice.keyFingerprint}` : r.newDeviceId}</span></div>
               <span>
-                <button type="button" className="btn" disabled={busy === r.id} onClick={() => review(r.id, 'approve')}>Approve Replacement</button>{' '}
+                <button type="button" className="btn" disabled={busy === r.id} onClick={() => review(r.id, 'approve')}>Approve New Phone</button>{' '}
                 <button type="button" className="btn secondary" disabled={busy === r.id} onClick={() => review(r.id, 'reject')}>Reject</button>
               </span>
             </div>
@@ -1027,7 +1024,7 @@ export function AdminDigitalDevices() {
               <div><b>{d.studentName}</b> <span className="muted">{d.collegeRoll} · Pending replacement device</span><br />
                 <span className="muted">New device: {d.platform} · Pending · key {d.keyFingerprint}</span></div>
               <span>
-                <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve Replacement</button>{' '}
+                <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve New Phone</button>{' '}
                 <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'reject')}>Reject</button>
               </span>
             </div>
@@ -1036,7 +1033,7 @@ export function AdminDigitalDevices() {
       )}
       {data && (data.proxyAlerts || []).length > 0 && (
         <div className="card">
-          <h3>Proxy Alerts</h3>
+          <h3>Wrong-Phone Alerts</h3>
           {(data.proxyAlerts || []).map((a) => (
             <div className="roster-item" key={a.id}>
               <div><b>{a.studentName}</b> <span className="muted">{a.collegeRoll} · {new Date(a.at).toLocaleString()}{(a.proxyCount || 1) > 1 ? ` · ${a.proxyCount} attempts in 10 minutes (aggregated)` : ''}</span><br />
@@ -1047,7 +1044,7 @@ export function AdminDigitalDevices() {
       )}
       {reviewRequests.length > 0 && (
         <div className="card">
-          <h3>Attendance Review Requests</h3>
+          <h3>Attendance Check Requests</h3>
           {reviewRequests.map((r) => (
             <div className="roster-item" key={r.id}>
               <div><b>{r.studentName}</b> <span className="muted">{r.collegeRoll} · {r.subject} · {r.date} · {r.status}</span><br />
@@ -1064,7 +1061,7 @@ export function AdminDigitalDevices() {
       <PendingReviewList />
       <div className="card">
         <h3>Wrong-Place Centre Flag (owner decision)</h3>
-        <p className="muted">Default <b>OFF</b>. When ON, a newly set lecture centre is compared coarsely with the classroom fallback centre and flagged if it looks far away. Flag only — it never blocks opening a lecture or a student check-in, and no coordinates are recorded in the flag. Turn it on only on the owner's decision.</p>
+        
         <label>
           <input type="checkbox" checked={wrongPlaceFlag} disabled={busy === 'wrongplace'}
             onChange={async (e) => {
@@ -1076,7 +1073,7 @@ export function AdminDigitalDevices() {
       </div>
       {monitoring && (
         <div className="card">
-          <h3>GPS Monitoring</h3>
+          <h3>Location Check</h3>
           <p className="muted">Classrooms: <b>{monitoring.totalClassrooms}</b> · Fallback configured: <b>{monitoring.configuredGeofences}</b> · Missing: <b>{monitoring.missingGeofences}</b> · Pending verification: <b>{monitoring.pendingVerification}</b> · Inactive: <b>{monitoring.inactiveGeofences}</b> · GPS exceptions: <b>{monitoring.gpsExceptions}</b></p>
           {(monitoring.recentExceptions || []).map((x) => (
             <div className="roster-item" key={x.id}><div><b>{x.studentName}</b> <span className="muted">{x.collegeRoll} · {x.subject} · {x.date} · {x.status}{x.reason ? ` — ${x.reason}` : ''}</span></div></div>
@@ -1084,7 +1081,7 @@ export function AdminDigitalDevices() {
         </div>
       )}
       <div className="card">
-        <h3>Classroom Centre Fallback (optional)</h3>
+        <h3>Backup Classroom Location (optional)</h3>
         <p className="muted">Primary centre is the <b>teacher&apos;s location at lecture start</b> with a 10 m radius. Classroom centres here are <b>fallback only</b> when the teacher location is unavailable or poor. Student coordinates are read only when the student taps Check In and are never stored. The app samples location for a few seconds and uses the best fix; indoor accuracy up to 150 m is usable with a capped allowance around the radius, so students in the classroom verify while someone far away does not.</p>
         {unconfigured.length > 0 && (
           <div className="error" role="alert" style={{ marginBottom: 10 }}>
@@ -1114,8 +1111,8 @@ export function AdminDigitalDevices() {
               </select></div>
             <div><label>Location Source</label>
               <select value={geoForm.source} onChange={(e) => setGeoForm((f) => ({ ...f, source: e.target.value }))}>
-                <option value="manual-map-pin">Admin Verified Manual Map Pin</option>
-                <option value="gps-capture">GPS capture at classroom centre</option>
+                <option value="manual-map-pin">Admin Checked Map Pin</option>
+                <option value="gps-capture">Take location at classroom</option>
               </select></div>
             <div><label>GPS Accuracy (metres, if captured)</label><input type="number" step="any" value={geoForm.accuracyM} onChange={(e) => setGeoForm((f) => ({ ...f, accuracyM: e.target.value }))} /></div>
             <div><label>Policy</label>
@@ -1147,7 +1144,7 @@ export function AdminDigitalDevices() {
               {d.status !== 'Revoked' && (
                 <span>
                   {d.status === 'Pending'
-                    ? <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve Replacement</button>
+                    ? <button type="button" className="btn" disabled={busy === d.id} onClick={() => replacementDevice(d.id, 'approve')}>Approve New Phone</button>
                     : d.status === 'Suspended'
                     ? <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'activate')}>Re-activate</button>
                     : <button type="button" className="btn secondary" disabled={busy === d.id} onClick={() => deviceAction(d.id, 'suspend')}>Suspend</button>}{' '}

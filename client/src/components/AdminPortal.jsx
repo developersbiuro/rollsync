@@ -18,7 +18,7 @@ const AdminDynamicQrSessions = lazy(() => import('./DynamicQr.jsx').then((m) => 
 const AdminDigitalDevices = lazy(() => import('./DigitalAttendance.jsx').then((m) => ({ default: m.AdminDigitalDevices })));
 const AdminExamination = lazy(() => import('./Examination.jsx').then((m) => ({ default: m.AdminExamination })));
 
-/* Super Admin: the audit trail — attendance corrections (with old/new
+/* Super Admin: the change history — attendance corrections (with old/new
    status and the required reason), card reissues and student
    deactivations/reactivations, each with who did it and when. */
 function AuditLog() {
@@ -99,11 +99,11 @@ function AuditLog() {
     'student-password-reset': 'Student password reset (staff code)',
     'student-reset-code-issued': 'Student reset code issued',
     'password-change': 'Password changed',
-    'mfa-enrolled': 'MFA enabled',
+    'mfa-enrolled': 'Extra login code on',
     'mfa-disabled': 'MFA disabled',
     'mfa-failed': 'MFA code refused',
-    'mfa-recovery-used': 'MFA recovery code used',
-    'mfa-recovery-regenerated': 'MFA recovery codes regenerated',
+    'mfa-recovery-used': 'MFA backup code used',
+    'mfa-recovery-regenerated': 'MFA backup codes regenerated',
     'mfa-otp-sent': 'MFA OTP emailed',
     'mfa-legacy-disabled': 'Old authenticator MFA switched off',
     'backup-completed': 'Backup completed',
@@ -138,14 +138,14 @@ function AuditLog() {
     'backup-completed': 'Scheduled backup completed',
     'backup-failed': 'Scheduled backup FAILED',
   };
-  if (err) return <div className="card"><h3>Audit Log</h3><div className="error">{err}</div></div>;
+  if (err) return <div className="card"><h3>Change History</h3><div className="error">{err}</div></div>;
   if (!rows) return <div className="card">Loading…</div>;
   const typeOptions = Object.keys(label).sort();
   const shown = rows;
   return (
     <div className="card">
-      <h3>Audit Log — {total} entr{total === 1 ? 'y' : 'ies'} <HelpButton guide="audit" /></h3>
-      <p className="muted">Every attendance change made after marking is recorded here with the old status, new status, the reason given, who made it and when. Sign-ins (successful and failed), registrations, imports, card reissues, settings changes and student deactivations are recorded too. Entries are append-only — they cannot be edited or deleted.</p>
+      <h3>Change History — {total} entr{total === 1 ? 'y' : 'ies'} <HelpButton guide="audit" /></h3>
+      
       <div className="row mb-2.5 items-end">
         <div>
           <label>Filter by action</label>
@@ -155,7 +155,7 @@ function AuditLog() {
           </select>
         </div>
         <div>
-          <label>Actor (name or ID)</label>
+          <label>Person (name or ID)</label>
           <input value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} placeholder="e.g. T-101" />
         </div>
         <div>
@@ -167,7 +167,7 @@ function AuditLog() {
           <input type="date" value={toFilter} onChange={(e) => setToFilter(e.target.value)} />
         </div>
         <button type="button" className="btn small" onClick={exportCsv} disabled={exporting}>
-          {exporting ? 'Exporting…' : 'Export CSV'}
+          {exporting ? 'Exporting…' : 'Download CSV'}
         </button>
       </div>
       <div className="tbl-wrap">
@@ -205,7 +205,7 @@ const PERMISSION_LABELS = {
   canViewReports: 'View reports & exports',
   canCreateLectures: 'Create lectures directly (ad-hoc marking)',
   canExportReports: 'Export Reports',
-  canManageTimetable: 'Timetable Incharge — create / edit / publish timetable',
+  canManageTimetable: 'Timetable Manager — create / edit / publish timetable',
 };
 
 /* Phase 10F (Teachers-screen split): Faculty Management now holds
@@ -451,11 +451,11 @@ function TeacherManagement({ data, refresh, goTo }) {
               </select></div>
             <div><label className={labelCls}>Shift</label>
               <select className={inputCls} value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}>{SHIFTS.map((s) => <option key={s} value={s}>{s}</option>)}</select></div>
-            <div><label className={labelCls}>Designation</label>
+            <div><label className={labelCls}>Job Title</label>
               <select className={inputCls} value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })}>
                 <option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}
               </select></div>
-            <div><label className={labelCls}>Employment Status</label>
+            <div><label className={labelCls}>Job Status</label>
               <select className={inputCls} value={form.employmentStatus} onChange={(e) => setForm({ ...form, employmentStatus: e.target.value })}>
                 <option value="">—</option>{['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
               </select></div>
@@ -477,7 +477,7 @@ function TeacherManagement({ data, refresh, goTo }) {
           </select></div>
         <div><label className={labelCls}>Role</label>
           <select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="">All Roles</option><option value="teacher">Teacher</option><option value="hod">HOD</option><option value="incharge">Timetable Incharge</option>
+            <option value="">All Roles</option><option value="teacher">Teacher</option><option value="hod">HOD</option><option value="incharge">Timetable Manager</option>
           </select></div>
       </div>
 
@@ -487,7 +487,7 @@ function TeacherManagement({ data, refresh, goTo }) {
             <b className="text-slate-900">
               {panel.kind === 'profile' && `Profile — ${panel.teacher.name} (${panel.teacher.teacherId})`}
               {panel.kind === 'schedule' && `Teaching Schedule — ${panel.teacher.name}`}
-              {panel.kind === 'workload' && `Assigned Teaching Load — ${panel.teacher.name}`}
+              {panel.kind === 'workload' && `Lectures Given to Teacher — ${panel.teacher.name}`}
               {panel.kind === 'edit' && `Edit Details — ${panel.teacher.name}`}
               {panel.kind === 'transfer' && `Transfer Future Lectures — ${panel.teacher.name}`}
               {panel.kind === 'activity' && `Activity — ${panel.teacher.name}`}
@@ -500,7 +500,7 @@ function TeacherManagement({ data, refresh, goTo }) {
             <div className="mt-3 grid gap-4 text-sm text-slate-700 md:grid-cols-3">
               <div><b className="text-slate-900">Personal</b><br />{panel.data.teacher.name}<br />{panel.data.teacher.teacherId}<br />{panel.data.teacher.email || 'No email'}<br />{formatPkPhone(panel.data.teacher.phone) || 'No phone'}</div>
               <div><b className="text-slate-900">Employment</b><br />{panel.data.teacher.department}<br />{panel.data.teacher.designation || 'Designation not set'}<br />{panel.data.teacher.employmentStatus || 'Status not set'}{panel.teacher.isHod ? <><br />HOD role (college-wide admin)</> : null}</div>
-              <div><b className="text-slate-900">Account</b><br />{panel.data.teacher.active === false ? 'Inactive' : 'Active'}<br />Last login: {panel.data.teacher.lastLogin ? new Date(panel.data.teacher.lastLogin).toLocaleString() : 'Never'}<br />Timetable Incharge: {panel.data.permissions.canManageTimetable ? 'Yes' : 'No'}</div>
+              <div><b className="text-slate-900">Account</b><br />{panel.data.teacher.active === false ? 'Inactive' : 'Active'}<br />Last login: {panel.data.teacher.lastLogin ? new Date(panel.data.teacher.lastLogin).toLocaleString() : 'Never'}<br />Timetable Manager: {panel.data.permissions.canManageTimetable ? 'Yes' : 'No'}</div>
               <div className="md:col-span-3"><b className="text-slate-900">Teaching (from published timetable)</b><br />
                 Subjects: {panel.data.teaching.subjects.join(', ') || 'None yet'}<br />
                 Classes: {panel.data.teaching.classes.join(' | ') || 'None yet'}<br />
@@ -566,13 +566,13 @@ function TeacherManagement({ data, refresh, goTo }) {
                 <div><label className={labelCls}>Mobile Number</label><PhoneInput value={editForm.phone} onChange={(v) => setEditForm({ ...editForm, phone: v })} /></div>
                 <div><label className={labelCls}>Home Department</label>
                   <select className={inputCls} value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
-                <div><label className={labelCls}>Designation</label>
+                <div><label className={labelCls}>Job Title</label>
                   <select className={inputCls} value={editForm.designation} onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}>
                     <option value="">Not set</option>{(data.designations || []).map((d) => <option key={d} value={d}>{d}</option>)}
                     {editForm.designation && !(data.designations || []).includes(editForm.designation) && <option value={editForm.designation}>{editForm.designation}</option>}
                   </select></div>
                 <div><label className={labelCls}>Qualification</label><input className={inputCls} value={editForm.qualification} onChange={(e) => setEditForm({ ...editForm, qualification: e.target.value })} /></div>
-                <div><label className={labelCls}>Employment Status</label>
+                <div><label className={labelCls}>Job Status</label>
                   <select className={inputCls} value={editForm.employmentStatus} onChange={(e) => setEditForm({ ...editForm, employmentStatus: e.target.value })}>
                     <option value="">—</option>{['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
                   </select></div>
@@ -605,7 +605,7 @@ function TeacherManagement({ data, refresh, goTo }) {
           {panel.kind === 'activity' && panel.data && (
             panel.data.rows.length === 0
               ? <p className="mt-2 text-sm text-slate-500">No recorded activity for this teacher yet.</p>
-              : <div className="tbl-wrap mt-3"><table><thead><tr><th>When</th><th>Event</th><th>Actor</th><th>Description</th><th>Result</th></tr></thead>
+              : <div className="tbl-wrap mt-3"><table><thead><tr><th>When</th><th>Event</th><th>Person</th><th>Description</th><th>Result</th></tr></thead>
                 <tbody>{panel.data.rows.map((a) => <tr key={a.id}><td className="whitespace-nowrap">{new Date(a.at).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>{a.type}</td><td>{a.actor}</td><td>{a.description}</td><td>{a.result}</td></tr>)}</tbody></table></div>
           )}
         </div>
@@ -615,7 +615,7 @@ function TeacherManagement({ data, refresh, goTo }) {
         <table className="w-full text-sm">
           <thead><tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
             <th className="py-2 pr-3">Teacher</th><th className="py-2 pr-3">Teacher ID</th><th className="py-2 pr-3">Home Department</th>
-            <th className="py-2 pr-3">Assigned Teaching Load</th><th className="py-2 pr-3">Account Status</th><th className="py-2 pr-3">Last Login</th><th className="py-2 text-right">Actions</th>
+            <th className="py-2 pr-3">Lectures Given to Teacher</th><th className="py-2 pr-3">Account Status</th><th className="py-2 pr-3">Last Login</th><th className="py-2 text-right">Actions</th>
           </tr></thead>
           <tbody>
             {shown.map((t) => (
@@ -736,7 +736,7 @@ function AdminScanner({ data }) {
     <div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>Mark Attendance — Super Admin</h3>
-        <p className="muted">Choose the teacher whose lecture you are marking. The scanner console below is the teacher's own console — the lecture is recorded under the selected teacher.</p>
+        
         <div style={{ maxWidth: 340 }}>
           <label>Teacher</label>
           <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
@@ -752,7 +752,7 @@ function AdminScanner({ data }) {
   );
 }
 
-/* Attendance policy (Phase 5): the defaulter threshold AND the two
+/* Attendance policy (Phase 5): the minimum attendance AND the two
    calculation toggles live together — one card, one save. The
    toggles are read by the single shared calculation service on the
    server, so the dashboards, Reports Center, exports and the
@@ -791,13 +791,13 @@ function ThresholdSetting() {
   }
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h3>Attendance Policy &amp; Defaulter Threshold <HelpButton guide="settings" /></h3>
-      <p className="muted">Students whose attendance percentage falls below the threshold appear in the Defaulter Report and defaulter exports. The two policy switches change how every percentage in the system is calculated.</p>
+      <h3>Attendance Policy &amp; Minimum Attendance <HelpButton guide="settings" /></h3>
+      
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ maxWidth: 220 }}>
-          <label>Defaulter Threshold (%)</label>
+          <label>Minimum Attendance (%)</label>
           <input type="number" min="1" max="100" value={value} onChange={(e) => setValue(e.target.value)} />
         </div>
         <div style={{ maxWidth: 260 }}>
@@ -812,7 +812,7 @@ function ThresholdSetting() {
       </label>
       <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10 }}>
         <input type="checkbox" checked={leaveExcluded} onChange={(e) => setLeaveExcluded(e.target.checked)} style={{ marginTop: 3 }} />
-        <span><b>Exclude approved leave from eligible lectures</b><br /><span className="muted">ON: a lecture on an approved-leave day is left out of the student&apos;s total. OFF: approved-leave lectures count in the total (shown as Leave, not attended).</span></span>
+        <span><b>Exclude approved leave from lectures counted</b><br /><span className="muted">ON: a lecture on an approved-leave day is left out of the student&apos;s total. OFF: approved-leave lectures count in the total (shown as Leave, not attended).</span></span>
       </label>
       <div style={{ marginTop: 14 }}>
         <button className="btn amber" onClick={save}>Save Attendance Policy</button>
@@ -875,12 +875,7 @@ function DemoDataCard({ refresh }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Demo Dataset — College Evening Timetable</h3>
-      <p className="muted">
-        The BS 5th (2024–28) + BS 7th (2023–27) Evening timetable with demo teachers, demo students,
-        subject offerings, teaching assignments and generated lectures, so every feature can be tested.
-        Demo teachers sign in as T-901… with password Demo#901… (forced change on first login);
-        demo students are rolls 990001… with password Demo#123.
-      </p>
+      
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       {d && (
@@ -899,13 +894,13 @@ function DemoDataCard({ refresh }) {
 }
 
 /* Phase 8: WhatsApp attendance alerts (ZapClaw). When a student's
-   attendance falls below the defaulter threshold, RollSync sends the
+   attendance falls below the minimum attendance, RollSync sends the
    "shortage" template; at or below 60% it sends the stronger
    "warning" template — at most once per tier per 7 days, and only
    when this card is configured (API key saved) AND switched on. The
    API key is write-only: the server never sends it back, this card
    only ever learns whether one is saved. */
-const WA_SHORTAGE_TEMPLATE_TEXT = 'Hello {{1}}, your attendance is {{2}}%, which is below the college requirement of {{3}}%. Please improve your attendance, otherwise you may be placed on the defaulter list. — RollSync, Govt. Graduate College Samanabad Faisalabad';
+const WA_SHORTAGE_TEMPLATE_TEXT = 'Hello {{1}}, your attendance is {{2}}%, which is below the college requirement of {{3}}%. Please improve your attendance, otherwise you may be placed on the short attendance list. — RollSync, Govt. Graduate College Samanabad Faisalabad';
 const WA_WARNING_TEMPLATE_TEXT = 'URGENT — Attendance Warning: {{1}}, your attendance has fallen to only {{2}}% (required: {{3}}%). This is a critical level. Please correct your attendance immediately and contact your teacher. — RollSync, Govt. Graduate College Samanabad Faisalabad';
 function WhatsAppAlertsCard() {
   const [enabled, setEnabled] = useState(false);
@@ -948,11 +943,7 @@ function WhatsAppAlertsCard() {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>WhatsApp Attendance Alerts</h3>
-      <p className="muted">
-        When a student&apos;s attendance falls below the defaulter threshold, RollSync messages him on WhatsApp
-        (shortage alert), and again — more strongly — if it reaches 60% or below. At most one message per
-        level every 7 days. The in-app warnings work whether or not WhatsApp is configured.
-      </p>
+      
       <p>
         Status: {configured
           ? <b style={{ color: 'var(--teal, #0e7a5f)' }}>Configured — API key saved</b>
@@ -1037,7 +1028,7 @@ function AnnouncementCard() {
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ maxWidth: 220 }}>
-          <label>Audience</label>
+          <label>Who Will See It</label>
           <select value={audience} onChange={(e) => setAudience(e.target.value)}>
             <option value="all">All (Teachers + Students)</option>
             <option value="teachers">Teachers only</option>
@@ -1064,7 +1055,7 @@ function AnnouncementCard() {
   );
 }
 
-/* Phase 3 (GAP-016): Academic Structure — the Super Admin manages
+/* Phase 3 (GAP-016): Departments and Classes — the Super Admin manages
    Departments, Programmes, Sessions, Semesters and Subjects as
    database records. Values are created, edited and DEACTIVATED —
    never deleted: a deactivated value stays on every historical
@@ -1186,8 +1177,8 @@ function AcademicStructure({ data, refresh }) {
 
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h3>Academic Structure <HelpButton guide="academic" /></h3>
-      <p className="muted">Departments, programmes, sessions, semesters, shifts, subjects, class groups, rooms and period templates are managed here — registration forms, filters and reports read these records. Deactivate a value that is no longer offered; it stays on historical records. Delete is only for a record created by mistake — it is refused when anything is linked to it.</p>
+      <h3>Departments and Classes <HelpButton guide="academic" /></h3>
+      
       <div className="tabs">
         {ACADEMIC_KIND_META.map((m) => (
           <button key={m.kind} className={kind === m.kind ? 'active' : ''} onClick={() => switchKind(m.kind)}>{m.label}</button>
@@ -1247,7 +1238,7 @@ function AcademicStructure({ data, refresh }) {
                   {['Classroom', 'Lab', 'Hall', 'Other'].map((x) => <option key={x} value={x}>{x}</option>)}
                 </select></div>
               <div style={{ flexBasis: '100%' }}>
-                <label>Classroom Centre (GPS geofence pin)</label>
+                <label>Classroom Location (map pin)</label>
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
                   <svg width="110" height="110" viewBox="0 0 110 110" role="img" aria-label={`Geofence circle, radius ${form.radiusM || 10} metres`}>
                     <circle cx="55" cy="55" r="46" fill="rgba(25,167,206,0.12)" stroke="#0A6E8C" strokeWidth="2" />
@@ -1271,8 +1262,8 @@ function AcademicStructure({ data, refresh }) {
                   </div>
                 </div>
               </div>
-              <div><label>Centre Latitude</label><input type="number" step="any" value={form.latitude} onChange={(e) => set('latitude', e.target.value)} placeholder="31.450400" /></div>
-              <div><label>Centre Longitude</label><input type="number" step="any" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} placeholder="73.135000" /></div>
+              <div><label>Location Latitude</label><input type="number" step="any" value={form.latitude} onChange={(e) => set('latitude', e.target.value)} placeholder="31.450400" /></div>
+              <div><label>Location Longitude</label><input type="number" step="any" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} placeholder="73.135000" /></div>
               <div><label>Radius (metres) — classroom fallback only</label>
                 <select value={[10, 20, 30, 50].includes(Number(form.radiusM)) ? form.radiusM : '10'} onChange={(e) => set('radiusM', e.target.value)}>
                   <option value="10">10 m — Classroom (default)</option>
@@ -1391,12 +1382,12 @@ function SystemHealthCard() {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>System Health</h3>
-      <p className="muted">How the data is stored right now — the hybrid document/collection layout and the storage migration state. Read-only.</p>
+      
       {err && <div className="error">{err}</div>}
       {!info && !err && <p className="muted">Loading…</p>}
       {info && (
         <div className="tbl-wrap"><table><tbody>
-          <tr><td style={{ width: 220 }}><b>Database mode</b></td><td>{String(info.mode ?? info.dbMode ?? info.storageMode ?? '—')}</td></tr>
+          <tr><td style={{ width: 220 }}><b>Data saving way</b></td><td>{String(info.mode ?? info.dbMode ?? info.storageMode ?? '—')}</td></tr>
           <tr><td><b>Legacy storage</b></td><td>{info.legacy ? 'Yes — reading the legacy document arrays' : 'No'}</td></tr>
           <tr><td><b>Demo reset</b></td><td>{info.demoReset ? 'Enabled' : 'Disabled'}</td></tr>
           <tr><td><b>Storage migration</b></td><td>{mig ? <>{mig.verified ? 'Verified' : 'Not verified'}{mig.at ? ` • ${String(mig.at).slice(0, 16).replace('T', ' ')}` : ''}</> : '—'}</td></tr>
@@ -1435,25 +1426,25 @@ function SystemHealthCard() {
             const r = info.readiness;
             return (<>
               <tr><td><b>Daily cron secret (CRON_SECRET)</b></td><td>{r.cronSecretConfigured ? 'Configured — daily lecture generation can run' : 'Not configured — set CRON_SECRET in Vercel env (generation-on-read still works)'}</td></tr>
-              <tr><td><b>Backup encryption</b></td><td>{r.lastBackupEncrypted ? 'Last backup was encrypted' : 'Last backup not encrypted — set the backup passphrase in the backup job'}</td></tr>
+              <tr><td><b>Backup safety</b></td><td>{r.lastBackupEncrypted ? 'Last backup was encrypted' : 'Last backup not encrypted — set the backup passphrase in the backup job'}</td></tr>
               <tr><td><b>Demo accounts</b></td><td>{r.demoAccountsPresent
                 ? `Present (Super Admin demo: ${r.demoAccounts.superAdmin ? 'yes' : 'no'}, demo teachers: ${r.demoAccounts.teachers}, demo student: ${r.demoAccounts.students}) — remove/rotate after teacher testing ends`
                 : 'None detected'}</td></tr>
               <tr><td><b>Timetable</b></td><td>{r.timetablePublished} published • {r.timetableDraft} draft</td></tr>
               <tr><td><b>Offerings / Teaching assignments</b></td><td>{r.offerings} / {r.teachingAssignments}</td></tr>
               <tr><td><b>WhatsApp alerts</b></td><td>{r.whatsappAlertsEnabled ? 'Enabled' : 'Off'} • {r.whatsappConfigured ? 'API key saved' : 'no API key saved'} (activation needs owner approval + templates)</td></tr>
-              <tr><td><b>MFA (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
+              <tr><td><b>Extra Login Code (Admin/HOD)</b></td><td>{r.mfaEnrolledAdmins} of {r.totalAdmins} enrolled (email OTP)</td></tr>
               <tr><td><b>Email OTP sending (SMTP)</b></td><td>{r.emailStatus && r.emailStatus.configured
                 ? `Configured (${r.emailStatus.host || 'SMTP'}:${r.emailStatus.port}${r.emailStatus.secure ? ', TLS' : ', STARTTLS'}) — OTP emails can be sent`
-                : `Email setup pending — missing ${(r.emailStatus && r.emailStatus.missing && r.emailStatus.missing.length ? r.emailStatus.missing.join(', ') : 'SMTP_HOST, SMTP_USER, SMTP_PASS')} in Vercel env (owner step: Gmail App Password as SMTP_PASS); MFA enrolment and password-reset OTP stay paused until then`}</td></tr>
+                : `Email setup pending — missing ${(r.emailStatus && r.emailStatus.missing && r.emailStatus.missing.length ? r.emailStatus.missing.join(', ') : 'SMTP_HOST, SMTP_USER, SMTP_PASS')} in Vercel env (owner step: Gmail App Password as SMTP_PASS); extra login code setup and password-reset OTP stay paused until then`}</td></tr>
               {r.monitoring && (
-                <tr><td><b>Error monitoring</b></td><td>
+                <tr><td><b>Error check</b></td><td>
                   Structured JSON error logs on (Vercel logs) • webhook {r.monitoring.webhookConfigured ? 'configured (ERROR_WEBHOOK_URL)' : 'not configured (optional ERROR_WEBHOOK_URL)'} • this instance: {r.monitoring.requests} requests, {r.monitoring.errors5xx} server errors
                   {r.monitoring.lastError ? <><br /><span className="muted">Last error: {String(r.monitoring.lastError.at).slice(0, 16).replace('T', ' ')} {r.monitoring.lastError.method} {r.monitoring.lastError.path} — {r.monitoring.lastError.message}</span></> : null}
                 </td></tr>
               )}
-              <tr><td><b>Demo reset endpoint</b></td><td>{r.demoReset ? 'Enabled (demo mode)' : 'Disabled in production'}</td></tr>
-              <tr><td><b>Demo logins</b></td><td>{r.demoLoginsEnabled === false ? 'Switched OFF (ENABLE_DEMO_LOGINS=false) — seeded demo credentials refused' : 'On (default — for teacher testing; set ENABLE_DEMO_LOGINS=false after rotating the Super Admin password to switch off)'}</td></tr>
+              <tr><td><b>Demo reset link</b></td><td>{r.demoReset ? 'Enabled (demo mode)' : 'Disabled in production'}</td></tr>
+              <tr><td><b>Demo logins</b></td><td>{r.demoLoginsEnabled === false ? 'Switched OFF (ENABLE_DEMO_LOGINS=false) — demo login details will not work' : 'On (default — for teacher testing; set ENABLE_DEMO_LOGINS=false after rotating the Super Admin password to switch off)'}</td></tr>
               <tr><td><b>Settings secret encryption</b></td><td>{r.settingsEncryption === 'configured'
                 ? `Configured (AES-256-GCM)${r.whatsappKeyEncrypted ? ' — WhatsApp API key stored encrypted' : ''}`
                 : r.settingsEncryption === 'invalid-key'
@@ -1467,8 +1458,8 @@ function SystemHealthCard() {
           {countsRows(info.collectionCounts || info.collections).map(([k, v]) => (
             <tr key={`col-${k}`}><td><b>Collection — {k}</b></td><td>{v}</td></tr>
           ))}
-          {info.documentCount != null && <tr><td><b>Document records</b></td><td>{info.documentCount}</td></tr>}
-          {info.collectionCount != null && <tr><td><b>Collection records</b></td><td>{info.collectionCount}</td></tr>}
+          {info.documentCount != null && <tr><td><b>Saved documents</b></td><td>{info.documentCount}</td></tr>}
+          {info.collectionCount != null && <tr><td><b>Saved records</b></td><td>{info.collectionCount}</td></tr>}
         </tbody></table></div>
       )}
       <div style={{ marginTop: 10 }}>
@@ -1484,8 +1475,8 @@ function SystemHealthCard() {
    key — enrolment emails a test OTP to the account's address and
    the returned code turns MFA on; every login then emails a fresh
    OTP. Recovery codes shown ONCE. Disabling (or regenerating
-   recovery codes) needs the password AND an emailed OTP (or a
-   recovery code). Enabling/disabling signs out other sessions.
+   backup codes) needs the password AND an emailed OTP (or a
+   backup code). Enabling/disabling signs out other sessions.
    When SMTP is not configured the card says so honestly. */
 function MfaSettingsCard() {
   const [status, setStatus] = useState(null);
@@ -1578,7 +1569,7 @@ function MfaSettingsCard() {
       const r = await api.post('/api/auth/mfa/recovery-codes', { password, code: code.trim() });
       setDisableForm(false); setPassword(''); setCode(''); setOtpSentTo('');
       setRecoveryCodes(r.recoveryCodes || []);
-      setMsg('New recovery codes generated — the previous set no longer works.');
+      setMsg('New backup codes generated — the previous set no longer works.');
       load();
     } catch (ex) { setErr(ex.message); }
     finally { setBusy(false); }
@@ -1588,11 +1579,7 @@ function MfaSettingsCard() {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Two-Factor Authentication (MFA) — Email OTP</h3>
-      <p className="muted">
-        Extra protection for your Super Admin / HOD account: after your password at login, a
-        <b> 6-digit OTP code will be emailed to you</b> — no authenticator app, no QR code.
-        It is <b>optional</b> and only for your own account — nobody else is affected.
-      </p>
+      
       {err && <div className="error">{err}</div>}
       {msg && <div className="success">{msg}</div>}
       {!status && !err && <p className="muted">Loading…</p>}
@@ -1602,7 +1589,7 @@ function MfaSettingsCard() {
       {emailPending && (
         <div className="demo-box" style={{ textAlign: 'left' }}>
           <b>Email setup pending</b> — email sending is not configured on the server yet, so OTP
-          emails cannot be sent and MFA enrolment is paused. Login works exactly as before.
+          emails cannot be sent and extra login code setup is paused. Login works exactly as before.
           <br />Owner step: set <b>SMTP_HOST</b>, <b>SMTP_USER</b> and <b>SMTP_PASS</b> in the Vercel environment
           (an App Password for Gmail), then this card will become ready automatically.
         </div>
@@ -1610,7 +1597,7 @@ function MfaSettingsCard() {
       {status && (
         <p>
           Status: {status.enabled
-            ? <b>ON{status.enrolledAt ? ` since ${String(status.enrolledAt).slice(0, 10)}` : ''} — OTP is sent to {status.email} — {status.recoveryCodesRemaining} recovery code(s) left</b>
+            ? <b>ON{status.enrolledAt ? ` since ${String(status.enrolledAt).slice(0, 10)}` : ''} — OTP is sent to {status.email} — {status.recoveryCodesRemaining} backup code(s) left</b>
             : <b>OFF — login uses only your password</b>}
         </p>
       )}
@@ -1655,32 +1642,32 @@ function MfaSettingsCard() {
         </div>
       )}
       {status && status.enabled && !disableForm && (
-        <button type="button" className="btn ghost" onClick={() => setDisableForm(true)}>Disable MFA / new recovery codes…</button>
+        <button type="button" className="btn ghost" onClick={() => setDisableForm(true)}>Disable MFA / new backup codes…</button>
       )}
       {status && status.enabled && disableForm && (
         <form onSubmit={disable}>
           <p className="muted">First enter your password to request an OTP by email, then enter the code and choose an option
-            (a recovery code also works{otpSentTo ? <> — OTP sent to <b>{otpSentTo}</b></> : ''}):</p>
+            (a backup code also works{otpSentTo ? <> — OTP sent to <b>{otpSentTo}</b></> : ''}):</p>
           <div style={{ maxWidth: 420, display: 'grid', gap: 10 }}>
             <div><label>Your current password</label>
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></div>
-            <div><label>Email OTP / recovery code</label>
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="6-digit OTP code, or a recovery code" autoComplete="one-time-code" required /></div>
+            <div><label>Email OTP / backup code</label>
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="6-digit OTP code, or a backup code" autoComplete="one-time-code" required /></div>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" className="btn ghost" disabled={busy || !password} onClick={() => sendChangeOtp('disable')}>Send OTP by Email</button>
             <button className="btn red" disabled={busy}>{busy ? 'Please wait…' : 'Turn MFA OFF'}</button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={regenerate}>Generate new recovery codes</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={regenerate}>Generate new backup codes</button>
             <button type="button" className="btn ghost" onClick={() => { setDisableForm(false); setPassword(''); setCode(''); setOtpSentTo(''); }}>Cancel</button>
           </div>
-          <p className="muted">The same OTP also works for new recovery codes — first tap “Send OTP by Email”, then enter the code and tap “Generate new recovery codes”.</p>
+          
         </form>
       )}
     </div>
   );
 }
 
-/* Master architecture (2026-12-15): Attendance Corrections — the
+/* Master architecture (2026-12-15): Attendance Fixes — the
    student correction-request queue (disputes API), decidable here by
    Admin/HOD. Original + requested status, reason, remarks on reject;
    acceptance is audit-logged server-side, never a silent overwrite. */
@@ -1688,7 +1675,7 @@ function AttendanceCorrections() {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [status, setStatus] = useState('Pending'); const [q, setQ] = useState('');
-  const [remarks, setRemarks] = useState({}); const [busy, setBusy] = useState('');
+  const [remarks, setNotes] = useState({}); const [busy, setBusy] = useState('');
   const [teacherReqs, setTeacherReqs] = useState([]);
   const load = () => {
     api.get('/api/disputes').then((r) => setRows(r.disputes || [])).catch((ex) => { setErr(ex.message); setRows([]); });
@@ -1696,7 +1683,7 @@ function AttendanceCorrections() {
   };
   async function decideTeacher(r, decision) {
     const rem = (remarks[r.id] || '').trim();
-    if (decision === 'Rejected' && !rem) { setErr('Remarks are required when rejecting.'); return; }
+    if (decision === 'Rejected' && !rem) { setErr('Notes are required when rejecting.'); return; }
     setBusy(r.id); setErr(''); setMsg('');
     try {
       await api.post(`/api/attendance-correction-requests/${r.id}/decision`, { decision, remarks: rem });
@@ -1707,7 +1694,7 @@ function AttendanceCorrections() {
   useEffect(() => { load(); }, []);
   async function decide(d, decision) {
     const rem = (remarks[d.id] || '').trim();
-    if (decision === 'Rejected' && !rem) { setErr('Remarks are required when rejecting — tell the student why.'); return; }
+    if (decision === 'Rejected' && !rem) { setErr('Notes are required when rejecting — tell the student why.'); return; }
     setBusy(d.id); setErr(''); setMsg('');
     try {
       await api.post(`/api/disputes/${d.id}/decision`, { decision, remarks: rem });
@@ -1719,8 +1706,8 @@ function AttendanceCorrections() {
     && (!q.trim() || `${d.studentName} ${d.collegeRoll} ${d.subject}`.toLowerCase().includes(q.trim().toLowerCase())));
   return (
     <div className="card">
-      <h3>Attendance Corrections</h3>
-      <p className="muted">Correction requests from students and teachers (after the same-day editing deadline). Accepting updates the record with a full audit entry (original status, new status, reason, who decided); rejecting needs remarks for the student.</p>
+      <h3>Attendance Fixes</h3>
+      
       {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ maxWidth: 200 }}><label>Status</label>
@@ -1745,11 +1732,11 @@ function AttendanceCorrections() {
                   {d.decidedBy && <><br /><span className="muted">by {d.decidedBy}</span></>}</td>
                 <td>{d.status === 'Pending' ? (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 220 }}>
-                    <input placeholder="Remarks (required to reject)" value={remarks[d.id] || ''}
-                      onChange={(e) => setRemarks((m) => ({ ...m, [d.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
+                    <input placeholder="Notes (required to reject)" value={remarks[d.id] || ''}
+                      onChange={(e) => setNotes((m) => ({ ...m, [d.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
                     <button type="button" className="btn small green" disabled={busy === d.id} onClick={() => decide(d, 'Accepted')}>Accept</button>
                     <button type="button" className="btn small red" disabled={busy === d.id} onClick={() => decide(d, 'Rejected')}>Reject</button>
-                  </div>) : <span className="muted">{d.decisionRemarks || '—'}</span>}</td>
+                  </div>) : <span className="muted">{d.decisionNotes || '—'}</span>}</td>
               </tr>))}
             </tbody></table></div>)}
       <h4 style={{ marginTop: 18 }}>Teacher correction requests (after same-day deadline)</h4>
@@ -1766,11 +1753,11 @@ function AttendanceCorrections() {
                 {r.decidedBy && <><br /><span className="muted">by {r.decidedBy}</span></>}</td>
               <td>{r.status === 'Pending' ? (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 220 }}>
-                  <input placeholder="Remarks (required to reject)" value={remarks[r.id] || ''}
-                    onChange={(e) => setRemarks((m) => ({ ...m, [r.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
+                  <input placeholder="Notes (required to reject)" value={remarks[r.id] || ''}
+                    onChange={(e) => setNotes((m) => ({ ...m, [r.id]: e.target.value }))} style={{ flex: '1 1 140px' }} />
                   <button type="button" className="btn small green" disabled={busy === r.id} onClick={() => decideTeacher(r, 'Approved')}>Approve</button>
                   <button type="button" className="btn small red" disabled={busy === r.id} onClick={() => decideTeacher(r, 'Rejected')}>Reject</button>
-                </div>) : <span className="muted">{r.decisionRemarks || '—'}</span>}</td>
+                </div>) : <span className="muted">{r.decisionNotes || '—'}</span>}</td>
             </tr>))}
           </tbody></table></div>)}
     </div>
@@ -1779,7 +1766,7 @@ function AttendanceCorrections() {
 
 /* Attendance Records — read-only detailed records with search and
    status/date filters, from the same server report query that powers
-   Reports & Exports (one calculation service, no second copy). */
+   Reports and Downloads (one calculation service, no second copy). */
 function AttendanceRecords() {
   const [result, setResult] = useState(null); const [err, setErr] = useState('');
   const [q, setQ] = useState(''); const [status, setStatus] = useState('');
@@ -1809,7 +1796,7 @@ function AttendanceRecords() {
   return (
     <div className="card">
       <h3>Attendance Records</h3>
-      <p className="muted">Every marked record in scope, newest first. Corrections go through Attendance Corrections — records are never edited silently here.</p>
+      
       {err && <div className="error">{err}</div>}
       <div className="row items-end">
         <div><label>Search student, roll, subject or teacher</label>
@@ -1888,7 +1875,7 @@ function NotificationsPage() {
   );
 }
 
-/* User Roles & Permissions — the enforced permission matrix (backend
+/* User Who Can Do What — the enforced permission matrix (backend
    is the authority) plus a live data-integrity check. Owner decision
    kept: HOD is college-wide full admin except HOD-account management. */
 function RolesPermissions({ data }) {
@@ -1903,27 +1890,27 @@ function RolesPermissions({ data }) {
     ['Create HOD accounts', 'Yes', 'No', 'No', 'No'],
     ['Manage teachers & designations', 'Yes', 'Yes', 'Own profile', 'No'],
     ['Register / edit students', 'Yes', 'Yes', 'Assigned classes', 'Own profile'],
-    ['Subject catalogue & timetable allocation', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
+    ['Subject list & giving subjects and timetable', 'Yes', 'Yes', 'View assigned', 'View enrolled'],
     ['Timetable create / publish', 'Yes', 'Yes', 'View own', 'View own'],
-    ['Start Dynamic QR attendance', 'Yes', 'Yes', 'Assigned lectures', 'Scan only'],
+    ['Start Changing QR attendance', 'Yes', 'Yes', 'Assigned lectures', 'Scan only'],
     ['Decide corrections & leave', 'Yes', 'Yes', 'Own lectures', 'Request only'],
     ['Reports & exports', 'University-wide', 'University-wide', 'Assigned classes', 'Own records'],
-    ['Settings & audit logs', 'Yes', 'Yes', 'No', 'No'],
+    ['Settings & change history', 'Yes', 'Yes', 'No', 'No'],
   ];
   return (
     <div>
       <div className="card">
         <h3>User Roles &amp; Permissions</h3>
-        <p className="muted">Enforced by the backend on every API — hiding a menu item is never the only protection. Per the owner&apos;s decision, HODs hold college-wide admin rights (only HOD-account management is Super Admin only); designations such as Course Coordinator grant nothing until a responsibility is explicitly assigned in Teacher Management.</p>
+        
         <div className="tbl-wrap"><table>
-          <thead><tr><th>Capability</th><th>Admin</th><th>HOD</th><th>Teacher</th><th>Student</th></tr></thead>
+          <thead><tr><th>What They Can Do</th><th>Admin</th><th>HOD</th><th>Teacher</th><th>Student</th></tr></thead>
           <tbody>{matrix.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i}>{i === 0 ? <b>{c}</b> : c}</td>)}</tr>)}</tbody>
         </table></div>
         <p className="muted" style={{ marginTop: 10 }}>Current accounts: {(data.teachers || []).length} teachers, {(data.students || []).length} students, {(data.subjects || []).length} subjects.</p>
       </div>
       <div className="card" style={{ marginTop: 16 }}>
-        <h3>Data Integrity Check</h3>
-        <p className="muted">Read-only scan for duplicates (rolls, emails, subject code/name, teacher IDs, lecture identity, devices), orphan references and duplicate attendance. Nothing is changed — each issue shows its solution.</p>
+        <h3>Data Check</h3>
+        
         {err && <div className="error">{err}</div>}
         <button type="button" className="btn amber" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Run Integrity Check'}</button>
         {integrity && (
@@ -1966,7 +1953,7 @@ function AdminProfile({ admin, section = 'details' }) {
   );
 }
 
-/* Settings: own password + defaulter threshold + demo-data reset + audit log.
+/* Settings: own password + minimum attendance + demo-data reset + change history.
    GAP-013: the Reset Demo Data card only exists when the server says
    the demo reset is enabled (non-production). In production the
    endpoint 404s and this card never renders. */
@@ -1991,17 +1978,17 @@ function Settings({ onReset, msg, data, refresh }) {
       {msg && <div className="success">{msg}</div>}
       {tab === 'university' && (
         <div className="card"><h3>University Settings</h3>
-          <p className="muted">Govt. Graduate College Samanabad Faisalabad — timezone Asia/Karachi. Institution identity, logo and contact details are managed in Faculty &amp; Department Management and Academic Setup; the supplied RollSync branding is used as-is everywhere.</p>
+          
           <AnnouncementCard />
         </div>)}
       {tab === 'academic' && (
-        <div className="card"><h3>Academic Settings</h3>
-          <p className="muted">Sessions, semesters, programmes, sections/groups, rooms and period templates live in Academic Setup; the subject catalogue has its own section. Deactivation preserves history; Delete is only for mistaken records with nothing linked.</p>
+        <div className="card"><h3>Study Settings</h3>
+          
           <DemoDataCard refresh={refresh} />
         </div>)}
       {tab === 'timetable' && (
         <div className="card"><h3>Timetable Settings</h3>
-          <p className="muted">Working days, shift timings, separate Friday timings and break periods are configured through Period Templates in Academic Setup; teacher/room/group conflict rules are enforced on every save and block publishing while critical conflicts remain.</p>
+          
           <HolidaysCard />
         </div>)}
       {tab === 'attendance' && (<><ThresholdSetting /><WhatsAppAlertsCard /></>)}
@@ -2015,8 +2002,8 @@ function Settings({ onReset, msg, data, refresh }) {
           </div>)}
       </>)}
       {tab === 'export' && (
-        <div className="card"><h3>Export Settings</h3>
-          <p className="muted">CSV/XLSX/PDF exports are role-restricted (teachers need the export permission), formula-guarded, and every export is audit-logged with its filters. Export history and downloads live in Reports &amp; Exports; the audit trail itself exports from Audit Logs.</p>
+        <div className="card"><h3>Download Settings</h3>
+          
         </div>)}
     </div>
   );
@@ -2077,7 +2064,7 @@ function HolidaysCard() {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Holidays</h3>
-      <p className="muted">College holidays — no lectures are generated on a holiday, and adding one auto-cancels that date's still-scheduled lectures (lectures already held are never touched).</p>
+      
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <form onSubmit={add}>
@@ -2227,7 +2214,7 @@ function HodManagement({ data }) {
     <div>
       <div className="card">
         <h3>Manage HODs — {admins ? admins.filter((a) => a.role === 'hod').length : '…'} <HelpButton guide="hods" /></h3>
-        <p className="muted">An <b>HOD (Head of Department)</b> is a <b>full admin</b> — the whole panel, all departments, all reports — exactly like you. The only thing an HOD cannot do is manage admin accounts: creating, editing, deactivating or resetting HODs, and approving password-reset requests, stays with the Super Admin alone. Delete is only for a mistaken HOD account that has never been used; otherwise deactivate to keep history.</p>
+        
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <div className="tbl-wrap">
@@ -2275,7 +2262,7 @@ function HodManagement({ data }) {
                         <PhoneInput value={editForm.phone} onChange={(v) => setEditForm((f) => ({ ...f, phone: v }))} /></div>
                       <div><label>Linked Teacher (own lectures/timetable)</label>
                         <select value={editForm.teacherId} onChange={(e) => setEditForm((f) => ({ ...f, teacherId: e.target.value }))}>
-                          <option value="">Auto-match by email / phone / name</option>
+                          <option value="">Match by email / phone / name</option>
                           {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
                         </select></div>
                       <div><label>Can manage timetable (create / edit / publish)</label>
@@ -2296,7 +2283,7 @@ function HodManagement({ data }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Add HOD</h3>
-        <p className="muted">The HOD signs in from the same Admin login with his Login ID. The initial password is temporary — he must set his own at first login.</p>
+        
         <form onSubmit={createHod}>
           <div className="row" style={{ alignItems: 'end' }}>
             <div><label>Full Name</label>
@@ -2316,7 +2303,7 @@ function HodManagement({ data }) {
               <PhoneInput value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} /></div>
             <div><label>Linked Teacher (own lectures/timetable)</label>
               <select value={form.teacherId} onChange={(e) => setForm((f) => ({ ...f, teacherId: e.target.value }))}>
-                <option value="">Auto-match by email / phone / name</option>
+                <option value="">Match by email / phone / name</option>
                 {(data.teachers || []).filter((t) => t.active !== false).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
               </select></div>
             <div><label>Can manage timetable (create / edit / publish)</label>
@@ -2331,7 +2318,7 @@ function HodManagement({ data }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Password Reset Requests — {pending.length} pending</h3>
-        <p className="muted">An HOD who forgets his password gets a 6-digit OTP by email (to the address on his record) from the login screen. This approval route is the fallback when there is no email: <b>your approval</b> issues a one-time code (30 minutes, single use) that is shown to you once, here, to hand to the HOD.</p>
+        
         {issued && (
           <div className="success" style={{ marginBottom: 10 }}>
             One-time reset code for <b>{issued.name} ({issued.loginId})</b>: <b style={{ fontSize: 20, letterSpacing: 2 }}>{issued.code}</b>
@@ -2402,7 +2389,7 @@ function FacultiesCard({ data, refresh }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Faculties</h3>
-      <p className="muted">University → Faculty → Department. Link a department to its faculty in Academic Structure; deactivating a faculty keeps history.</p>
+      
       {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <form onSubmit={add} className="flex flex-wrap gap-2 items-end">
         <div><label>Faculty name</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Faculty of Sciences" required /></div>
@@ -2448,7 +2435,7 @@ function ResponsibilitiesCard({ data, refresh }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Responsibilities &amp; Workload</h3>
-      <p className="muted">Course Coordinator, Program Coordinator and Academic Advisor access is assigned explicitly here — a designation alone grants nothing. Check workload before assigning more.</p>
+      
       {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <form onSubmit={assign} className="flex flex-wrap gap-2 items-end">
         <div><label>Teacher</label>
@@ -2504,7 +2491,7 @@ function ResponsibilitiesCard({ data, refresh }) {
 }
 
 
-/* Dedicated Student Promotion page (Academic Management) — moved out
+/* Dedicated Student Promotion page (Classes and Subjects) — moved out
    of the old mixed Register/Subject screen. Cycle guidance + the
    existing preview/confirm workflow + promotion history (audit). */
 function StudentPromotionPage({ data, refresh }) {
@@ -2513,8 +2500,8 @@ function StudentPromotionPage({ data, refresh }) {
   return (
     <div>
       <div className="card">
-        <h3 style={{ marginBottom: 4 }}>Student Semester Promotion</h3>
-        <p className="muted" style={{ marginTop: 0 }}>Promote eligible enrolled students to their next semester while preserving previous academic and attendance history. The college runs four semesters at a time — Odd cycle: 1st, 3rd, 5th, 7th · Even cycle: 2nd, 4th, 6th, 8th. Preview first, review exceptions, then confirm. Deactivated students are never promoted automatically.</p>
+        <h3 style={{ marginBottom: 4 }}>Move Students to Next Semester</h3>
+        <p className="muted" style={{ marginTop: 0 }}>Move students who are ready to their next semester. Old class and attendance records will stay saved. The college runs four semesters at a time — Odd cycle: 1st, 3rd, 5th, 7th · Even cycle: 2nd, 4th, 6th, 8th. First see the list, check special cases, then confirm. Students who are not active are never moved automatically.</p>
         <PromoteClassPanel data={data} refresh={refresh} isAdmin />
       </div>
       <div className="card">

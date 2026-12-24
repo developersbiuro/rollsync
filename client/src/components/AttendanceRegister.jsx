@@ -107,7 +107,7 @@ export default function AttendanceRegister({ teacher = null }) {
     <div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>Daily Attendance Register</h3>
-        <p className="muted">Every eligible student of the lecture, from real records. Same-day changes need a reason and are audit-logged; after 11:59 PM (Asia/Karachi) on the day the lecture was opened, changes go as a correction request to Admin/HOD.</p>
+        
         {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
         <div className="row no-print" style={{ alignItems: 'end' }}>
           <div style={{ maxWidth: 200 }}><label>Date</label>
@@ -169,7 +169,7 @@ export default function AttendanceRegister({ teacher = null }) {
         {requests.length > 0 && (
           <details style={{ marginTop: 8 }}><summary>My correction requests ({requests.length})</summary>
             <ul className="muted">{requests.slice(0, 20).map((r) => (
-              <li key={r.id}>{r.date} {r.subject} — {r.studentName}: {r.currentStatus} → {r.requestedStatus} · <b>{r.status}</b>{r.decidedBy ? ` by ${r.decidedBy}` : ''}{r.decisionRemarks ? ` (${r.decisionRemarks})` : ''}</li>
+              <li key={r.id}>{r.date} {r.subject} — {r.studentName}: {r.currentStatus} → {r.requestedStatus} · <b>{r.status}</b>{r.decidedBy ? ` by ${r.decidedBy}` : ''}{r.decisionNotes ? ` (${r.decisionNotes})` : ''}</li>
             ))}</ul></details>
         )}
       </div>
@@ -177,7 +177,7 @@ export default function AttendanceRegister({ teacher = null }) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>Student-wise Daily Register — {date}</h3>
-        <p className="muted">P = Present · L = Late · A = Absent · LV = Leave · U = Unmarked. Change the date above to see any previous day — records stay saved.</p>
+        
         <div className="row no-print" style={{ alignItems: 'end' }}>
           <button type="button" className="btn small" onClick={() => window.print()}>Print / PDF</button>
           <a className="btn small ghost" href={`/api/reports/daily-register?date=${date}&format=csv`}>Download CSV</a>
@@ -221,13 +221,13 @@ export default function AttendanceRegister({ teacher = null }) {
           <p><b>Status:</b> {detail.status} · <b>Verification:</b> {detail.verification}</p>
           <p className="muted">{detail.group && detail.group !== 'Whole class' ? `Group: ${detail.group}` : ''}{detail.checkInTime ? ` · Check-in: ${new Date(detail.checkInTime).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' })}` : ''}{detail.source ? ` · Source: ${detail.source}` : ''}</p>
           {detail.student && <p className="muted">{[detail.student.department, detail.student.program, detail.student.session, detail.student.semester ? `${detail.student.semester} Semester` : '', detail.student.shift].filter(Boolean).join(' · ')}</p>}
-          {detail.remarks && <p><b>Remarks:</b> {detail.remarks}</p>}
+          {detail.remarks && <p><b>Notes:</b> {detail.remarks}</p>}
           <button type="button" className="btn small" onClick={() => setDetail(null)}>Close</button>
         </Modal>
       )}
       {leaveFor && (
         <Modal title={`Mark Leave — ${leaveFor.name} (${leaveFor.collegeRoll})`} onClose={() => setLeaveFor(null)}>
-          <p className="muted">This records leave for this lecture only. It is shown as "Leave Recorded by Teacher" — different from an approved leave application.</p>
+          
           <label>Leave Type</label>
           <select value={leaveForm.leaveType} onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value })}>
             {['Sick Leave', 'Casual Leave', 'Emergency Leave', 'Official Leave', 'Other'].map((x) => <option key={x}>{x}</option>)}

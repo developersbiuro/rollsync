@@ -334,7 +334,7 @@ function cascadeError({ department, program, semester }) {
      the owner's live defect). It is unassigned, and unassigned
      programmes cannot be used until the Super Admin assigns one. */
   if (pd === null) {
-    return `Programme "${prog}" has no department assigned — the Super Admin must assign it in Academic Structure first.`;
+    return `Programme "${prog}" has no department assigned — the Super Admin must assign it in Departments and Classes first.`;
   }
   if (pd && department && pd.toLowerCase() !== String(department).trim().toLowerCase()) {
     return `Programme ${prog} belongs to the ${pd} department, not ${department}. Choose a ${department} programme, or change the department.`;
@@ -388,16 +388,16 @@ const activeAcademicRecord = (kind, name) => {
    working; semester keeps its existing value validation). */
 function scopeRefError({ department, program, session, shift }) {
   if (department && !activeAcademicRecord('departments', department)) {
-    return `Department "${department}" is not an existing active department — add or reactivate it in Academic Structure first.`;
+    return `Department "${department}" is not an existing active department — add or reactivate it in Departments and Classes first.`;
   }
   if (program && !activeAcademicRecord('programmes', program)) {
-    return `Programme "${program}" is not an existing active programme — add or reactivate it in Academic Structure first.`;
+    return `Programme "${program}" is not an existing active programme — add or reactivate it in Departments and Classes first.`;
   }
   if (session && !activeAcademicRecord('sessions', session)) {
-    return `Session "${session}" is not an existing active session — add or reactivate it in Academic Structure first.`;
+    return `Session "${session}" is not an existing active session — add or reactivate it in Departments and Classes first.`;
   }
   if (shift && academicList('shifts').length && !activeAcademicRecord('shifts', shift)) {
-    return `Shift "${shift}" is not an existing active shift — add or reactivate it in Academic Structure first.`;
+    return `Shift "${shift}" is not an existing active shift — add or reactivate it in Departments and Classes first.`;
   }
   return null;
 }
@@ -416,10 +416,10 @@ function canonicalShiftName(v) {
    subjectTeacherError rule. */
 function subjectRefError({ department, programme, semester }) {
   if (department && !academicRecord('departments', department)) {
-    return `Department "${department}" does not exist — add it in Academic Structure first.`;
+    return `Department "${department}" does not exist — add it in Departments and Classes first.`;
   }
   if (programme && !academicRecord('programmes', programme)) {
-    return `Programme "${programme}" does not exist — add it in Academic Structure first.`;
+    return `Programme "${programme}" does not exist — add it in Departments and Classes first.`;
   }
   if (semester && !SEMESTER_VALUES.includes(String(semester).trim())) {
     return `Semester "${semester}" is not a valid semester — use one of ${SEMESTER_VALUES.join(', ')}.`;
@@ -526,7 +526,7 @@ function catalogueFields(b, base, department) {
   }
   for (const prog of programmes) {
     if (!academicRecord('programmes', prog)) {
-      return { error: `Programme "${prog}" does not exist — add it in Academic Structure first.` };
+      return { error: `Programme "${prog}" does not exist — add it in Departments and Classes first.` };
     }
     const pd = programmeDepartmentOf(prog);
     if (pd && department && pd.toLowerCase() !== String(department).trim().toLowerCase() && !shared) {
@@ -568,7 +568,7 @@ function resolveStudentGroup({ groupId, groupName, department, program, session,
       (!department || String(g.department || '').toLowerCase() === String(department).trim().toLowerCase()));
     group = matches.find((g) => g.active !== false) || matches[0] || null;
   }
-  if (!group) return { error: `Class group "${id || name}" does not exist — add it in Academic Structure (Groups) first.` };
+  if (!group) return { error: `Class group "${id || name}" does not exist — add it in Departments and Classes (Groups) first.` };
   if (group.active === false && group.id !== allowInactiveId) {
     return { error: `Class group "${group.name}" is deactivated and cannot be assigned.` };
   }
@@ -597,11 +597,11 @@ function groupFields(b, base) {
   };
   if (!fields.department) return { error: 'Group department is required.' };
   if (!activeAcademicRecord('departments', fields.department) && fields.department !== cur.department) {
-    return { error: `Department "${fields.department}" is not an existing active department — add or reactivate it in Academic Structure first.` };
+    return { error: `Department "${fields.department}" is not an existing active department — add or reactivate it in Departments and Classes first.` };
   }
   if (fields.programme) {
     if (!academicRecord('programmes', fields.programme)) {
-      return { error: `Programme "${fields.programme}" does not exist — add it in Academic Structure first.` };
+      return { error: `Programme "${fields.programme}" does not exist — add it in Departments and Classes first.` };
     }
     const pd = programmeDepartmentOf(fields.programme);
     if (pd && pd.toLowerCase() !== fields.department.toLowerCase()) {
@@ -609,13 +609,13 @@ function groupFields(b, base) {
     }
   }
   if (fields.session && !academicRecord('sessions', fields.session)) {
-    return { error: `Session "${fields.session}" does not exist — add it in Academic Structure first.` };
+    return { error: `Session "${fields.session}" does not exist — add it in Departments and Classes first.` };
   }
   if (fields.semester && !SEMESTER_VALUES.includes(fields.semester)) {
     return { error: `Semester "${fields.semester}" is not a valid semester — use one of ${SEMESTER_VALUES.join(', ')}.` };
   }
   if (fields.shift && academicList('shifts').length && !academicRecord('shifts', fields.shift)) {
-    return { error: `Shift "${fields.shift}" does not exist — add it in Academic Structure (Shifts) first.` };
+    return { error: `Shift "${fields.shift}" does not exist — add it in Departments and Classes (Shifts) first.` };
   }
   const roll = (key) => {
     if (b[key] === undefined) return { value: cur[key] === undefined ? null : cur[key] };
@@ -645,7 +645,7 @@ function periodTemplateFields(b, base) {
   }
   const shift = canonicalShiftName(b.shift !== undefined ? b.shift : (cur.shift || ''));
   if (shift && academicList('shifts').length && !academicRecord('shifts', shift)) {
-    return { error: `Shift "${shift}" does not exist — add it in Academic Structure (Shifts) first.` };
+    return { error: `Shift "${shift}" does not exist — add it in Departments and Classes (Shifts) first.` };
   }
   const rawPeriods = b.periods !== undefined ? b.periods : cur.periods;
   if (!Array.isArray(rawPeriods) || rawPeriods.length === 0) {
@@ -801,7 +801,7 @@ function teacherProfileFields(b, base, homeDepartment) {
   }
   for (const dept of memberships) {
     if (!academicRecord('departments', dept)) {
-      return { error: `Department membership "${dept}" does not exist — add it in Academic Structure first.` };
+      return { error: `Department membership "${dept}" does not exist — add it in Departments and Classes first.` };
     }
   }
   const home = String(homeDepartment || cur.department || '').trim();
@@ -1237,7 +1237,7 @@ async function issueMfaOtp(a, purpose, emailOverride) {
 
 /* Verify a presented code for `purpose`: the emailed OTP (attempts
    counted; the code dies on success, expiry, or the attempt limit)
-   OR a single-use recovery code. Side effects are applied to the
+   OR a single-use backup code. Side effects are applied to the
    record here — the caller persists. Returns { ok, recovery }. */
 function verifyMfaCode(a, code, purpose) {
   const presented = String(code || '').trim();
@@ -1696,7 +1696,7 @@ async function auditFirstMark(req, lecture, student, newStatus, method, teacherI
   });
 }
 
-/* Attendance / card audit trail: who did what, when, and (for attendance
+/* Attendance / card change history: who did what, when, and (for attendance
    corrections) the old status, new status and the required reason.
    Correction entries also carry a snapshot of the lecture (subject,
    date, teacher) so the log stays meaningful if data changes later. */
@@ -1787,11 +1787,11 @@ async function notifyAssignedTeachers(student, payload) {
 
 /* Phase 8: attendance-shortage alerts — the Phase 5 warning grown
    into TWO tiers, graded by the ONE shared stats service against
-   the configured defaulter threshold:
+   the configured minimum attendance:
      tier 1 "Shortage"       — below the threshold but above 60
      tier 2 "Urgent warning" — at or below 60
    Exactly-at-threshold is NOT below it (the defaulter boundary), and
-   a student with no eligible lectures never alerts. Alert state
+   a student with no lectures counted never alerts. Alert state
    lives on the student record (`attendanceAlert`: { tier,
    lastSentAt }): an alert fires when the student ENTERS a worse
    tier, or — staying in the same tier — at most once per 7 days.
@@ -2066,7 +2066,7 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
      alone never opens an MFA-enabled account: with no code
      presented the server emails a fresh 6-digit OTP (resend
      cooldown applies) and answers mfaRequired; the caller then
-     presents it (or a single-use recovery code) as `mfaCode`.
+     presents it (or a single-use backup code) as `mfaCode`.
      Asking for the code is not a failure; presenting a WRONG code
      counts toward the same account+IP throttle as a wrong password
      and is audit-logged. Accounts without MFA enabled (including
@@ -2096,12 +2096,12 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
         });
       } catch (err) {
         /* Email unavailable must not become a silent bypass: the
-           account stays MFA-gated and a recovery code still works. */
+           account stays MFA-gated and a backup code still works. */
         await auditAuth('mfa-failed', 'admin', a.id, a.name, `${roleName} login OTP could not be emailed (${err && err.code === 'MAIL_NOT_CONFIGURED' ? 'email setup pending' : 'SMTP error'})`);
         return res.status(401).json({
           ok: false, mfaRequired: true, otpSent: false,
           maskedEmail: mfa.maskEmail(a.mfaEmail || a.email),
-          error: 'The OTP email could not be sent right now — enter one of your recovery codes, or try again shortly.',
+          error: 'The OTP email could not be sent right now — enter one of your backup codes, or try again shortly.',
         });
       }
     }
@@ -2117,7 +2117,7 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
       });
     }
     if (verdict.recovery) {
-      await auditAuth('mfa-recovery-used', 'admin', a.id, a.name, `${roleName} signed in with a recovery code (${(a.mfaRecoveryHashes || []).length} recovery code(s) left)`);
+      await auditAuth('mfa-recovery-used', 'admin', a.id, a.name, `${roleName} signed in with a backup code (${(a.mfaRecoveryHashes || []).length} backup code(s) left)`);
     }
     store.persist();
   }
@@ -2163,7 +2163,7 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
   }
   if (s.authStatus !== 'active') {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — account not activated yet');
-    return res.status(401).json({ ok: false, error: 'This account is not activated yet — use "First time? Activate your account" with your GC Roll No., or ask your teacher for a reset code, or use Forgot Password with your registered email.' });
+    return res.status(401).json({ ok: false, error: 'This account is not activated yet — use "First time? Start your account" with your GC Roll No., or ask your teacher for a reset code, or use Forgot Password with your registered email.' });
   }
   if (demoLogins.demoLoginBlocked('student', s, password)) {
     await auditAuth('login-failed', 'student', roll, s.name, 'Student login refused — demo logins switched off (ENABLE_DEMO_LOGINS=false)');
@@ -2873,7 +2873,7 @@ app.post('/api/auth/change-password', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Enter your current password and a new password.' });
   }
   if (a.role === 'student' && (!a.record.passwordHash || a.record.authStatus !== 'active')) {
-    return res.status(400).json({ ok: false, error: 'Your student login is not activated yet — use "First time? Activate your account" on the login screen to set a password first.' });
+    return res.status(400).json({ ok: false, error: 'Your student login is not activated yet — use "First time? Start your account" on the login screen to set a password first.' });
   }
   if (!(await recheckGate(req, res))) return;
   const stored = a.role === 'student' ? a.record.passwordHash : a.record.password;
@@ -2994,7 +2994,7 @@ app.post('/api/auth/mfa/setup', async (req, res) => {
     a.mfaPendingEmail = email;
     store.persist();
     await store.saveNow();
-    await auditAuth('mfa-otp-sent', 'admin', a.id, a.name, `MFA enrolment OTP emailed to ${issued.maskedEmail}`);
+    await auditAuth('mfa-otp-sent', 'admin', a.id, a.name, `extra login code setup OTP emailed to ${issued.maskedEmail}`);
     res.json({
       ok: true, otpSent: issued.sent, maskedEmail: issued.maskedEmail,
       resendAfterSeconds: issued.cooldownSeconds,
@@ -3002,7 +3002,7 @@ app.post('/api/auth/mfa/setup', async (req, res) => {
     });
   } catch (err) {
     if (err && err.code === 'MAIL_NOT_CONFIGURED') return emailSetupPending(res);
-    await auditAuth('mfa-failed', 'admin', a.id, a.name, 'MFA enrolment OTP could not be emailed (SMTP error)');
+    await auditAuth('mfa-failed', 'admin', a.id, a.name, 'extra login code setup OTP could not be emailed (SMTP error)');
     return res.status(502).json({ ok: false, error: mailer.friendlyError(err) });
   }
 });
@@ -3026,7 +3026,7 @@ app.post('/api/auth/mfa/enable', async (req, res) => {
   const verdict = verifyMfaCode(a, String((req.body || {}).code || '').trim(), 'enrol');
   if (!verdict.ok) {
     store.persist();
-    await auditAuth('mfa-failed', 'admin', a.id, a.name, 'MFA enrolment refused — invalid or expired email OTP');
+    await auditAuth('mfa-failed', 'admin', a.id, a.name, 'extra login code setup refused — invalid or expired email OTP');
     return res.status(401).json({ ok: false, error: 'That code is not correct or has expired — check your email and try again.' });
   }
   const recovery = mfa.generateRecoveryCodes();
@@ -3042,7 +3042,7 @@ app.post('/api/auth/mfa/enable', async (req, res) => {
   await store.saveNow();
   await addAudit({
     type: 'mfa-enrolled', ...auditActor(req),
-    reason: `MFA (email OTP to ${mfa.maskEmail(a.mfaEmail)}) enabled for ${a.name} (${a.loginId || a.id}); recovery codes issued; other sessions signed out`,
+    reason: `MFA (email OTP to ${mfa.maskEmail(a.mfaEmail)}) enabled for ${a.name} (${a.loginId || a.id}); backup codes issued; other sessions signed out`,
   });
   store.persist();
   res.json({ ok: true, enabled: true, email: a.mfaEmail, recoveryCodes: recovery.codes });
@@ -3076,12 +3076,12 @@ app.post('/api/auth/mfa/send-code', async (req, res) => {
   } catch (err) {
     if (err && err.code === 'MAIL_NOT_CONFIGURED') return emailSetupPending(res);
     await auditAuth('mfa-failed', 'admin', a.id, a.name, `MFA ${purpose} OTP could not be emailed (SMTP error)`);
-    return res.status(502).json({ ok: false, error: `${mailer.friendlyError(err)} You can also use a recovery code.` });
+    return res.status(502).json({ ok: false, error: `${mailer.friendlyError(err)} You can also use a backup code.` });
   }
 });
 
 /* Disabling needs BOTH the password and an emailed OTP (or a
-   recovery code) — a hijacked session alone cannot turn MFA off.
+   backup code) — a hijacked session alone cannot turn MFA off.
    Other sessions are revoked, exactly as on enrolment. */
 app.post('/api/auth/mfa/disable', async (req, res) => {
   const a = requireMfaAdmin(req, res); if (!a) return;
@@ -3110,15 +3110,15 @@ app.post('/api/auth/mfa/disable', async (req, res) => {
   await store.saveNow();
   await addAudit({
     type: 'mfa-disabled', ...auditActor(req),
-    reason: `MFA disabled for ${a.name} (${a.loginId || a.id}) with password + ${verdict.recovery ? 'recovery code' : 'email OTP'}; other sessions signed out`,
+    reason: `MFA disabled for ${a.name} (${a.loginId || a.id}) with password + ${verdict.recovery ? 'backup code' : 'email OTP'}; other sessions signed out`,
   });
   store.persist();
   res.json({ ok: true, enabled: false });
 });
 
-/* Fresh recovery codes (the old set stops working immediately).
+/* Fresh backup codes (the old set stops working immediately).
    Same proof as disabling: password + an emailed OTP (or a
-   recovery code from the current set). */
+   backup code from the current set). */
 app.post('/api/auth/mfa/recovery-codes', async (req, res) => {
   const a = requireMfaAdmin(req, res); if (!a) return;
   if (a.mfaEnabled !== true) {
@@ -3143,7 +3143,7 @@ app.post('/api/auth/mfa/recovery-codes', async (req, res) => {
   await store.saveNow();
   await addAudit({
     type: 'mfa-recovery-regenerated', ...auditActor(req),
-    reason: `New MFA recovery codes generated for ${a.name} (${a.loginId || a.id}); the previous set no longer works`,
+    reason: `New MFA backup codes generated for ${a.name} (${a.loginId || a.id}); the previous set no longer works`,
   });
   store.persist();
   res.json({ ok: true, recoveryCodes: recovery.codes });
@@ -3235,7 +3235,7 @@ app.post('/api/students', async (req, res) => {
      only — teachers view authorized rosters, never create/delete
      student accounts. Enforced server-side, not just hidden UI. */
   if (req.actor.role === 'teacher') {
-    return res.status(403).json({ ok: false, error: 'Student registration is done by the Admin/HOD office only. Teachers can view their class rosters in My Classes.' });
+    return res.status(403).json({ ok: false, error: 'Student registration is done by the Admin/HOD office only. Teachers can view their class lists in My Classes.' });
   }
   const required = ['name', 'collegeRoll', 'phone', 'email', 'department', 'session', 'shift'];
   for (const f of required) if (!b[f] || !String(b[f]).trim()) return res.status(400).json({ ok: false, error: `Missing field: ${f}` });
@@ -3509,7 +3509,7 @@ app.post('/api/students/bulk', async (req, res) => {
    semester of a programme (BS: 8th, ADP: 4th — the cascade rule)
    cannot be promoted past. */
 
-/* Workflow gap pass: central Semester Promotion preview — eligibility
+/* Workflow gap pass: central Move to Next Semester preview — eligibility
    checked and shown BEFORE any change; promotion itself stays the one
    central action (no duplicate promotion elsewhere). */
 app.post('/api/classes/promote-semester/preview', ah(async (req, res) => {
@@ -4165,7 +4165,7 @@ app.post('/api/students/:id/issue-reset-code', async (req, res) => {
    NO delete route for admins — deactivation is the only removal,
    exactly like teachers and students. Every action is audited with
    the target named; passwords and codes never appear in a response
-   (safeAdmin) or in the audit trail. */
+   (safeAdmin) or in the change history. */
 function adminTargetOr404(req, res) {
   const t = adminById(req.params.id);
   if (!t) { res.status(404).json({ ok: false, error: 'Admin account not found' }); return null; }
@@ -4198,7 +4198,7 @@ app.post('/api/admins', async (req, res) => {
   const hodPwErr = staffPasswordError(b.password);
   if (hodPwErr) return res.status(400).json({ ok: false, error: hodPwErr });
   if (!department || !activeDepartmentExists(department)) {
-    return res.status(400).json({ ok: false, error: 'Choose a valid department — the HOD\'s home department must be an active department in Academic Structure.' });
+    return res.status(400).json({ ok: false, error: 'Choose a valid department — the HOD\'s home department must be an active department in Departments and Classes.' });
   }
   if (adminByLoginId(loginId)) return res.status(400).json({ ok: false, error: 'An admin with this Login ID already exists' });
   const hodPhone = String(b.phone || '').trim() ? canonicalPkPhone(b.phone) : '';
@@ -4244,7 +4244,7 @@ app.put('/api/admins/:id', async (req, res) => {
   if (b.department !== undefined) {
     const department = String(b.department || '').trim();
     if (!activeDepartmentExists(department)) {
-      return res.status(400).json({ ok: false, error: 'Choose a valid department — it must be an active department in Academic Structure.' });
+      return res.status(400).json({ ok: false, error: 'Choose a valid department — it must be an active department in Departments and Classes.' });
     }
     if (department !== t.department) { next.department = department; changed.push('department'); }
   }
@@ -4889,7 +4889,7 @@ app.post('/api/admin/reset-demo', async (req, res) => {
 
 /* Phase 9A (Final Audit §3): subject creation is Admin-only on EVERY
    path. The Register-tab path used to accept any staff token while
-   Academic Structure required Admin — that inconsistency is closed:
+   Departments and Classes required Admin — that inconsistency is closed:
    teachers see their assigned subjects but cannot create/edit them. */
 app.post('/api/subjects', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
@@ -4987,7 +4987,7 @@ app.post('/api/subjects/:id/archive', ah(async (req, res) => {
 }));
 
 /* Promotion history for the dedicated Student Promotion page —
-   read from the append-only audit trail. */
+   read from the append-only change history. */
 app.get('/api/classes/promotion-history', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const all = await records.listAudit().catch(() => []);
@@ -4997,7 +4997,7 @@ app.get('/api/classes/promotion-history', ah(async (req, res) => {
 
 /* ----------------------------- Settings ----------------------------- */
 
-/* Phase 5: Settings carries the defaulter threshold AND the two
+/* Phase 5: Settings carries the minimum attendance AND the two
    attendance-policy toggles. The toggles are read by exactly one
    place — stats.policyOf — so dashboards, the student portal,
    Reports Center and exports all follow the same policy. Both
@@ -5033,7 +5033,7 @@ function settingsView() {
     /* University platform: the configurable designation list. */
     designations: designationsList(),
     /* Dynamic QR late policy (effective value; null = Late marking
-       disabled). dqLateAfterMinutes is hoisted from the Dynamic QR
+       disabled). dqLateAfterMinutes is hoisted from the Changing QR
        section below. */
     lateAfterMinutes: dqLateAfterMinutes(),
     teachingWeeks: teachingWeeks(),
@@ -5138,7 +5138,7 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
       if (seenPair.has(k)) dupPairs.push(k); else seenPair.set(k, 1);
     }
     add('Duplicate attendance (same student + lecture)', [...new Set(dupPairs)],
-      'Attendance history is never auto-deleted. Use Attendance Corrections with a reason; the audit log keeps both states.');
+      'Attendance history is never auto-deleted. Use Attendance Fixes with a reason; the change history keeps both states.');
     add('Duplicate lecture identity (same class/subject/teacher/date/slot)', (() => {
       const seen = new Map(); const bad = [];
       for (const l of lectures || []) {
@@ -5158,7 +5158,7 @@ app.get('/api/admin/integrity', ah(async (req, res) => {
         byBase.get(base).add(records.lectureKeyOf(l));
       }
       return [...byBase.entries()].filter(([, keys]) => keys.size > 1).map(([base]) => base);
-    })(), 'Same subject twice in one day: mark from My Lectures (the exact lecture) instead of the class roster. A permanent identity-v3 migration needs the owner approval first.');
+    })(), 'Same subject twice in one day: mark from My Lectures (the exact lecture) instead of the class list. A permanent identity-v3 migration needs the owner approval first.');
     add('Timetable entries pointing at a missing room', (() => {
       const roomIds = new Set((((d.academic || {}).rooms) || []).map((r) => r.id));
       return (d.timetable || []).filter((e) => e.roomId && roomIds.size && !roomIds.has(e.roomId)).map((e) => e.roomId);
@@ -5207,7 +5207,7 @@ app.post('/api/settings', ah(async (req, res) => {
   const changes = [];
   if (hasThreshold) {
     const t = Number(b.defaulterThreshold);
-    if (!Number.isFinite(t) || t < 1 || t > 100) return res.status(400).json({ ok: false, error: 'Defaulter threshold must be a number between 1 and 100.' });
+    if (!Number.isFinite(t) || t < 1 || t > 100) return res.status(400).json({ ok: false, error: 'Minimum attendance must be a number between 1 and 100.' });
     if (t !== defaulterThreshold()) changes.push(`defaulterThreshold: ${defaulterThreshold()} → ${t}`);
     db().settings.defaulterThreshold = t;
   }
@@ -5757,9 +5757,9 @@ async function validateTimetable(b, selfId, opts = {}) {
   }
   if (entry.endTime <= entry.startTime) return { status: 400, error: 'End time must be after start time.' };
   if (!isDateStr(entry.effectiveFrom) || !isDateStr(entry.effectiveTo)) {
-    return { status: 400, error: 'Effective From / To must be valid dates (YYYY-MM-DD).' };
+    return { status: 400, error: 'Start Date / To must be valid dates (YYYY-MM-DD).' };
   }
-  if (entry.effectiveTo < entry.effectiveFrom) return { status: 400, error: 'Effective To date cannot be before Effective From date.' };
+  if (entry.effectiveTo < entry.effectiveFrom) return { status: 400, error: 'End Date date cannot be before Start Date date.' };
   if (entry.period !== null && (!Number.isInteger(entry.period) || entry.period < 1 || entry.period > 20)) {
     return { status: 400, error: 'Period must be a whole number between 1 and 20.' };
   }
@@ -5779,7 +5779,7 @@ async function validateTimetable(b, selfId, opts = {}) {
   const subject = (entry.subjectId ? db().subjects.find((x) => x.id === entry.subjectId) : null)
     || db().subjects.find((x) => x.name === entry.subject && x.department === entry.department)
     || db().subjects.find((x) => x.name === entry.subject);
-  if (!subject) return { status: 400, error: `Subject "${entry.subject}" does not exist — add it under Subjects / Academic Structure first.` };
+  if (!subject) return { status: 400, error: `Subject "${entry.subject}" does not exist — add it under Subjects / Departments and Classes first.` };
   if (subject.active === false) return { status: 400, error: `Subject "${entry.subject}" is deactivated and cannot be scheduled.` };
   entry.subjectId = subject.id;
   entry.subjectCode = subject.code || entry.subjectCode || '';
@@ -5792,7 +5792,7 @@ async function validateTimetable(b, selfId, opts = {}) {
      timetable entry can never point at another class's offering. */
   if (entry.groupId) {
     const group = academicList('groups').find((g) => g.id === entry.groupId) || null;
-    if (!group) return { status: 400, error: `Class group "${entry.groupId}" does not exist — add it in Academic Structure (Groups) first.` };
+    if (!group) return { status: 400, error: `Class group "${entry.groupId}" does not exist — add it in Departments and Classes (Groups) first.` };
     if (group.active === false && (!selfEntry || selfEntry.groupId !== group.id)) {
       return { status: 400, error: `Class group "${group.name}" is deactivated and cannot be scheduled.` };
     }
@@ -6696,7 +6696,7 @@ app.get('/api/timetable/credit-plan/export', ah(async (req, res) => {
     lines = plan.workload.map((w) => [w.teacherId, w.teacherName, w.weeklyUnits, w.entries, w.classes.join('; '), w.subjects.join('; ')]); }
   else if (report === 'utilization') { title = 'Classroom Utilization Report'; head = ['Room', 'Weekly Lecture Units', 'Entries'];
     lines = plan.roomUtilization.map((r) => [r.room, r.weeklyUnits, r.entries]); }
-  else { title = report === 'shortfall' ? 'Semester Lecture Shortfall Report' : report === 'completion' ? 'Credit-Hour Completion Report' : 'Subject-wise Lecture Allocation Report';
+  else { title = report === 'shortfall' ? 'Semester Lecture Shortfall Report' : report === 'completion' ? 'Credit-Hour Completion Report' : 'Subject by Subject Lecture Allocation Report';
     head = ['Department', 'Programme', 'Session', 'Semester', 'Shift', 'Group', 'Subject Code', 'Subject', 'Credit Hours', 'Required Units', 'Weekly Units', 'Scheduled Units', 'Completed Units', 'Remaining Units', 'Progress %', 'Teachers', 'Rooms', 'Warning'];
     const rows = report === 'shortfall' ? plan.shortfall : plan.rows;
     lines = rows.map((r) => [r.department, r.programme, r.session, r.semester, r.shift, r.groupName || 'Whole class', r.subjectCode, r.subject, r.creditHours ?? '', r.requiredUnits ?? '', r.weeklyUnits, r.scheduledUnits, r.completedUnits, r.remainingUnits ?? '', r.progressPercent ?? '', r.teachers.join('; '), r.rooms.join('; '), r.warning || '']); }
@@ -6920,7 +6920,7 @@ app.get('/api/timetable/semester/export', ah(async (req, res) => {
       doc.y = yy + h;
     };
     if (sheet.day) {
-      doc.fontSize(11).font('Helvetica-Bold').text(`${sheet.day} — subject-wise timetable`, { align: 'center' }); doc.moveDown(0.4);
+      doc.fontSize(11).font('Helvetica-Bold').text(`${sheet.day} — subject by subject timetable`, { align: 'center' }); doc.moveDown(0.4);
       cols[1].label = 'Subject'; cols[2].label = 'Class / Teacher';
       drawRow(cols.map((c) => c.label), true);
       (sheet.subjectRows || []).forEach((row, i) => drawRow([String(i + 1),
@@ -7183,7 +7183,7 @@ app.get('/api/teacher-attendance/export', ah(async (req, res) => {
   /* Formula-injection guard (same as report exports): a remarks /
      name cell starting with = + - @ must not execute in Excel. */
   const esc = (v) => `"${String(exportLib.guardCell(String(v ?? ''))).replace(/"/g, '""')}"`;
-  const lines = ['Date,Teacher ID,Teacher,Department,Status,Remarks,Marked By'];
+  const lines = ['Date,Teacher ID,Teacher,Department,Status,Notes,Marked By'];
   for (const r of all) lines.push([r.date, r.teacherId, r.teacherName, r.department, r.status, r.remarks || '', r.markedByName || r.markedBy || ''].map(esc).join(','));
   await addAudit({ type: 'teacher-attendance-export', ...auditActor(req), reason: `Teacher attendance exported for ${month} (${all.length} records)` });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -7344,14 +7344,14 @@ app.get('/api/lectures/mine', ah(async (req, res) => {
     const total = db().students.filter((x) => stats.sameScope(l, x)).length;
     const counts = { present: 0, late: 0, absent: 0, leave: 0 };
     recs.forEach((r) => { const k = String(r.status || '').toLowerCase(); if (k in counts) counts[k]++; });
-    /* Owner 2026-12-20: Open row must show GPS centre state so the
+    /* Owner 2026-12-20: Open row must show classroom location state so the
        "Use my phone" button/banner is visible without hunting. */
     const gpsSess = lectureStatus(l) === 'Open'
       ? daData().digitalSessions.find((x) => x.lectureId === l.id && x.status === 'Open') : null;
     const gpsCentre = gpsSess ? (() => { const v = daSessionView(gpsSess); return {
       sessionId: v.id, centreStatus: v.centreStatus, gpsCentreChip: v.gpsCentreChip,
       centreAccuracyM: v.centreAccuracyM, centrePairingAvailable: v.centrePairingAvailable,
-    }; })() : (lectureStatus(l) === 'Open' ? { sessionId: null, centreStatus: 'pending', gpsCentreChip: 'GPS centre: not set', centreAccuracyM: null, centrePairingAvailable: true } : null);
+    }; })() : (lectureStatus(l) === 'Open' ? { sessionId: null, centreStatus: 'pending', gpsCentreChip: 'classroom location: not set', centreAccuracyM: null, centrePairingAvailable: true } : null);
     out.push({ ...l, status: lectureStatus(l), marked: recs.length, total, counts, notMarked: Math.max(0, total - recs.length), editDeadline: attendanceEditDeadline(l), reopenDeadline: lectureReopenDeadline(l), gpsCentre });
   }
   const allMine = (await records.listLectures()).filter((l) => !teacherId || l.teacherId === teacherId);
@@ -7913,7 +7913,7 @@ app.post('/api/teacher-leaves/:id/decision', ah(async (req, res) => {
   const decision = String(b.status || '').trim();
   if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
   const reason = String(b.reason || '').trim();
-  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a teacher leave application — tell the teacher why.' });
+  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Notes are required when rejecting a teacher leave application — tell the teacher why.' });
   /* The approver may set/adjust coverage at decision time. */
   if (b.coverageNote !== undefined) leave.coverageNote = String(b.coverageNote || '').trim().slice(0, 500);
   if (b.substituteTeacherId !== undefined) {
@@ -8058,7 +8058,7 @@ app.post('/api/lecture-reschedule-requests/:id/decision', ah(async (req, res) =>
   const decision = String(b.status || '').trim();
   if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
   const reason = String(b.reason || '').trim();
-  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a rescheduling request — tell the teacher why.' });
+  if (decision === 'Rejected' && !reason) return res.status(400).json({ ok: false, error: 'Notes are required when rejecting a rescheduling request — tell the teacher why.' });
   let lecture = null;
   if (decision === 'Approved') {
     lecture = await records.getLectureById(request.lectureId);
@@ -8352,7 +8352,7 @@ app.post('/api/attendance/mark', ah(async (req, res) => {
       return res.json({ ok: true, lecture, record: existing, studentName: student.name, alreadyMarked: true });
     }
     // Changing attendance that is already marked is a CORRECTION: a reason
-    // is required and the change is written to the audit log. On a Closed
+    // is required and the change is written to the change history. On a Closed
     // lecture the entry is flagged as a closed-lecture correction.
     const reason = String(b.reason || '').trim();
     if (!reason)
@@ -8685,7 +8685,7 @@ app.post('/api/attendance-correction-requests', ah(async (req, res) => {
     session: lecture.session, shift: lecture.shift, currentStatus, requestedStatus, reason,
     evidence: String(b.evidence || '').slice(0, 500), status: 'Pending',
     requestedBy: req.actor.id, requestedByName: req.actor.name, requestedByRole: req.actor.role,
-    createdAt: new Date().toISOString(), decidedBy: '', decidedAt: null, decisionRemarks: '',
+    createdAt: new Date().toISOString(), decidedBy: '', decidedAt: null, decisionNotes: '',
   };
   correctionRequestsList().push(request);
   await addAudit({ type: 'attendance-correction-requested', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), studentId: student.id, studentName: student.name, oldStatus: currentStatus, newStatus: requestedStatus, reason });
@@ -8710,7 +8710,7 @@ app.post('/api/attendance-correction-requests/:id/decision', ah(async (req, res)
   const decision = String((req.body || {}).decision || '');
   if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Decision must be Approved or Rejected.' });
   const remarks = String((req.body || {}).remarks || '').trim();
-  if (decision === 'Rejected' && !remarks) return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting.' });
+  if (decision === 'Rejected' && !remarks) return res.status(400).json({ ok: false, error: 'Notes are required when rejecting.' });
   const lecture = await records.getLectureById(request.lectureId);
   const student = studentById(request.studentId);
   if (decision === 'Approved') {
@@ -8739,7 +8739,7 @@ app.post('/api/attendance-correction-requests/:id/decision', ah(async (req, res)
     await maybeWarnLowAttendance(student.id);
   }
   request.status = decision; request.decidedBy = req.actor.name; request.decidedById = req.actor.id;
-  request.decidedAt = new Date().toISOString(); request.decisionRemarks = remarks;
+  request.decidedAt = new Date().toISOString(); request.decisionNotes = remarks;
   store.persist();
   res.json({ ok: true, request });
 }));
@@ -8837,7 +8837,7 @@ app.get('/api/reports/monthly-register', ah(async (req, res) => {
    server/src/fingerprintAdapter.js) sends verified identification
    results to POST /api/fingerprint/events with device credentials. */
 const fpEnabled = () => String(process.env.FINGERPRINT_ATTENDANCE_ENABLED || '').toLowerCase() === 'true';
-const FP_ENROLLMENT_STATES = ['Not Enrolled', 'Enrollment Pending', 'Enrolled', 'Enrollment Failed', 'Enrollment Revoked'];
+const FP_ENROLLMENT_STATES = ['Fingerprint Not Added', 'Fingerprint Not Added Yet', 'Enrolled', 'Fingerprint Could Not Be Added', 'Fingerprint Removed'];
 function fpData() {
   const d = db();
   if (!Array.isArray(d.fingerprintDevices)) d.fingerprintDevices = [];
@@ -8887,7 +8887,7 @@ app.get('/api/fingerprint/status', ah(async (req, res) => {
   const out = { ok: true, fingerprintEnabled: fpEnabled(), qrAttendanceActive: true };
   if (req.actor.role === 'student') {
     const e = d.fingerprintEnrollments.find((x) => x.studentId === req.actor.id);
-    out.enrollment = e ? { status: e.status, enrolledAt: e.enrolledAt || null } : { status: 'Not Enrolled' };
+    out.enrollment = e ? { status: e.status, enrolledAt: e.enrolledAt || null } : { status: 'Fingerprint Not Added' };
   }
   if (req.actor.role === 'admin') {
     out.devices = d.fingerprintDevices.map(fpDeviceView);
@@ -8967,7 +8967,7 @@ app.post('/api/fingerprint/enrollments', ah(async (req, res) => {
   }
   let e = d.fingerprintEnrollments.find((x) => x.studentId === student.id);
   if (!e) { e = { studentId: student.id }; d.fingerprintEnrollments.push(e); }
-  e.biometricUserId = status === 'Enrollment Revoked' ? '' : biometricUserId;
+  e.biometricUserId = status === 'Fingerprint Removed' ? '' : biometricUserId;
   e.status = status;
   e.enrolledAt = status === 'Enrolled' ? new Date().toISOString() : (e.enrolledAt || null);
   e.updatedAt = new Date().toISOString(); e.updatedBy = req.actor.id;
@@ -9117,7 +9117,7 @@ app.post('/api/fingerprint/events', ah(async (req, res) => {
 }));
 
 
-/* ================= Dynamic QR attendance =================
+/* ================= Changing QR attendance =================
    Owner-selected method (2026-12-15): the teacher's screen shows a
    QR that ROTATES every 10 seconds (owner 2026-12-17); students scan it with their own
    signed-in student account and mark THEMSELVES present for that
@@ -9213,7 +9213,7 @@ function dqAttendanceStatus(lecture, session, nowMs) {
 }
 function dqRequireEnabled(res) {
   if (dqEnabled()) return true;
-  res.status(503).json({ ok: false, dynamicQrEnabled: false, error: 'Dynamic QR attendance is switched off — use the QR ID card scan or manual marking.' });
+  res.status(503).json({ ok: false, dynamicQrEnabled: false, error: 'Changing QR attendance is switched off — use the QR ID card scan or manual marking.' });
   return false;
 }
 const dqDayOf = (date) => { const d = new Date(`${date}T12:00:00+05:00`); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Asia/Karachi' }); };
@@ -9243,9 +9243,9 @@ function dqPushRecent(session, entry) {
 function dqSessionForActor(req, res, id) {
   if (!requireStaff(req, res)) return null;
   const session = dqData().attendanceSessions.find((s) => s.id === String(id || ''));
-  if (!session) { res.status(404).json({ ok: false, error: 'Dynamic QR session not found.' }); return null; }
+  if (!session) { res.status(404).json({ ok: false, error: 'Changing QR session not found.' }); return null; }
   if (req.actor.role === 'teacher' && session.teacherId !== req.actor.id) {
-    res.status(403).json({ ok: false, error: 'This Dynamic QR session belongs to another teacher.' });
+    res.status(403).json({ ok: false, error: 'This Changing QR session belongs to another teacher.' });
     return null;
   }
   return session;
@@ -9260,7 +9260,7 @@ app.get('/api/dynamic-qr/status', ah(async (req, res) => {
   });
 }));
 
-/* Start (or resume) the ONE Dynamic QR session for a lecture.
+/* Start (or resume) the ONE Changing QR session for a lecture.
    Teacher: assigned-only (his lecture, inside his assigned class
    scopes — same checks as lecture open). Admin/HOD: any lecture.
    The lecture must already be Open (any date — owner rule: Open = live now) (open it first via
@@ -9288,9 +9288,9 @@ app.post('/api/dynamic-qr/sessions', ah(async (req, res) => {
   if (existing && existing.status === 'Active')
     return res.json({ ok: true, session: dqSessionView(existing), lecture: dqLectureView(lecture), alreadyActive: true });
   if (existing)
-    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', session: dqSessionView(existing), error: 'The Dynamic QR session for this lecture has already ended — it cannot be restarted. Mark remaining students manually.' });
+    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', session: dqSessionView(existing), error: 'The Changing QR session for this lecture has already ended — it cannot be restarted. Mark remaining students manually.' });
   if (lectureStatus(lecture) !== 'Open')
-    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting Dynamic QR attendance.' });
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — open the lecture before starting Changing QR attendance.' });
   d.counters.attendanceSession = (d.counters.attendanceSession || 0) + 1;
   const session = {
     id: `DQS-${d.counters.attendanceSession}`, lectureId: lecture.id, date: lecture.date,
@@ -9306,7 +9306,7 @@ app.post('/api/dynamic-qr/sessions', ah(async (req, res) => {
     stats: { marked: 0, duplicates: 0, invalid: 0 }, recentScans: [],
   };
   d.attendanceSessions.push(session);
-  await addAudit({ type: 'dynamic-qr-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Dynamic QR attendance started for ${lecture.subject} (${lecture.date})` });
+  await addAudit({ type: 'dynamic-qr-session-start', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture), reason: `Changing QR attendance started for ${lecture.subject} (${lecture.date})` });
   store.persist();
   res.json({ ok: true, session: dqSessionView(session), lecture: dqLectureView(lecture) });
 }));
@@ -9320,10 +9320,10 @@ app.get('/api/dynamic-qr/sessions/:id/token', ah(async (req, res) => {
   const session = dqSessionForActor(req, res, req.params.id);
   if (!session) return;
   if (session.status !== 'Active')
-    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', error: 'This Dynamic QR session has ended — the QR code is no longer valid.' });
+    return res.status(409).json({ ok: false, code: 'SESSION_ENDED', error: 'This Changing QR session has ended — the QR code is no longer valid.' });
   const lecture = await records.getLectureById(session.lectureId);
   if (!lecture || lectureStatus(lecture) !== 'Open')
-    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — Dynamic QR attendance is closed for this lecture.' });
+    return res.status(409).json({ ok: false, code: 'LECTURE_NOT_OPEN', error: 'Lecture is not open — Changing QR attendance is closed for this lecture.' });
   const nowMs = Date.now();
   const { token, window } = dqMakeToken(session, nowMs);
   const expiresAtMs = (window + 1) * DQ_REFRESH_SECONDS * 1000;
@@ -9350,7 +9350,7 @@ app.post('/api/dynamic-qr/sessions/:id/end', ah(async (req, res) => {
   if (session.status === 'Ended')
     return res.json({ ok: true, session: dqSessionView(session), alreadyEnded: true });
   session.status = 'Ended'; session.endedAt = new Date().toISOString(); session.endedBy = req.actor.id;
-  await addAudit({ type: 'dynamic-qr-session-end', ...auditActor(req), lectureId: session.lectureId, subject: session.subject, date: session.date, reason: `Dynamic QR attendance session ${session.id} ended for ${session.subject} (${session.date})` });
+  await addAudit({ type: 'dynamic-qr-session-end', ...auditActor(req), lectureId: session.lectureId, subject: session.subject, date: session.date, reason: `Changing QR attendance session ${session.id} ended for ${session.subject} (${session.date})` });
   store.persist();
   res.json({ ok: true, session: dqSessionView(session) });
 }));
@@ -9421,7 +9421,7 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
   if (!dqRequireEnabled(res)) return;
   if (!req.actor) return res.status(401).json({ ok: false, error: 'Login required — sign in with your student account to mark attendance.' });
   if (req.actor.role !== 'student')
-    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can scan the Dynamic QR code to mark his own attendance.' });
+    return res.status(403).json({ ok: false, code: 'STUDENT_ONLY', error: 'Only a signed-in student can scan the Changing QR code to mark his own attendance.' });
   const student = req.actor.record;
   const bucket = dqScanBucket(student.id);
   if (bucket.count >= 60 || bucket.invalid >= 20)
@@ -9456,9 +9456,9 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
     return reject(410, 'TOKEN_EXPIRED', 'This QR code has expired — scan the current code shown by your teacher.', session);
   if (session && payload.lectureId && (payload.lectureId !== session.lectureId || payload.date !== session.date || payload.teacherId !== session.teacherId))
     return reject(400, 'QR_LECTURE_MISMATCH', 'This QR code belongs to a different lecture — scan the code for this lecture shown by your teacher.', session);
-  if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Dynamic QR attendance.');
+  if (!session) return reject(404, 'SESSION_NOT_FOUND', 'This attendance session no longer exists — ask your teacher to restart Changing QR attendance.');
   if (session.status !== 'Active')
-    return reject(409, 'SESSION_ENDED', 'Dynamic QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);
+    return reject(409, 'SESSION_ENDED', 'Changing QR attendance for this lecture has ended — ask your teacher to mark you manually.', session);
   let lecture = await records.getLectureById(session.lectureId);
   if (lecture) lecture = await maybeAutoCloseLecture(req, lecture);
   if (!lecture || lectureStatus(lecture) !== 'Open')
@@ -9490,7 +9490,7 @@ app.post('/api/dynamic-qr/scan', ah(async (req, res) => {
        — correct it, audited, exactly like the QR-card scan flow. */
     const oldStatus = existing.status;
     const dqOut = await applyMarkingTransition({ req, lecture, student, existing, newStatus: attendanceStatus, method: 'Dynamic QR',
-      extra: { source: 'Dynamic QR', dynamicQrSessionId: session.id }, reason: 'Student scanned the Dynamic QR code in the lecture' });
+      extra: { source: 'Dynamic QR', dynamicQrSessionId: session.id }, reason: 'Student scanned the Changing QR code in the lecture' });
     const record = dqOut.record;
     session.stats = session.stats || { marked: 0, duplicates: 0, invalid: 0 };
     session.stats.marked++;
@@ -9654,7 +9654,7 @@ async function daProxyAlert(req, { student, boundDevice = null, code, reason, le
       if (!already) notify({ ...payload, userId: lecture.teacherId, userRole: 'teacher' });
     }
     store.persist();
-  } catch (e) { console.error('proxy alert failed', e && e.message); }
+  } catch (e) { console.error('wrong-phone alert failed', e && e.message); }
 }
 
 /* Parse an ECDSA P-256 / Ed25519 public key (PEM or base64 SPKI DER).
@@ -10029,7 +10029,7 @@ const daGeofenceView = (g) => g && ({
      GPS-verified; 'Admin Verified' only when that verification
      status was actually recorded. */
   sourceLabel: (g.source === 'gps-capture')
-    ? 'Classroom fallback — GPS capture at classroom centre'
+    ? 'Classroom fallback — Take location at classroom'
     : (g.verificationStatus === 'Admin Verified'
       ? 'Classroom fallback — manual map pin (Admin verified pin, not GPS-verified)'
       : 'Classroom fallback — manual map pin (not GPS-verified)'),
@@ -10260,7 +10260,7 @@ app.post('/api/digital-attendance/geofences', ah(async (req, res) => {
     status, history: [],
     createdAt: new Date().toISOString(), updatedAt: null, createdBy: req.actor.id,
   };
-  daGeofenceHistory(fence, req.actor.id, 'created', String(b.reason || (source === 'gps-capture' ? 'GPS capture at classroom centre' : 'Admin Verified Manual Map Pin')));
+  daGeofenceHistory(fence, req.actor.id, 'created', String(b.reason || (source === 'gps-capture' ? 'Take location at classroom' : 'Admin Checked Map Pin')));
   d.classroomGeofences.push(fence);
   await addAudit({ type: 'digital-attendance-geofence-create', ...auditActor(req), reason: `Classroom geofence created: ${fence.name} (classroom ${fence.room} ${fence.roomId}, radius ${radiusM} m, policy ${policy})` });
   store.persist();
@@ -10306,7 +10306,7 @@ const daSessionView = (s) => {
       : s.centreSource === 'admin-location' ? 'Admin/HOD opener location'
       : s.centreSource === 'teacher-location' ? 'Teacher location'
         : s.centreSource === 'classroom-fallback' ? 'Classroom fallback centre'
-          : 'No GPS centre yet — QR/manual fallback only',
+          : 'No classroom location yet — QR/manual fallback only',
     centreStatus: s.centreStatus || (s.geofenceCentre ? 'ready' : 'pending'),
     centreAccuracyM, centreUpdatedAt: s.centreUpdatedAt || null,
     /* G1: warn (never refuse) when centre accuracy is over 30 m;
@@ -10320,8 +10320,8 @@ const daSessionView = (s) => {
     /* Teacher-facing status chip + banner (laptop-centre fix):
        the teacher is warned at Open time, not the student. */
     gpsCentreChip: centreReady
-      ? `GPS centre: OK${centreAccuracyM != null ? ` ${Math.round(Number(centreAccuracyM))} m` : ''}${s.centreSource === 'paired-phone' ? ' (phone)' : ''}`
-      : 'GPS centre: not set',
+      ? `classroom location: OK${centreAccuracyM != null ? ` ${Math.round(Number(centreAccuracyM))} m` : ''}${s.centreSource === 'paired-phone' ? ' (phone)' : ''}`
+      : 'classroom location: not set',
     teacherCentreWarning: centreReady ? '' :
       `Location is not usable${centreAccuracyM != null ? ` (${Math.round(Number(centreAccuracyM))} m accuracy)` : ''}. Set it from your phone, or students will wait for confirmation.`,
     centrePairingAvailable: !centreReady && s.status === 'Open',
@@ -10331,7 +10331,7 @@ const daSessionView = (s) => {
     fallbackOnly: !centreReady,
     attendanceMode: centreReady ? 'gps' : 'fallback-only',
     attendanceModeLabel: centreReady ? 'GPS Digital Check-in (QR/manual fallback also available)'
-      : 'Fallback only — Dynamic QR / manual marking (GPS centre Pending)',
+      : 'Backup way only — Changing QR / marking by hand (classroom location not set yet)',
     radiusM, radiusOptions: DA_RADIUS_OPTIONS, automatic: s.automatic === true,
     /* G8 badge numbers: radius + capped allowance = effective. */
     centreAllowanceM, maxAllowanceM: 40, maxEffectiveRadiusM: radiusM + 40,
@@ -10399,7 +10399,7 @@ function daValidateTeacherCentre(req, lecture, location, radiusM = 10, opts = {}
   const openerLabel = isAdminOpener ? 'Admin/HOD opener' : 'Teacher';
   const deviceType = String(opts.deviceType || (location && location.deviceType) || '').toLowerCase();
   /* A laptop/desktop fix is Wi-Fi/IP based, often 100 m–km wrong:
-     it must NEVER become the GPS centre, however good it claims
+     it must NEVER become the classroom location, however good it claims
      to be. Fallback-only + phone pairing is the path. */
   if (deviceType === 'desktop' || deviceType === 'laptop') {
     const acc = location && Number.isFinite(Number(location.accuracyM)) ? Math.round(Number(location.accuracyM)) : null;
@@ -10407,7 +10407,7 @@ function daValidateTeacherCentre(req, lecture, location, radiusM = 10, opts = {}
       reason: `Location is not usable (laptop location${acc != null ? `, ${acc} m` : ''}). Set it from your phone, or students will wait for confirmation.` };
   }
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
-    return { ok: false, code: 'TEACHER_LOCATION_UNAVAILABLE', reason: `${openerLabel} location unavailable — the lecture opens in fallback-only mode (Dynamic QR / manual marking, GPS centre Pending). Allow foreground location permission in the classroom and retry/update the lecture location to enable GPS check-in.` };
+    return { ok: false, code: 'TEACHER_LOCATION_UNAVAILABLE', reason: `${openerLabel} location unavailable — the lecture opens in fallback-only mode (Changing QR / marking by hand, classroom location not set yet). Allow foreground location permission in the classroom and retry/update the lecture location to enable GPS check-in.` };
   }
   const latitude = Number(location.latitude); const longitude = Number(location.longitude);
   const accuracyM = Number(location.accuracyM);
@@ -10458,17 +10458,17 @@ function daApplyTeacherCentre(session, verdict) {
    coordinates. */
 function daCentreAuditText(lecture, verdict, applied) {
   const fmt = (x) => `accuracy ${x.accuracyM == null ? 'none' : `${x.accuracyM} m`}, radius ${x.radiusM} m, source ${x.source}`;
-  if (verdict.ok) return `Lecture GPS centre set for ${lecture.subject} (${lecture.date}): ${fmt(applied.old)} -> ${fmt(applied.next)}.${verdict.accuracyWarning ? ` Warning: ${verdict.accuracyWarning}` : ''}`;
-  if (applied.preserved) return `Lecture GPS centre update failed for ${lecture.subject} (${lecture.date}) — last good centre preserved (${fmt(applied.next)}). Failure: ${verdict.reason}`;
-  return `Lecture GPS centre pending for ${lecture.subject} (${lecture.date}) — fallback-only QR/manual mode (${fmt(applied.old)} -> ${fmt(applied.next)}): ${verdict.reason}`;
+  if (verdict.ok) return `Lecture classroom location set for ${lecture.subject} (${lecture.date}): ${fmt(applied.old)} -> ${fmt(applied.next)}.${verdict.accuracyWarning ? ` Warning: ${verdict.accuracyWarning}` : ''}`;
+  if (applied.preserved) return `Lecture classroom location update failed for ${lecture.subject} (${lecture.date}) — last good centre preserved (${fmt(applied.next)}). Failure: ${verdict.reason}`;
+  return `Lecture classroom location pending for ${lecture.subject} (${lecture.date}) — fallback-only QR/manual mode (${fmt(applied.old)} -> ${fmt(applied.next)}): ${verdict.reason}`;
 }
 function daSessionGeofenceState(lecture, session) {
   const g = daGeofenceForLecture(lecture, session);
   const view = daSessionView(session);
   return { geofenceConfigured: !!g.fence, centreSource: g.fence ? (g.source || 'classroom-fallback') : 'none',
-    centreSourceLabel: g.fence ? (g.source === 'paired-phone' ? 'Paired phone location' : g.source === 'admin-location' ? 'Admin/HOD opener location' : g.source === 'teacher-location' ? 'Teacher location' : 'Classroom fallback centre') : 'No GPS centre yet — QR/manual fallback only',
+    centreSourceLabel: g.fence ? (g.source === 'paired-phone' ? 'Paired phone location' : g.source === 'admin-location' ? 'Admin/HOD opener location' : g.source === 'teacher-location' ? 'Teacher location' : 'Classroom fallback centre') : 'No classroom location yet — QR/manual fallback only',
     attendanceMode: g.fence ? 'gps' : 'fallback-only',
-    attendanceModeLabel: g.fence ? 'GPS Digital Check-in (QR/manual fallback also available)' : 'Fallback only — Dynamic QR / manual marking (GPS centre Pending)',
+    attendanceModeLabel: g.fence ? 'GPS Digital Check-in (QR/manual fallback also available)' : 'Backup way only — Changing QR / marking by hand (classroom location not set yet)',
     centreAccuracyM: view.centreAccuracyM, centreAccuracyWarning: view.centreAccuracyWarning,
     centreAllowanceM: view.centreAllowanceM, maxAllowanceM: 40, maxEffectiveRadiusM: view.maxEffectiveRadiusM,
     ambiguous: !!g.ambiguous, radiusM: daSessionRadius(session), radiusOptions: DA_RADIUS_OPTIONS };
@@ -10560,8 +10560,8 @@ async function daEnsureAutomaticSession(req, lecture, opts = {}) {
       title: 'Lecture started — tap Check In',
       message: `${lecture.subject} lecture has started${session.room ? ` in Room ${session.room}` : ''}. Open the RollSync Student app inside the classroom and tap Check In. Your foreground location is read only for that tap (no background tracking) and attendance is recorded only after the server verifies your location within the ${session.radiusM} m radius plus capped indoor allowance.` });
     if (!state.geofenceConfigured) {
-      notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture GPS centre pending',
-        message: `${lecture.subject} (${lecture.date}) started without a reliable opener location and no classroom-centre fallback is configured — fallback-only QR/manual mode, GPS centre Pending. Ask the teacher (or an Admin/HOD in the room) to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
+      notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture classroom location pending',
+        message: `${lecture.subject} (${lecture.date}) started without a reliable opener location and no classroom-centre fallback is configured — fallback-only QR/manual mode, classroom location not set yet. Ask the teacher (or an Admin/HOD in the room) to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
         relatedId: session.id });
     }
     store.persist();
@@ -10802,7 +10802,7 @@ app.post('/api/digital-attendance/centre-pairing/redeem', ah(async (req, res) =>
   session.centreSetBy = req.actor.id;
   pairing.usedAt = new Date().toISOString(); pairing.usedBy = req.actor.id;
   await addAudit({ type: 'digital-attendance-centre-paired-phone', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
-    reason: `Lecture GPS centre set from paired phone for ${lecture.subject} (${lecture.date}) by ${req.actor.role} ${req.actor.id} (device phone): ${daCentreAuditText(lecture, verdict, applied)}` });
+    reason: `Lecture classroom location set from paired phone for ${lecture.subject} (${lecture.date}) by ${req.actor.role} ${req.actor.id} (device phone): ${daCentreAuditText(lecture, verdict, applied)}` });
   if (session.wrongPlaceFlag && session.wrongPlaceFlag.flagged)
     await addAudit({ type: 'digital-attendance-wrong-place-flag', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
       reason: `Wrong-place centre flag (flag only, not blocked) for ${lecture.subject} (${lecture.date}): ${session.wrongPlaceFlag.distanceBand}. No coordinates recorded.` });
@@ -10907,7 +10907,7 @@ const daDecisionView = (x) => ({
     effectiveRadiusM: x.geofence.effectiveRadiusM ?? null } : null,
 });
 
-/* ---- Student: eligible lectures + check-in challenge ---- */
+/* ---- Student: lectures counted + check-in challenge ---- */
 app.get('/api/digital-attendance/eligible', ah(async (req, res) => {
   if (!daRequireEnabled(res)) return;
   if (!req.actor || req.actor.role !== 'student')
@@ -11750,7 +11750,7 @@ app.post('/api/admin/backup-status', ah(async (req, res) => {
 /* Staff only. All percentages come from the shared stats helper, so the
    overview, defaulters, student summary and reports always agree.
    A teacher's overview is scoped to his own lectures. */
-/* Phase 10A: dashboard class-wise attendance (+ subject-wise inside
+/* Phase 10A: dashboard class by class attendance (+ subject by subject inside
    each class). Admin/HOD see every class; a teacher sees only his
    assigned classes and, within them, his assigned subjects (empty
    subject list = all subjects of that class). Students get nothing.
@@ -12089,7 +12089,7 @@ app.get('/api/reports/absent-today', ah(async (req, res) => {
 
 /* Range report behind the Reports Center: detailed rows (one per student
    per eligible lecture, "Not Marked" rows synthesised), per-student
-   summary, teacher-wise and monthly aggregates — all filters combined
+   summary, teacher by teacher and monthly aggregates — all filters combined
    server-side. Teachers are scoped to their own lectures by the token. */
 app.get('/api/reports/query', ah(async (req, res) => {
   if (!requireReportAccess(req, res)) return;
@@ -12352,7 +12352,7 @@ app.get('/api/student/:id/summary', ah(async (req, res) => {
   res.json({
     ok: true,
     student: safeStudent(s, { gcRoll: !forTeacher, qr: !forTeacher }),
-    /* Phase 7 (G-15): the CONFIGURED defaulter threshold, so the
+    /* Phase 7 (G-15): the CONFIGURED minimum attendance, so the
        portal's warning chips never hardcode 75. */
     threshold: defaulterThreshold(),
     overall,
@@ -12370,7 +12370,7 @@ app.get('/api/student/:id/summary', ah(async (req, res) => {
 }));
 
 
-/* Student My Academics (owner 2026-12-19): own enrollment only,
+/* Student My Subjects and Class (owner 2026-12-19): own enrollment only,
    subjects from published timetable/offerings, credit-hour units
    (required = creditHours x unitsPerCreditHour, completed = Closed
    lectures only). Identity derived from session, never client ID. */
@@ -12395,7 +12395,7 @@ app.get('/api/student/academics', ah(async (req, res) => {
       remainingUnits: required, progressPercent: required ? 0 : null, groupName: o.groupName || '' });
   }
   /* Fallback: subjects the student actually has lectures for
-     (class scope), so My Academics is never empty when teaching
+     (class scope), so My Subjects and Class is never empty when teaching
      exists even before a timetable entry is published. */
   for (const l of await records.listLectures({})) {
     if (!stats.sameScope(l, st)) continue;
@@ -12749,7 +12749,7 @@ async function applyLeaveApprovalEffects(req, leave) {
       await records.insertAttendance({ id: `ATT-${++db().counters.attendance}`, lectureId: l.id, studentId: st.id, status: 'Leave', leaveId: leave.id, leaveOrigin: 'created', method: 'Leave', attendanceSource: 'Leave', markedAt: new Date().toISOString() });
     } else if (rec.status === 'Absent') {
       // An Absent recorded before the approval becomes Leave, and
-      // the conversion is written to the audit log.
+      // the conversion is written to the change history.
       await records.updateAttendance(rec.id, { status: 'Leave', leaveId: leave.id, leaveOrigin: 'converted' });
       await addAudit({
         type: 'leave-conversion', ...auditActor(req),
@@ -12822,9 +12822,9 @@ app.post('/api/leaves/:id/decision', ah(async (req, res) => {
      the student must be told why. Mirrors dispute rejection.
      Approval remarks stay optional. */
   const decisionReason = String((req.body && req.body.reason) || '').trim();
-  if (decisionReason.length > 1000) return res.status(400).json({ ok: false, error: 'Remarks are too long (max 1000 characters).' });
+  if (decisionReason.length > 1000) return res.status(400).json({ ok: false, error: 'Notes are too long (max 1000 characters).' });
   if (decision === 'Rejected' && !decisionReason) {
-    return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a leave application — tell the student why.' });
+    return res.status(400).json({ ok: false, error: 'Notes are required when rejecting a leave application — tell the student why.' });
   }
   if (!Array.isArray(leave.decisionHistory)) leave.decisionHistory = [];
   leave.status = decision;
@@ -13389,7 +13389,7 @@ app.post('/api/disputes', ah(async (req, res) => {
     teacherId: lecture.teacherId, teacherName: lecture.teacherName || '',
     department: lecture.department, session: lecture.session, shift: lecture.shift,
     currentStatus: record.status, requestedStatus, reason,
-    status: 'Pending', decidedBy: '', decisionRemarks: '',
+    status: 'Pending', decidedBy: '', decisionNotes: '',
     createdAt: new Date().toISOString(), decidedAt: null,
   };
   disputesList().push(dispute);
@@ -13443,7 +13443,7 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
   if (!['Accepted', 'Rejected'].includes(decision)) return res.status(400).json({ ok: false, error: 'Invalid decision' });
   const remarks = String((req.body && req.body.remarks) || '').trim();
   if (decision === 'Rejected' && !remarks) {
-    return res.status(400).json({ ok: false, error: 'Remarks are required when rejecting a correction request — tell the student why.' });
+    return res.status(400).json({ ok: false, error: 'Notes are required when rejecting a correction request — tell the student why.' });
   }
   /* A4: validate EVERYTHING before mutating the dispute — a refused
      decision must leave the request Pending, never half-decided. */
@@ -13458,7 +13458,7 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
   dispute.status = decision;
   dispute.decidedBy = req.actor.name;
   dispute.decidedById = req.actor.id;
-  dispute.decisionRemarks = remarks;
+  dispute.decisionNotes = remarks;
   dispute.decidedAt = new Date().toISOString();
   if (decision === 'Accepted') {
     if (record.status !== dispute.requestedStatus) {
@@ -13497,7 +13497,7 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
     notifyStudent(student, {
       type: 'dispute-decided',
       title: 'Correction request rejected',
-      message: `Your correction request for ${dispute.subject} (${dispute.date}) was rejected by ${req.actor.name}. Remarks: ${remarks}`,
+      message: `Your correction request for ${dispute.subject} (${dispute.date}) was rejected by ${req.actor.name}. Notes: ${remarks}`,
       relatedId: dispute.lectureId,
     });
   }
@@ -13776,9 +13776,9 @@ function offeringFields(b, base) {
      must name an ACTIVE record; an unchanged value whose record was
      later deactivated may stay — history is never rewritten. */
   const refCheck = (kind, label, value, curValue) => {
-    if (!academicRecord(kind, value)) return `${label} "${value}" does not exist — add it in Academic Structure first.`;
+    if (!academicRecord(kind, value)) return `${label} "${value}" does not exist — add it in Departments and Classes first.`;
     if (value !== curValue && !activeAcademicRecord(kind, value)) {
-      return `${label} "${value}" is deactivated — reactivate it in Academic Structure or choose another.`;
+      return `${label} "${value}" is deactivated — reactivate it in Departments and Classes or choose another.`;
     }
     return null;
   };
@@ -13803,7 +13803,7 @@ function offeringFields(b, base) {
   if (!subject) return { error: 'Choose a subject from the catalogue — add it first with "+ Add new subject" if it is not there yet.' };
   const subjectChanged = !base || subject.id !== cur.subjectId;
   if (subjectChanged && subject.active === false) {
-    return { error: `Subject "${subject.name}" is deactivated and cannot be offered — reactivate it in Academic Structure first.` };
+    return { error: `Subject "${subject.name}" is deactivated and cannot be offered — reactivate it in Departments and Classes first.` };
   }
   const applicable = subjectProgrammesOf(subject);
   const programmeApplies = applicable.some((p) => p.toLowerCase() === fields.programme.toLowerCase());
@@ -13814,7 +13814,7 @@ function offeringFields(b, base) {
      stays inside its own department: cross-department offerings
      are refused with the way forward named. */
   if (subject.department !== fields.department && subject.shared !== true) {
-    return { error: `Subject "${subject.name}" belongs to the ${subject.department} department and is not marked Shared — it cannot be offered to a ${fields.department} class. Mark it Shared (common subject) in Academic Structure → Subjects, or create a ${fields.department} subject.` };
+    return { error: `Subject "${subject.name}" belongs to the ${subject.department} department and is not marked Shared — it cannot be offered to a ${fields.department} class. Mark it Shared (common subject) in Departments and Classes → Subjects, or create a ${fields.department} subject.` };
   }
   if (applicable.length && !programmeApplies) {
     return { error: `Subject "${subject.name}" applies to ${applicable.join(', ')} — not to ${fields.programme}. Update its programme applicability in the catalogue, or choose another subject.` };
@@ -13831,7 +13831,7 @@ function offeringFields(b, base) {
   if (!groupIdIn) { fields.groupId = null; fields.groupName = ''; }
   else {
     const group = academicList('groups').find((g) => g.id === groupIdIn) || null;
-    if (!group) return { error: `Class group "${groupIdIn}" does not exist — add it in Academic Structure (Groups) first.` };
+    if (!group) return { error: `Class group "${groupIdIn}" does not exist — add it in Departments and Classes (Groups) first.` };
     if (group.active === false && group.id !== cur.groupId) {
       return { error: `Class group "${group.name}" is deactivated and cannot take a new offering.` };
     }
@@ -15103,10 +15103,10 @@ function responsibilityFields(b, teacher) {
   let department = canon('departments', String(b.department || '').trim());
   let program = canon('programmes', String(b.program || b.programme || '').trim());
   if (department && !academicRecord('departments', department)) {
-    return { error: `Department "${department}" does not exist — add it in Academic Structure first.` };
+    return { error: `Department "${department}" does not exist — add it in Departments and Classes first.` };
   }
   if (program && !academicRecord('programmes', program)) {
-    return { error: `Programme "${program}" does not exist — add it in Academic Structure first.` };
+    return { error: `Programme "${program}" does not exist — add it in Departments and Classes first.` };
   }
   const existing = teacherResponsibilities(teacher);
   if (type === 'course-coordinator') {
@@ -15348,7 +15348,7 @@ app.get('/api/teacher/responsibilities', ah(async (req, res) => {
    teacher only for himself. Assigned subjects/sections come from
    active Teaching Assignments (exact) plus the legacy checkbox
    scopes; weekly lectures from the published timetable entries in
-   force today; theory/practical hours from the subject catalogue
+   force today; theory/practical hours from the subject list
    (distinct assigned subjects — a subject taught to three sections
    counts its catalogue hours once, and subjects with no hours
    recorded are named, never invented); conflicts are overlapping
@@ -15956,7 +15956,7 @@ app.put('/api/academic/:kind/:id', ah(async (req, res) => {
   for (const f of editable) {
     if (b[f] === undefined) continue;
     const v = String(b[f] ?? '').trim();
-    /* Phase B: the subject catalogue is university-wide — a
+    /* Phase B: the subject list is university-wide — a
        subject is Name + Code + Type + Credit Hours, and its
        department is optional legacy metadata. Clearing it on edit
        is allowed (creation already allowed omitting it); only the
@@ -16279,8 +16279,8 @@ for (const action of ['deactivate', 'reactivate']) {
 }
 
 
-/* ================= Exam Authorization Slips =================
-   Odd/even semester exam cycle, subject-wise attendance thresholds
+/* ================= Exam Permission Slips =================
+   Odd/even semester exam cycle, subject by subject attendance thresholds
    (Admin-set bounds; teachers only for their assigned subjects/
    classes), eligibility as of a cutoff date computed through the
    shared stats policy (Present+Late per settings, approved-leave
@@ -16407,8 +16407,8 @@ async function examEligibility(event, filter = {}) {
         ? `No held lectures up to the cutoff date (${event.cutoffDate})`
         : filter.consolidatedThreshold !== undefined && filter.consolidatedThreshold !== null
           ? (eligible
-            ? `Consolidated attendance ${consolidated.percentage}% meets the required ${filter.consolidatedThreshold}%`
-            : `Consolidated attendance ${consolidated.percentage}% is below the required ${filter.consolidatedThreshold}%`)
+            ? `Combined attendance ${consolidated.percentage}% meets the required ${filter.consolidatedThreshold}%`
+            : `Combined attendance ${consolidated.percentage}% is below the required ${filter.consolidatedThreshold}%`)
           : failedSubjects.length
           ? `Below threshold in: ${failedSubjects.join(', ')}`
           : 'Meets the attendance threshold in every subject',
@@ -16687,8 +16687,8 @@ function examPublishSlips(event, slips) {
       s.status = 'published'; s.publishedAt = now; published++;
       const student = studentById(s.studentId);
       if (student) notifyStudent(student, {
-        type: 'exam-slip', title: 'Exam Authorization Slip published',
-        message: `Your slip for ${event.name} is published. Status: ${(s.overrideEligible ?? s.eligible) ? 'Eligible' : 'Not eligible'}. Open My Academics to view and download it.`,
+        type: 'exam-slip', title: 'Exam Permission Slip published',
+        message: `Your slip for ${event.name} is published. Status: ${(s.overrideEligible ?? s.eligible) ? 'Eligible' : 'Not eligible'}. Open My Subjects and Class to view and download it.`,
         relatedId: s.id,
       });
     }
@@ -16859,7 +16859,7 @@ app.post('/api/exam/teacher-issue', ah(async (req, res) => {
 /* Admin/HOD simple issue (owner 2026-12-19): select semester +
    attendance % -> slips for ALL departments/classes of that
    semester, generated + published + students notified in one
-   action. Consolidated attendance decision, cutoff today. */
+   action. Combined attendance decision, cutoff today. */
 app.post('/api/exam/admin-issue', ah(async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const b = req.body || {};
@@ -17008,7 +17008,7 @@ function examSlipPdf(slip, res) {
   res.setHeader('Content-Disposition', contentDisposition(`exam-slip-${slip.collegeRoll}-v${slip.version}.pdf`));
   doc.pipe(res);
   doc.fontSize(18).fillColor('#0f2a4a').text('Govt. Graduate College Samanabad, Faisalabad', { align: 'center' });
-  doc.fontSize(13).fillColor('#0e7c7b').text('Exam Authorization Slip — RollSync', { align: 'center' });
+  doc.fontSize(13).fillColor('#0e7c7b').text('Exam Permission Slip — RollSync', { align: 'center' });
   doc.moveDown();
   doc.fontSize(11).fillColor('#111111');
   const line = (label, value) => doc.text(`${label}: ${value ?? '—'}`);
@@ -17027,13 +17027,13 @@ function examSlipPdf(slip, res) {
     doc.text(`HOD/Admin override by ${slip.review.byName}: ${slip.review.reason}`);
   }
   doc.moveDown();
-  doc.fontSize(12).fillColor('#0f2a4a').text('Subject-wise Attendance (as of cutoff)');
+  doc.fontSize(12).fillColor('#0f2a4a').text('Subject by Subject Attendance (as of cutoff)');
   doc.fontSize(10).fillColor('#111111');
   (slip.subjects || []).forEach((s) => {
     doc.text(`${s.subject}: ${s.attended}/${s.held} attended = ${s.percentage}% (threshold ${s.threshold}%) — ${s.eligible ? 'Eligible' : 'Below threshold'}`);
   });
   const c = slip.consolidated || {};
-  doc.moveDown(0.5).text(`Consolidated: ${c.attended ?? 0}/${c.held ?? 0} attended = ${c.percentage ?? 0}% (Present ${c.present ?? 0}, Late ${c.late ?? 0}, Absent ${c.absent ?? 0}, Leave ${c.leave ?? 0})`);
+  doc.moveDown(0.5).text(`Combined: ${c.attended ?? 0}/${c.held ?? 0} attended = ${c.percentage ?? 0}% (Present ${c.present ?? 0}, Late ${c.late ?? 0}, Absent ${c.absent ?? 0}, Leave ${c.leave ?? 0})`);
   doc.moveDown();
   doc.fontSize(12).fillColor('#0f2a4a').text(`Verification Code: ${slip.verificationCode}`);
   doc.fontSize(9).fillColor('#555555')

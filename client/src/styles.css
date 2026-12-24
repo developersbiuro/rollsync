@@ -2525,3 +2525,29 @@ html[data-theme="dark"] .profile-back-btn{background:#10263D;border-color:#24435
 html[data-theme="dark"] .profile-option{background:transparent;border-bottom-color:#24435F;color:#E6EEF6}
 html[data-theme="dark"] .profile-option:hover{background:#16324D;color:#E6EEF6}
 html[data-theme="dark"] .profile-option-ic{background:#16324D;color:#5FC3E0}
+
+/* Owner 2026-12-25: mobile tables = stacked cards, no mid-word
+   breaking, no cut-off columns. Desktop stays a table. */
+@media (max-width: 640px) {
+  .tbl-wrap, .table-wrap { overflow-x: visible; }
+  .tbl-wrap table:not(.tt-grid), .table-wrap table:not(.tt-grid) { display: block; width: 100%; }
+  .tbl-wrap table:not(.tt-grid) thead, .table-wrap table:not(.tt-grid) thead { display: none; }
+  .tbl-wrap table:not(.tt-grid) tbody, .table-wrap table:not(.tt-grid) tbody { display: block; }
+  .tbl-wrap table:not(.tt-grid) tr, .table-wrap table:not(.tt-grid) tr {
+    display: block; border: 1px solid var(--border, #dbe4ea); border-radius: 12px;
+    padding: 8px 12px; margin-bottom: 10px; background: var(--surface, #fff);
+  }
+  .tbl-wrap table:not(.tt-grid) td, .table-wrap table:not(.tt-grid) td {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
+    padding: 5px 0; border: 0; text-align: right;
+    overflow-wrap: normal; word-break: normal; hyphens: none;
+  }
+  .tbl-wrap table:not(.tt-grid) td[data-label]::before, .table-wrap table:not(.tt-grid) td[data-label]::before {
+    content: attr(data-label); font-weight: 700; font-size: 12px; opacity: .65;
+    text-align: left; flex: 0 0 auto;
+  }
+  .tbl-wrap table:not(.tt-grid) td:not([data-label]), .table-wrap table:not(.tt-grid) td:not([data-label]) {
+    display: block; text-align: left;
+  }
+  td, th, p, li, span, b, strong { overflow-wrap: break-word; word-break: normal; hyphens: none; }
+}

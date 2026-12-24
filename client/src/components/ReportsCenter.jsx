@@ -7,8 +7,8 @@ import { api, departmentShort, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, a
 
 /* ------------------------------------------------------------------ */
 /* Reports Center — nine report views over ONE server computation     */
-/* (GET /api/reports/query): Daily, Detailed Lecture-wise, Student    */
-/* Summary, Subject-wise, Department-wise, Teacher-wise, Monthly,     */
+/* (GET /api/reports/query): Daily, Detailed Lecture by Lecture, Student    */
+/* Summary, Subject by Subject, Department by Department, Teacher by Teacher, Monthly,     */
 /* Semester and Defaulters. All filters combine server-side; a        */
 /* teacher's results are scoped to his own lectures by his token.     */
 /*                                                                    */
@@ -20,14 +20,14 @@ import { api, departmentShort, DEPARTMENTS, SESSIONS, SHIFTS, SEMESTER_VALUES, a
 
 const VIEWS = [
   { key: 'daily', label: 'Daily' },
-  { key: 'detailed', label: 'Detailed Lecture-wise' },
+  { key: 'detailed', label: 'Detailed Lecture by Lecture' },
   { key: 'summary', label: 'Student Summary' },
-  { key: 'subject', label: 'Subject-wise' },
-  { key: 'department', label: 'Department-wise' },
-  { key: 'teacher', label: 'Teacher-wise' },
+  { key: 'subject', label: 'Subject by Subject' },
+  { key: 'department', label: 'Department by Department' },
+  { key: 'teacher', label: 'Teacher by Teacher' },
   { key: 'monthly', label: 'Monthly' },
   { key: 'semester', label: 'Semester' },
-  { key: 'defaulters', label: 'Defaulters' },
+  { key: 'defaulters', label: 'Short Attendance' },
 ];
 const STATUSES = ['Present', 'Late', 'Absent', 'Leave', 'Not Marked'];
 const PAGE_SIZE = 25;
@@ -283,7 +283,7 @@ export default function ReportsCenter({ data }) {
       <div className="rc-head">
         <div>
           <h2>Reports Center <HelpButton guide="reports" /></h2>
-          <p>Attendance % = ({lateCounts ? 'Present + Late' : 'Present only — Late does not count as attended'}) ÷ Eligible Lectures. {leaveExcluded ? 'Approved leave is excluded from eligible lectures' : 'Approved-leave lectures count in eligible lectures (policy setting)'}; pending / rejected leave has no effect.</p>
+          <p>Attendance % = ({lateCounts ? 'Present + Late' : 'Present only — Late does not count as attended'}) ÷ Eligible Lectures. {leaveExcluded ? 'Approved leave is excluded from lectures counted' : 'Approved-leave lectures count in lectures counted (policy setting)'}; pending / rejected leave has no effect.</p>
         </div>
       </div>
 
@@ -346,7 +346,7 @@ export default function ReportsCenter({ data }) {
             <div className="rc-stat"><div className="n">{result.totals.lectures}</div><div className="l">Lectures</div></div>
             <div className="rc-stat"><div className="n">{result.totals.students}</div><div className="l">Students in Scope</div></div>
             <div className="rc-stat"><div className="n">{result.totals.percentage}%</div><div className="l">Overall Attendance</div></div>
-            <div className="rc-stat"><div className="n">{result.totals.defaulters}</div><div className="l">Defaulters (below {threshold}%)</div></div>
+            <div className="rc-stat"><div className="n">{result.totals.defaulters}</div><div className="l">Students with short attendance (below {threshold}%)</div></div>
           </div>
 
           <div className="rc-card">
@@ -378,7 +378,7 @@ export default function ReportsCenter({ data }) {
 
             {view === 'detailed' && (
               <div>
-                <h3>Detailed Lecture-wise Attendance</h3>
+                <h3>Detailed Lecture by Lecture Attendance</h3>
                 <DataTable key={`det-${qs}`} rows={detailed} columns={[
                   { key: 'date', label: 'Date', sortVal: (r) => r.date, render: (r) => r.date },
                   { key: 'subject', label: 'Subject', sortVal: (r) => r.subject, render: (r) => r.subject },
@@ -401,7 +401,7 @@ export default function ReportsCenter({ data }) {
 
             {view === 'subject' && (
               <div>
-                <h3>Subject-wise Attendance</h3>
+                <h3>Subject by Subject Attendance</h3>
                 <DataTable key={`sub-${qs}`} rows={subjectRows} columns={[
                   { key: 'subject', label: 'Subject', sortVal: (r) => r.subject, render: (r) => <b>{r.subject}</b> },
                   { key: 'lectures', label: 'Lectures', sortVal: (r) => r.lectures, render: (r) => num(r.lectures) },
@@ -416,7 +416,7 @@ export default function ReportsCenter({ data }) {
 
             {view === 'department' && (
               <div>
-                <h3>Department-wise Attendance</h3>
+                <h3>Department by Department Attendance</h3>
                 <DataTable key={`dep-${qs}`} rows={departmentRows} columns={[
                   { key: 'name', label: 'Department', sortVal: (r) => r.name, render: (r) => <b>{r.name}</b> },
                   { key: 'students', label: 'Students', sortVal: (r) => r.students, render: (r) => num(r.students) },
@@ -431,7 +431,7 @@ export default function ReportsCenter({ data }) {
 
             {view === 'teacher' && (
               <div>
-                <h3>Teacher-wise Lecture Report</h3>
+                <h3>Teacher by Teacher Lecture Report</h3>
                 <DataTable key={`tea-${qs}`} rows={result.teacherWise} columns={[
                   { key: 'teacher', label: 'Teacher', sortVal: (r) => r.teacherName, render: (r) => <><b>{r.teacherName}</b><br /><span className="muted">{r.teacherId}</span></> },
                   { key: 'lectures', label: 'Lectures', sortVal: (r) => r.lectures, render: (r) => num(r.lectures) },
@@ -477,7 +477,7 @@ export default function ReportsCenter({ data }) {
 
             {view === 'defaulters' && (
               <div>
-                <h3>Defaulter Report — below {threshold}%</h3>
+                <h3>Short Attendance Report — below {threshold}%</h3>
                 <DataTable key={`def-${qs}`} rows={defaulterRows} columns={[
                   ...summaryCols,
                   { key: 'risk', label: 'Status', render: (r) => <span className={`rc-badge ${r.percentage < 50 ? 'absent' : 'leave'}`}>{r.percentage < 50 ? 'Critical' : 'Warning'}</span> },
@@ -488,22 +488,22 @@ export default function ReportsCenter({ data }) {
           </div>
 
           <div className="rc-card">
-            <h3>Export</h3>
-            <p className="muted">Exports are generated on the server from the same computation as this screen, with the filters above. Teachers export only their own lectures' data.</p>
+            <h3>Download</h3>
+            
             {expMsg && <div className="success">{expMsg}</div>}
             {expErr && <div className="error">{expErr}</div>}
             <div className="rc-filters">
               <div><label>Report Type</label>
                 <select value={expType} onChange={(e) => { setExpType(e.target.value); setPreview(null); }}>
                   <option value="daily">Daily</option>
-                  <option value="detailed">Detailed Lecture-wise</option>
+                  <option value="detailed">Detailed Lecture by Lecture</option>
                   <option value="summary">Student Summary</option>
-                  <option value="subjectwise">Subject-wise</option>
-                  <option value="departmentwise">Department-wise</option>
-                  <option value="teacherwise">Teacher-wise</option>
+                  <option value="subjectwise">Subject by Subject</option>
+                  <option value="departmentwise">Department by Department</option>
+                  <option value="teacherwise">Teacher by Teacher</option>
                   <option value="monthly">Monthly</option>
                   <option value="semester">Semester</option>
-                  <option value="defaulters">Defaulters</option>
+                  <option value="defaulters">Short Attendance</option>
                 </select></div>
               <div><label>Format</label>
                 <select value={expFormat} onChange={(e) => setExpFormat(e.target.value)}>
@@ -533,7 +533,7 @@ export default function ReportsCenter({ data }) {
           </div>
 
           <div className="rc-card">
-            <h3>Export History</h3>
+            <h3>Download History</h3>
             {history.length === 0 && <p className="muted">No exports yet — downloads will be recorded here with who made them, when, and how many records they contained.</p>}
             {history.length > 0 && (
               <div className="rc-tblwrap">

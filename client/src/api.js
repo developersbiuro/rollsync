@@ -74,7 +74,7 @@ function expireSession() {
    - ANY mutation (POST/PUT/DELETE) clears the whole cache, so
      create/edit/delete/mark-attendance always reflects at once;
    - entries are scoped to the session token, cleared on logout /
-     session expiry, and large/sensitive payloads (audit log,
+     session expiry, and large/sensitive payloads (change history,
      exports) are never persisted. Staleness bound: FRESH_MS plus
      one background revalidation; attendance marked in this browser
      is never stale (mutation clears), marked elsewhere appears
@@ -397,7 +397,7 @@ export function groupsForScope(data, { department, program, programme, session, 
    programme record whose department is null/empty/unassigned appears
    in NO department's list (the old "unassigned = belongs to every
    department" fallback was wrong). Unassigned programmes remain
-   visible only in Academic Structure, where the Admin can assign
+   visible only in Departments and Classes, where the Admin can assign
    them a department. */
 export function programmesForDepartment(data, department) {
   const a = (data && data.academic) || null;

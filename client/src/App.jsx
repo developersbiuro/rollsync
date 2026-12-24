@@ -93,26 +93,26 @@ const NAV = {
      navigation only — their routes/data are preserved. */
   admin: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'students', tab: 'students', label: 'Student Management', icon: 'userPlus', group: 'People Management' },
-    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'People Management' },
-    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'People Management' },
-    { id: 'subjects', tab: 'subjects', label: 'Subject Catalogue', icon: 'book', group: 'Academic Management' },
-    { id: 'academic', tab: 'academic', label: 'Departments, Programs & Semesters', icon: 'cap', group: 'Academic Management' },
-    { id: 'timetable', tab: 'timetable', label: 'Timetable & Classrooms', icon: 'calendar', group: 'Academic Management' },
-    { id: 'promotion', tab: 'promotion', label: 'Student Promotion', icon: 'cap', group: 'Academic Management' },
-    { id: 'examination', tab: 'examination', label: 'Examination Management', icon: 'file', group: 'Academic Management' },
-    { id: 'digital-devices', tab: 'digital-devices', label: 'Live Attendance & Devices', icon: 'checkCircle', group: 'Attendance Management' },
-    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance Management' },
-    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance Management' },
-    { id: 'corrections', tab: 'corrections', label: 'Corrections & Exceptions', icon: 'checkCircle', group: 'Attendance Management' },
-    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance Management' },
-    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Dynamic QR Sessions (Fallback)', icon: 'qr', group: 'Attendance Management' },
-    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance Management' },
-    { id: 'reports', tab: 'reports', label: 'Reports & Exports', icon: 'chart', group: 'Reports & Communication' },
-    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports & Communication' },
-    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Reports & Communication' },
-    { id: 'roles', tab: 'roles', label: 'Roles & Permissions', icon: 'key', group: 'System' },
-    { id: 'audit', tab: 'audit', label: 'Audit Logs', icon: 'file', group: 'System' },
+    { id: 'students', tab: 'students', label: 'Student Management', icon: 'userPlus', group: 'Teachers and HODs' },
+    { id: 'teachers', tab: 'teachers', label: 'Teacher Management', icon: 'users', group: 'Teachers and HODs' },
+    { id: 'hods', tab: 'hods', label: 'HOD Management', icon: 'key', group: 'Teachers and HODs' },
+    { id: 'subjects', tab: 'subjects', label: 'Subject Catalogue', icon: 'book', group: 'Classes and Subjects' },
+    { id: 'academic', tab: 'academic', label: 'Departments, Programs & Semesters', icon: 'cap', group: 'Classes and Subjects' },
+    { id: 'timetable', tab: 'timetable', label: 'Timetable & Classrooms', icon: 'calendar', group: 'Classes and Subjects' },
+    { id: 'promotion', tab: 'promotion', label: 'Student Promotion', icon: 'cap', group: 'Classes and Subjects' },
+    { id: 'examination', tab: 'examination', label: 'Examination Management', icon: 'file', group: 'Classes and Subjects' },
+    { id: 'digital-devices', tab: 'digital-devices', label: 'Live Attendance & Devices', icon: 'checkCircle', group: 'Attendance Work' },
+    { id: 'lectures', tab: 'lectures', label: 'Lectures', icon: 'clock', group: 'Attendance Work' },
+    { id: 'records', tab: 'records', label: 'Attendance Records', icon: 'list', group: 'Attendance Work' },
+    { id: 'corrections', tab: 'corrections', label: 'Corrections & Exceptions', icon: 'checkCircle', group: 'Attendance Work' },
+    { id: 'leaves', tab: 'leaves', label: 'Leave Requests', icon: 'send', group: 'Attendance Work' },
+    { id: 'dynamic-qr', tab: 'dynamic-qr', label: 'Changing QR Sessions (Fallback)', icon: 'qr', group: 'Attendance Work' },
+    { id: 'cards', tab: 'cards', label: 'QR Cards (Fallback)', icon: 'qr', group: 'Attendance Work' },
+    { id: 'reports', tab: 'reports', label: 'Reports and Downloads', icon: 'chart', group: 'Reports and Messages' },
+    { id: 'news', tab: 'news', label: 'Announcements', icon: 'news', group: 'Reports and Messages' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Reports and Messages' },
+    { id: 'roles', tab: 'roles', label: 'Who Can Do What', icon: 'key', group: 'System' },
+    { id: 'audit', tab: 'audit', label: 'Change History', icon: 'file', group: 'System' },
     { id: 'settings', tab: 'settings', label: 'Settings', icon: 'sliders', group: 'System' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'System' },
   ],
@@ -141,12 +141,12 @@ const NAV = {
      badge) and from Profile — sidebar keeps both. */
   student: [
     { id: 'dashboard', tab: 'dashboard', label: 'Dashboard', icon: 'home', group: 'Overview' },
-    { id: 'academics', tab: 'academics', label: 'My Academics', icon: 'book', group: 'My Academics' },
-    { id: 'timetable', tab: 'timetable', label: 'Weekly Timetable', icon: 'calendar', group: 'My Academics' },
-    { id: 'attendance', tab: 'attendance', label: 'Attendance & Reports', icon: 'list', group: 'My Academics' },
-    { id: 'leave', tab: 'leave', label: 'Leave & Requests', icon: 'send', group: 'Student Services' },
-    { id: 'announcements', tab: 'announcements', label: 'Announcements', icon: 'news', group: 'Student Services' },
-    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Student Services' },
+    { id: 'academics', tab: 'academics', label: 'My Subjects and Class', icon: 'book', group: 'My Subjects and Class' },
+    { id: 'timetable', tab: 'timetable', label: 'Weekly Timetable', icon: 'calendar', group: 'My Subjects and Class' },
+    { id: 'attendance', tab: 'attendance', label: 'Attendance & Reports', icon: 'list', group: 'My Subjects and Class' },
+    { id: 'leave', tab: 'leave', label: 'Leave & Requests', icon: 'send', group: 'Student Help' },
+    { id: 'announcements', tab: 'announcements', label: 'Announcements', icon: 'news', group: 'Student Help' },
+    { id: 'notifications', tab: 'notifications', label: 'Notifications', icon: 'bell', group: 'Student Help' },
     { id: 'profile', tab: 'profile', label: 'My Profile', icon: 'idCard', group: 'Account' },
     { id: 'security', tab: 'security', label: 'Security & Devices', icon: 'key', group: 'Account' },
   ],
@@ -543,9 +543,9 @@ export default function App() {
         : isAdminApp() ? ['admin']
         : path === '/admin' ? ['admin'] : ['teacher'];
       const notice = loginNotice || (path === '/teacher'
-        ? 'Teacher login — teachers sign in here. Admin/HOD: please use rollsync.malac.pp.ua/admin. Students: please use the RollSync Student app.'
+        ? 'Teachers sign in here.'
         : path === '/admin'
-        ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
+        ? 'Admin and HOD sign in here.'
         : ''); /* Student app: no default notice — staff guidance only appears if a staff login is actually attempted (server refusal). */
       return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/admin' || isAdminApp() ? 'admin' : 'teacher'} /></ToastProvider>);
     }
@@ -644,8 +644,8 @@ export default function App() {
      as an option. */
   const profileContentTabs = {
     student: [['details', 'My Details'], ['edit', 'Edit Profile'], ['notifications', 'Notifications'], ['qr-card', 'My QR ID Card']],
-    teacher: [['details', 'My Details'], ['assignments', 'My Assignments'], ['semesters', 'My Semesters'], ['leave', 'Leave'], ['password', 'Change Password']],
-    admin: [['details', 'My Details'], ['password-mfa', 'Password & MFA']],
+    teacher: [['details', 'My Details'], ['my-attendance', 'My Attendance'], ['assignments', 'My Classes and Subjects'], ['semesters', 'My Semesters'], ['leave', 'Leave'], ['password', 'Change Password']],
+    admin: [['details', 'My Details'], ['password-mfa', 'Password and Login Code']],
   }[session.type] || [['details', 'My Details']];
   const profileBottomTabs = {
     admin: ['dashboard', 'students', 'teachers', 'profile'],
@@ -664,7 +664,7 @@ export default function App() {
   const activeProfileLabel = (allProfileTabs.find(([id]) => id === activeProfileTab) || [])[1] || '';
   const profileTabIcon = (id, label) => ({
     details: 'idCard', edit: 'sliders', notifications: 'bell', 'qr-card': 'qr',
-    assignments: 'book', semesters: 'calendar', leave: 'file',
+    assignments: 'book', semesters: 'calendar', leave: 'file', 'my-attendance': 'check',
     password: 'key', 'password-mfa': 'key',
   }[id] || (/academic/i.test(label) ? 'cap' : /attendance/i.test(label) ? 'check'
     : /report|communication/i.test(label) ? 'chart' : /people/i.test(label) ? 'users'

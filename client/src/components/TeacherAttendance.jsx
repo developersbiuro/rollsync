@@ -70,7 +70,7 @@ export function TeacherAttendanceSection() {
   return (
     <div className="card">
       <h3>Teacher Attendance <HelpButton guide="teacherAttendance" /></h3>
-      <p className="muted">The HOD/Super Admin marks every teacher's daily attendance — Present, Absent, Late or Leave. Everything is saved in one Save. Changing attendance for a past date requires a reason, and every change is written to the audit log.</p>
+      
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
@@ -93,7 +93,7 @@ export function TeacherAttendanceSection() {
       {rows === null ? <p className="muted">Loading…</p> : (
         <div className="tbl-wrap" style={{ marginTop: 12 }}>
           <table>
-            <thead><tr><th>Teacher</th><th>Department</th><th>Status</th><th>Remarks</th><th>Marked By</th></tr></thead>
+            <thead><tr><th>Teacher</th><th>Department</th><th>Status</th><th>Notes</th><th>Marked By</th></tr></thead>
             <tbody>
               {rows.map((t) => (
                 <tr key={t.teacherId}>
@@ -126,7 +126,7 @@ export function TeacherAttendanceSection() {
           <div style={{ maxWidth: 220 }}><label>Month</label>
             <input type="month" value={month} onChange={(e) => { setMonth(e.target.value); loadSummary(e.target.value); }} /></div>
           <div style={{ flex: '0 0 auto' }}>
-            <button className="btn" onClick={exportCsv}>Export CSV</button>
+            <button className="btn" onClick={exportCsv}>Download CSV</button>
           </div>
         </div>
         {summary && (
@@ -159,11 +159,19 @@ export function MyTeacherAttendance() {
     try { setData(await api.get(`/api/teacher-attendance/mine?month=${mo}`)); }
     catch (ex) { setErr(ex.message); }
   }
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+    const t = setInterval(() => load(), 15000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
+  const todayRec = data && (data.records || []).find((r) => r.date === todayLocal());
   return (
     <div className="card">
       <h3>My Attendance <HelpButton guide="myTeacherAttendance" /></h3>
-      <p className="muted">Your own teacher attendance — marked by the HOD/Super Admin. Only you can see it.</p>
+      <p style={{ marginTop: 0 }}>Today: <b>{todayRec ? todayRec.status : 'Not marked yet'}</b> <span className="muted">(updates itself)</span></p>
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ maxWidth: 220 }}><label>Month</label>
@@ -173,12 +181,12 @@ export function MyTeacherAttendance() {
         <>
           <p style={{ marginTop: 12 }}>
             Present <b>{data.summary.Present}</b> · Absent <b>{data.summary.Absent}</b> · Late <b>{data.summary.Late}</b> · Leave <b>{data.summary.Leave}</b>
-            {' '}· Total <b>{data.summary.total}</b> din
+            {' '}· Total <b>{data.summary.total}</b> days
             {data.summary.percentage !== null && <> · <b>{data.summary.percentage}%</b></>}
           </p>
           <div className="tbl-wrap" style={{ marginTop: 8 }}>
             <table>
-              <thead><tr><th>Date</th><th>Status</th><th>Remarks</th><th>Marked By</th></tr></thead>
+              <thead><tr><th>Date</th><th>Status</th><th>Notes</th><th>Marked By</th></tr></thead>
               <tbody>
                 {data.records.map((r) => (
                   <tr key={r.id}>

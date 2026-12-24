@@ -48,7 +48,7 @@ export function SubjectCatalogue({ refresh }) {
     try {
       const body = { name: form.name.trim(), code: form.code.trim(), subjectType: form.subjectType, creditHours: form.creditHours, description: form.description };
       if (editing === 'new') { await api.post('/api/subjects', body); setMsg(`Subject "${body.name}" added to the catalogue.`); }
-      else { await api.put(`/api/academic/subjects/${editing.id}`, body); setMsg(`Subject "${body.name}" updated — the change is in the audit log.`); }
+      else { await api.put(`/api/academic/subjects/${editing.id}`, body); setMsg(`Subject "${body.name}" updated — the change is in the change history.`); }
       setEditing(null); load(); if (refresh) refresh();
     } catch (ex) { setErr(ex.message); }
   }
@@ -100,7 +100,7 @@ export function SubjectCatalogue({ refresh }) {
           </select></div>
         <div><label>Status</label>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option><option value="active">Active</option><option value="inactive">Archived / Inactive</option>
+            <option value="">All</option><option value="active">Active</option><option value="inactive">Hidden / Not Active</option>
           </select></div>
       </div>
       {total === 0 ? (

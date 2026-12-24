@@ -227,7 +227,7 @@ export function TimetableBuilder({ data }) {
   return (
     <div className="card">
       <h3>Timetable Builder <HelpButton guide="timetable" /></h3>
-      <p className="muted">A grid like the paper date sheet — periods in columns, classes in rows. Click an empty cell to add an entry — pick the subject from the university catalogue, the teacher and the room right here; no separate offering or assignment step. Save as <b>Draft</b> first, submit for <b>approval</b>, then <b>Publish</b> — publishing creates lectures and notifies teachers. Pending or rejected entries cannot publish. Morning has 6 lectures, Evening 3; Friday timings apply automatically.</p>
+      
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
 
@@ -269,7 +269,7 @@ export function TimetableBuilder({ data }) {
           <button className="primary" disabled={busy} onClick={publishAll}>Publish Timetable</button>
           <button className="btn" disabled={busy || drafts.every((d) => d.approvalStatus === 'pending')}
             onClick={() => submitApproval(drafts.filter((d) => d.approvalStatus !== 'pending').map((d) => d.id))}>Submit Drafts for Approval</button>
-          <button className="btn ghost" disabled={busy} onClick={archiveDrafts}>Archive Drafts</button>
+          <button className="btn ghost" disabled={busy} onClick={archiveDrafts}>Hide Drafts</button>
         </div>
       )}
       {pendingApproval.length > 0 && (
@@ -349,9 +349,7 @@ export function TimetableBuilder({ data }) {
           </tbody>
         </table>
       </div>
-      {rows.length === 0 && (
-        <p className="muted">There are no timetable entries yet. Select a class above (Department, Programme, Session, Semester) to show its row — then click an empty cell to add the first entry, or tap "+ Add Entry".</p>
-      )}
+      
       {offGrid.length > 0 && (
         <p className="muted" style={{ fontSize: 12.5 }}>{offGrid.length} entr{offGrid.length === 1 ? 'y' : 'ies'} at a custom time (outside the period grid): {offGrid.map((e) => `${subjectLabel(e)} ${e.day} ${e.startTime}`).join('; ')}</p>
       )}
@@ -443,9 +441,9 @@ export function TimetableBuilder({ data }) {
               <span className="muted" style={{ fontSize: 12 }}>{form.roomId ? `Classroom ID ${form.roomId} — room conflicts and GPS use this ID.` : 'Pick a room from Academic Setup so conflicts and GPS use its unique ID.'}</span></div>
           </div>
           <div className="row" style={{ alignItems: 'end' }}>
-            <div><label>Effective From</label>
+            <div><label>Start Date</label>
               <input type="date" value={form.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} /></div>
-            <div><label>Effective To</label>
+            <div><label>End Date</label>
               <input type="date" value={form.effectiveTo} onChange={(e) => set({ effectiveTo: e.target.value })} /></div>
           </div>
           {editingEntry && editingEntry.revisions && editingEntry.revisions.length > 0 && (
@@ -743,7 +741,7 @@ export function TimetableManagement({ data }) {
   return (
     <div className="card">
       <h3>Timetable Management</h3>
-      <p className="muted">Semester-wise timetables: draft, validate, preview and publish. Publishing distributes automatically — every student of that semester sees it in their portal and teachers see their lectures. Critical conflicts block publishing.</p>
+      
       {err && <div className="error">{err}</div>}
       {msg && <div className="ok">{msg}</div>}
       <div className="tt-stats">
@@ -806,8 +804,8 @@ export function TimetableManagement({ data }) {
               {lists.sessions.map((d) => <option key={d}>{d}</option>)}</select></div>
             <div><label>Target Semester</label><select value={copyForm.to.semester} onChange={(e) => setCopyForm((c) => ({ ...c, to: { ...c.to, semester: e.target.value } }))}>
               {SEMESTER_VALUES.map((d) => <option key={d}>{d}</option>)}</select></div>
-            <div><label>Effective From</label><input type="date" value={copyForm.effectiveFrom} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveFrom: e.target.value }))} /></div>
-            <div><label>Effective To</label><input type="date" value={copyForm.effectiveTo} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveTo: e.target.value }))} /></div>
+            <div><label>Start Date</label><input type="date" value={copyForm.effectiveFrom} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveFrom: e.target.value }))} /></div>
+            <div><label>End Date</label><input type="date" value={copyForm.effectiveTo} onChange={(e) => setCopyForm((c) => ({ ...c, effectiveTo: e.target.value }))} /></div>
             <div style={{ flex: '0 0 auto' }}>
               <button className="primary" disabled={busy} onClick={copy}>Copy as Draft</button>{' '}
               <button disabled={busy} onClick={() => setCopyForm(null)}>Cancel</button>

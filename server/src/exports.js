@@ -61,7 +61,7 @@ const TYPES = {
     widths: [11, 18, 15, 9, 8, 7, 7, 6, 7, 6, 10, 9],
   },
   defaulters: {
-    title: 'Defaulter Report',
+    title: 'Short Attendance Report',
     headers: ['College Roll No.', 'Student Name', 'Department', 'Session', 'Semester', 'Shift', 'Present', 'Late', 'Absent', 'Leave', 'Eligible Lectures', 'Attendance %'],
     pctColumn: 11,
     widths: [11, 18, 15, 9, 8, 7, 7, 6, 7, 6, 10, 9],
@@ -79,19 +79,19 @@ const TYPES = {
     widths: [11, 18, 15, 9, 8, 7, 16, 14, 10, 9],
   },
   subjectwise: {
-    title: 'Subject-wise Attendance Report',
+    title: 'Subject by Subject Attendance Report',
     headers: ['Subject', 'Department', 'Lectures', 'Present', 'Late', 'Absent', 'Leave', 'Not Marked', 'Eligible', 'Attendance %'],
     pctColumn: 9,
     widths: [18, 15, 8, 7, 6, 7, 6, 9, 8, 9],
   },
   departmentwise: {
-    title: 'Department-wise Attendance Report',
+    title: 'Department by Department Attendance Report',
     headers: ['Department', 'Lectures', 'Present', 'Late', 'Absent', 'Leave', 'Not Marked', 'Eligible', 'Attendance %'],
     pctColumn: 8,
     widths: [18, 8, 7, 6, 7, 6, 9, 8, 9],
   },
   teacherwise: {
-    title: 'Teacher-wise Attendance Report',
+    title: 'Teacher by Teacher Attendance Report',
     headers: ['Teacher', 'Lectures', 'Present', 'Late', 'Absent', 'Leave', 'Eligible', 'Attendance %'],
     pctColumn: 7,
     widths: [18, 8, 7, 6, 7, 6, 8, 9],

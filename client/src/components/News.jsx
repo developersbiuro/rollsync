@@ -223,7 +223,7 @@ export function NewsSection({ isAdmin = false }) {
               </select>
             </div>
             <div>
-              <label>Audience</label>
+              <label>Who Will See It</label>
               <select value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })}>
                 {NEWS_AUDIENCES.map((a) => (
                   <option key={a} value={a}>
@@ -238,7 +238,7 @@ export function NewsSection({ isAdmin = false }) {
                 onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
             </div>
             <div>
-              <label>Expiry date (optional)</label>
+              <label>End date (optional)</label>
               <input type="date" value={form.expiresAt}
                 onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
             </div>
@@ -305,8 +305,8 @@ export function NewsSection({ isAdmin = false }) {
 
       {isAdmin && archived.length > 0 && (
         <div className="news-archived">
-          <h3>Archived / Expired</h3>
-          <p className="muted">These items are hidden from readers. Unarchive to show an archived item again; expired items need a new expiry date (Edit) to return.</p>
+          <h3>Hidden / Finished</h3>
+          
           {archived.map((item) => (
             <NewsCard key={item.id} item={item} isAdmin actions={adminActions(item)} />
           ))}

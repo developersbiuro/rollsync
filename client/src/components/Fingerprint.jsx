@@ -70,34 +70,34 @@ export function FingerprintAdmin({ data }) {
           <table className="table"><thead><tr><th>Name</th><th>Location</th><th>Status</th><th>Last seen</th><th>Actions</th></tr></thead>
             <tbody>{devices.map((d) => (
               <tr key={d.id}><td>{d.name} ({d.id})</td><td>{d.location || '—'}</td>
-                <td>{d.credentialRevoked ? 'Credential revoked' : d.active ? 'Active' : 'Deactivated'}</td>
+                <td>{d.credentialRevoked ? 'Device key cancelled' : d.active ? 'Active' : 'Deactivated'}</td>
                 <td>{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString() : 'Never'}</td>
                 <td>
                   {d.active
                     ? <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/deactivate`, {}), 'Reader deactivated.')}>Deactivate</button>
                     : <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/activate`, {}), 'Reader activated.')}>Activate</button>}
                   <button className="btn" onClick={() => act(() => api.post(`/api/fingerprint/devices/${d.id}/rotate-credential`, {}), 'New device secret issued.')}>New secret</button>
-                  <button className="btn danger" onClick={async () => { if (await askConfirm('Revoke this reader credential? It will stop working immediately.')) act(() => api.post(`/api/fingerprint/devices/${d.id}/revoke-credential`, {}), 'Credential revoked.'); }}>Revoke</button>
+                  <button className="btn danger" onClick={async () => { if (await askConfirm('Cancel the secret key for this reader? It will stop working at once.')) act(() => api.post(`/api/fingerprint/devices/${d.id}/revoke-credential`, {}), 'Device key cancelled.'); }}>Revoke</button>
                 </td></tr>
             ))}</tbody></table>
         )}
       </div>
       <div className="card">
-        <h3>Student fingerprint enrollment</h3>
+        <h3>Add Student Fingerprint</h3>
         <p>Only the reader&apos;s biometric user ID is stored in RollSync — never fingerprint images or templates.</p>
         <label>Student
           <select value={enroll.studentId} onChange={(e) => setEnroll({ ...enroll, studentId: e.target.value })}>
             <option value="">Select student…</option>
             {students.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.collegeRoll})</option>)}
           </select></label>
-        <label>Biometric user ID (from reader)<input value={enroll.biometricUserId} onChange={(e) => setEnroll({ ...enroll, biometricUserId: e.target.value })} /></label>
+        <label>Fingerprint ID (from reader)<input value={enroll.biometricUserId} onChange={(e) => setEnroll({ ...enroll, biometricUserId: e.target.value })} /></label>
         <label>Status
           <select value={enroll.status} onChange={(e) => setEnroll({ ...enroll, status: e.target.value })}>
-            {['Enrolled', 'Enrollment Pending', 'Enrollment Failed', 'Enrollment Revoked', 'Not Enrolled'].map((s) => <option key={s}>{s}</option>)}
+            {['Enrolled', 'Fingerprint Not Added Yet', 'Fingerprint Could Not Be Added', 'Fingerprint Removed', 'Fingerprint Not Added'].map((s) => <option key={s}>{s}</option>)}
           </select></label>
-        <button className="btn primary" onClick={() => act(() => api.post('/api/fingerprint/enrollments', enroll), 'Enrollment saved.')}>Save enrollment</button>
+        <button className="btn primary" onClick={() => act(() => api.post('/api/fingerprint/enrollments', enroll), 'Fingerprint saved.')}>Save fingerprint</button>
         {enrollments.length > 0 && (
-          <table className="table"><thead><tr><th>Student</th><th>College Roll</th><th>Status</th><th>Biometric ID</th></tr></thead>
+          <table className="table"><thead><tr><th>Student</th><th>College Roll</th><th>Status</th><th>Fingerprint ID</th></tr></thead>
             <tbody>{enrollments.map((e) => <tr key={e.studentId}><td>{e.studentName}</td><td>{e.collegeRoll}</td><td>{e.status}</td><td>{e.biometricUserId || '—'}</td></tr>)}</tbody></table>
         )}
       </div>
@@ -178,11 +178,11 @@ export function FingerprintStudent() {
   useEffect(() => { api.get('/api/fingerprint/status').then(setStatus).catch(() => {}); }, []);
   return (
     <div>
-      <h2>Fingerprint Enrollment</h2>
+      <h2>Fingerprint Setup</h2>
       <FlagBanner enabled={status && status.fingerprintEnabled} />
       <div className="card">
-        <p>Your enrollment status: <strong>{status && status.enrollment ? status.enrollment.status : '…'}</strong></p>
-        <p>Enrollment is done by the Admin office on the college reader. RollSync never stores your fingerprint image.</p>
+        <p>Your fingerprint status: <strong>{status && status.enrollment ? status.enrollment.status : '…'}</strong></p>
+        <p>Your fingerprint is added by the Admin office on the college reader. RollSync never stores your fingerprint image.</p>
       </div>
     </div>
   );

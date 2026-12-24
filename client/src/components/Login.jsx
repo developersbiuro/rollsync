@@ -251,7 +251,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
 
         {mode === 'student' && view === 'activate' ? (
           <>
-            <h3 className="mb-0.5 mt-1">Activate your account</h3>
+            <h3 className="mb-0.5 mt-1">Start your account</h3>
             <p className="muted mt-0">First time here? Prove who you are with both roll numbers — printed on your college ID card — and set your password. You only do this once. If your GC Roll No. has not been issued yet, ask your teacher for a reset code or use Forgot Password with your registered email instead.</p>
             <label>College Roll No</label>
             <input value={collegeRoll} onChange={(e) => setCollegeRoll(e.target.value)} placeholder="e.g. 232838" required />
@@ -350,9 +350,9 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
             </div>
             {mode === 'admin' && mfaNeeded && (
               <>
-                <label>Email OTP Code (MFA)</label>
-                <input value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit OTP code, or a recovery code" inputMode="numeric" autoComplete="one-time-code" required autoFocus />
-                <p className="muted">An OTP has been sent to your email{mfaMaskedEmail ? <> (<b>{mfaMaskedEmail}</b>)</> : ''} — enter the 6-digit code. The code expires in 10 minutes. If the email does not arrive, a recovery code also works.</p>
+                <label>Email Login Code</label>
+                <input value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit OTP code, or a backup code" inputMode="numeric" autoComplete="one-time-code" required autoFocus />
+                <p className="muted">An OTP has been sent to your email{mfaMaskedEmail ? <> (<b>{mfaMaskedEmail}</b>)</> : ''} — enter the 6-digit code. The code expires in 10 minutes. If the email does not arrive, a backup code also works.</p>
                 <button type="button" className="btn ghost sm" onClick={resendMfaOtp} disabled={mfaResendBusy}>
                   {mfaResendBusy ? 'Sending…' : 'Resend OTP'}
                 </button>
@@ -386,7 +386,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           <div className="mt-2.5 text-center">
             {view === 'login' ? (
               <>
-                <button type="button" className="btn ghost sm" onClick={() => switchView('activate')}>First time? Activate your account</button>
+                <button type="button" className="btn ghost sm" onClick={() => switchView('activate')}>First time? Start your account</button>
               </>
             ) : (
               <button type="button" className="btn ghost sm" onClick={() => switchView('login')}>← Back to student login</button>

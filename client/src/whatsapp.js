@@ -58,7 +58,7 @@ const sign = (sender) => (sender ? `\n— ${sender}, Govt. Graduate College Sama
 export function shortageMessage({ studentName, percentage, threshold, sender }) {
   const pct = percentage != null ? `${percentage}%` : '';
   const req = threshold != null ? `${threshold}%` : '75%';
-  return `Hello ${studentName || ''}, your attendance is ${pct}, which is below the college requirement of ${req}. Please improve your attendance, otherwise you may be placed on the defaulter list.${sign(sender)}`;
+  return `Hello ${studentName || ''}, your attendance is ${pct}, which is below the college requirement of ${req}. Please improve your attendance, otherwise you may be placed on the short attendance list.${sign(sender)}`;
 }
 
 /* Generic contact message. */

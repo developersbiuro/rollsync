@@ -12,7 +12,7 @@ import { ROLLSYNC_APP_PREVIEW } from '../assets/downloadPreview.js';
 const FEATURES = [
   { icon: 'check', title: 'Digital Check-in', text: 'Teacher lecture open karta hai, student apne bound mobile se Check In dabata hai — backend location aur device verify karke attendance lagata hai.' },
   { icon: 'phone', title: 'One Student, One Mobile', text: 'Pehle login par mobile student ke account se bind ho jata hai. Dusra student usi mobile se login nahi kar sakta.' },
-  { icon: 'chart', title: 'Attendance & Timetable', text: 'Apni attendance, subject-wise percentage, timetable aur notifications — sab student app me.' },
+  { icon: 'chart', title: 'Attendance & Timetable', text: 'Apni attendance, subject by subject percentage, timetable aur notifications — sab student app me.' },
   { icon: 'mail', title: 'Leave Requests', text: 'Student app se leave apply kare, teacher approve ya reject kare — status foran nazar aata hai.' },
 ];
 

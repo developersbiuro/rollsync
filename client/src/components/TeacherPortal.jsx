@@ -111,11 +111,11 @@ function ScopeFilters({ data, scope, setScope, includeSubject, allowAll }) {
   );
 }
 
-/* Phase 10A: class-wise attendance card (owner: "dashboard me class
+/* Phase 10A: class by class attendance card (owner: "dashboard me class
    wise attendance ho, phir sb class ki subject wise"). Server-scoped:
    Admin/HOD see every class, a teacher only his assigned classes and
    subjects. Worst class first; tapping a class expands its
-   subject-wise breakdown. Numbers come from the one stats policy. */
+   subject by subject breakdown. Numbers come from the one stats policy. */
 function ClassWiseAttendance({ goTo, data: dataProp = null }) {
   const [data, setData] = useState(dataProp);
   const [open, setOpen] = useState('');
@@ -131,16 +131,16 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
   const pctCell = (c) => (c.eligible ? `${c.percentage}%` : '—');
   return (
     <div className="card">
-      <h3>{view === 'class' ? 'Class-wise Attendance' : 'Teacher-wise Attendance'} <HelpButton guide="dashboard" /></h3>
+      <h3>{view === 'class' ? 'Class by Class Attendance' : 'Teacher by Teacher Attendance'} <HelpButton guide="dashboard" /></h3>
       <div className="row" style={{ marginBottom: 8 }}>
-        <button className={`btn small ${view === 'class' ? '' : 'ghost'}`} onClick={() => { setView('class'); setOpen(''); }}>Class-wise</button>
-        <button className={`btn small ${view === 'teacher' ? '' : 'ghost'}`} onClick={() => { setView('teacher'); setOpen(''); }}>Teacher-wise</button>
+        <button className={`btn small ${view === 'class' ? '' : 'ghost'}`} onClick={() => { setView('class'); setOpen(''); }}>Class by Class</button>
+        <button className={`btn small ${view === 'teacher' ? '' : 'ghost'}`} onClick={() => { setView('teacher'); setOpen(''); }}>Teacher by Teacher</button>
       </div>
       <p className="muted" style={{ marginTop: -6 }}>
         {view === 'class'
-          ? 'Weakest class first. Tap a class to see its subject-wise attendance.'
-          : 'Tap a teacher to see subject-wise attendance in every class they teach.'}
-        {data.threshold ? ` Defaulter = below ${data.threshold}%.` : ''}
+          ? 'Weakest class first. Tap a class to see its subject by subject attendance.'
+          : 'Tap a teacher to see subject by subject attendance in every class they teach.'}
+        {data.threshold ? ` Short attendance = below ${data.threshold}%.` : ''}
       </p>
       {view === 'teacher' ? (
         !(data.teachers || []).length ? <p className="muted">No teachers yet.</p> : (
@@ -162,7 +162,7 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
                           {!t.entries.length ? <span className="muted">No lectures held yet.</span> : (
                             <div className="table-wrap">
                               <table>
-                                <thead><tr><th>Subject</th><th>Class</th><th>Lectures</th><th>Attendance</th><th>Defaulters</th></tr></thead>
+                                <thead><tr><th>Subject</th><th>Class</th><th>Lectures</th><th>Attendance</th><th>Short Attendance</th></tr></thead>
                                 <tbody>
                                   {t.entries.map((e) => (
                                     <tr key={e.key}>
@@ -190,7 +190,7 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
       {!classes.length ? <p className="muted">No classes yet.</p> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Class</th><th>Students</th><th>Attendance</th><th>Defaulters</th><th /></tr></thead>
+            <thead><tr><th>Class</th><th>Students</th><th>Attendance</th><th>Short Attendance</th><th /></tr></thead>
             <tbody>
               {shown.map((c) => (
                 <React.Fragment key={c.key}>
@@ -212,7 +212,7 @@ function ClassWiseAttendance({ goTo, data: dataProp = null }) {
                         {!c.subjects.length ? <span className="muted">No lectures held for this class yet.</span> : (
                           <div className="table-wrap">
                             <table>
-                              <thead><tr><th>Subject</th><th>Lectures</th><th>Attendance</th><th>Defaulters</th></tr></thead>
+                              <thead><tr><th>Subject</th><th>Lectures</th><th>Attendance</th><th>Short Attendance</th></tr></thead>
                               <tbody>
                                 {c.subjects.map((s) => (
                                   <tr key={s.subject}>
@@ -265,7 +265,7 @@ export function DeviceApprovals() {
   return (
     <div className="card" style={{ borderLeft: '4px solid var(--teal, #159b79)' }}>
       <h3>New Device Approvals ({items.length})</h3>
-      <p className="muted">Students in your assigned classes who logged in on a new mobile. Approve to make the new mobile their attendance device (old mobile stops working), or Reject to keep the current device.</p>
+      
       {msg && <p className="muted">{msg}</p>}
       {items.map((dev) => (
         <div key={dev.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', borderTop: '1px dashed var(--line, #dde3ec)', padding: '10px 0' }}>
@@ -522,14 +522,14 @@ export function Dashboard({ data, teacher = null, goTo }) {
           </div>
           <div className="grid two" style={{ marginTop: 14 }}>
             <div className="card">
-              <h3>Department-wise Attendance</h3>
+              <h3>Department by Department Attendance</h3>
               <div className="tbl-wrap">
               <table><thead><tr><th>Department</th><th>Lectures</th><th>Present</th><th>%</th></tr></thead>
                 <tbody>{ov.byDepartment.map((d) => <tr key={d.name}><td>{d.name}</td><td>{d.lectures}</td><td>{d.present}/{d.total}</td><td><b>{d.percentage}%</b></td></tr>)}</tbody></table>
               </div>
             </div>
             <div className="card">
-              <h3>Subject-wise Attendance</h3>
+              <h3>Subject by Subject Attendance</h3>
               <div className="tbl-wrap">
               <table><thead><tr><th>Subject</th><th>Lectures</th><th>Present</th><th>%</th></tr></thead>
                 <tbody>{ov.bySubject.map((d) => <tr key={d.name}><td>{d.name}</td><td>{d.lectures}</td><td>{d.present}/{d.total}</td><td><b>{d.percentage}%</b></td></tr>)}</tbody></table>
@@ -592,7 +592,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
     try {
       const r = await api.post('/api/digital-attendance/sessions', { lectureId: l.id, radiusM: openRadiusM });
       if (r.session && r.session.centreStatus === 'ready') {
-        setMsg(`GPS centre is already set for ${l.subject} (${r.session.gpsCentreChip || 'OK'}). Students can tap Check In.`);
+        setMsg(`classroom location is already set for ${l.subject} (${r.session.gpsCentreChip || 'OK'}). Students can tap Check In.`);
         load(); return;
       }
       setPhoneLecture(l); setPhoneSession(r.session);
@@ -658,7 +658,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
     const endTime = await askPrompt('End time (HH:MM, 24-hour):', l.endTime || '16:50') || '';
     if (!endTime.trim()) return null;
     const room = await askPrompt('Room (exact classroom name from Academic Setup; blank = no room):', l.room || '') || '';
-    const reason = await askPrompt('Reason (required, saved in the audit log):', '') || '';
+    const reason = await askPrompt('Reason (required, saved in the change history):', '') || '';
     if (!reason.trim()) return null;
     return { date: date.trim(), startTime: startTime.trim(), endTime: endTime.trim(), room: room.trim(), reason: reason.trim() };
   }
@@ -704,7 +704,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         const sess = aa.session || {};
         setMsg(aa.geofenceConfigured
           ? `Lecture opened: ${l.subject} (${l.date}). Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified — they tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
-          : `Lecture opened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Location is not usable on this device — use Digital Check-in below → Use my phone to set it from your phone, or students will wait for confirmation.`);
+          : `Lecture opened: ${l.subject} (${l.date}). Backup way only — Changing QR / marking by hand (classroom location not set yet). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')} Location is not usable on this device — use Digital Check-in below → Use my phone to set it from your phone, or students will wait for confirmation.`);
         if (opts.fromGenerateQr) setQrLecture(l); /* owner: QR sirf Generate QR press par */
         else if (!aa.geofenceConfigured && sess.id) { setPhoneLecture(l); setPhoneSession(sess); } /* owner: laptop Open -> WhatsApp link khud samne */
       } else if (action === 'close') {
@@ -718,12 +718,12 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
           setMsg(`Lecture closed: ${l.subject} (${l.date}) — ${r.markedAbsent} unmarked student(s) marked Absent.`);
         }
       } else if (action === 'cancel') {
-        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nA cancelled lecture never counts in attendance percentages. The reason is saved in the audit log.`, '', { title: 'Cancel Lecture', label: 'Reason for cancelling', required: true, confirmLabel: 'Cancel Lecture', danger: true, placeholder: 'Why is this lecture being cancelled?' }) || '';
+        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nA cancelled lecture never counts in attendance percentages. The reason is saved in the change history.`, '', { title: 'Cancel Lecture', label: 'Reason for cancelling', required: true, confirmLabel: 'Cancel Lecture', danger: true, placeholder: 'Why is this lecture being cancelled?' }) || '';
         if (!reason.trim()) return;
         await api.post(`/api/lectures/${l.id}/cancel`, { reason: reason.trim() });
         setMsg(`Lecture cancelled: ${l.subject} (${l.date}).`);
       } else if (action === 'reopen') {
-        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nIt goes back to Open and marking resumes. The reason is saved in the audit log.`, '', { title: 'Reopen Lecture', label: 'Reason for reopening', required: true, confirmLabel: 'Reopen Lecture', placeholder: 'Why is this lecture being reopened?' }) || '';
+        const reason = await askPrompt(`${l.subject} — ${l.date}\n\nIt goes back to Open and marking resumes. The reason is saved in the change history.`, '', { title: 'Reopen Lecture', label: 'Reason for reopening', required: true, confirmLabel: 'Reopen Lecture', placeholder: 'Why is this lecture being reopened?' }) || '';
         if (!reason.trim()) return;
         const { captureForegroundLocationDetailed } = await import('./DigitalAttendance.jsx');
         const locResult = await captureForegroundLocationDetailed();
@@ -733,7 +733,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         const sess = aa.session || {};
         setMsg(aa.geofenceConfigured
           ? `Lecture reopened: ${l.subject} (${l.date}) with a fresh GPS session. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''}`
-          : `Lecture reopened: ${l.subject} (${l.date}). Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
+          : `Lecture reopened: ${l.subject} (${l.date}). Backup way only — Changing QR / marking by hand (classroom location not set yet). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
         if (opts.fromGenerateQr) setQrLecture(l);
         else if (!aa.geofenceConfigured && sess.id) { setPhoneLecture(l); setPhoneSession(sess); }
       }
@@ -773,14 +773,13 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <h3>{teacher || isHod ? 'My Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
-      <p className="muted">{isHod ? 'Only your own lectures are shown here — no other teacher\'s lectures. ' : ''}Your lectures in order — <b>1st Lecture, 2nd Lecture, 3rd Lecture…</b> within Morning and Evening, with period number and time. Open a lecture when the class starts — attendance can only be marked while it is Open — and Close it when the class ends.</p>
       {isHod && lecScope && !lecScope.linked && <div className="error">Your HOD account is not linked to a teacher record yet, so no lectures can be shown. Ask the Super Admin to link your teacher record in HOD Management.</div>}
       {err && <div className="error">{err}</div>}
 {msg && <div className="ok">{msg}</div>}
       {(rows || []).filter((l) => l.status === 'Open' && (!l.gpsCentre || l.gpsCentre.centreStatus !== 'ready')).map((l) => (
         <div key={`centre-${l.id}`} role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
           <div className="min-w-[220px] flex-1 text-sm text-amber-900">
-            <b>GPS centre: not set</b> — {subjectLabel(l)} ({l.date}). <b>Open from your phone</b> — open the lecture from your phone and GPS sets itself. Opened from a laptop? Tap the button and send the WhatsApp link to your phone.
+            <b>classroom location: not set</b> — {subjectLabel(l)} ({l.date}). <b>Open from your phone</b> — open the lecture from your phone and GPS sets itself. Opened from a laptop? Tap the button and send the WhatsApp link to your phone.
           </div>
           <button type="button" className="btn" disabled={phoneBusy === l.id} onClick={() => useMyPhone(l)}>
             {phoneBusy === l.id ? 'Opening…' : 'Use my phone — Set Location'}
@@ -788,30 +787,30 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         </div>
       ))}
       {teacher && lecSummary && (
-        <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open sessions {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Pending requests {lecSummary.pendingRequests}</p>
+        <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open now {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Waiting requests {lecSummary.pendingRequests}</p>
       )}
-      <div style={{ maxWidth: 360, margin: '6px 0' }}>
-        <label>Attendance radius when opening a lecture (from your location)</label>
-        <select value={openRadiusM} onChange={(e) => setOpenRadiusM(Number(e.target.value))}>
-          <option value={10}>10 m — Classroom (default)</option>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0', flexWrap: 'nowrap' }}>
+        <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Attendance area</label>
+        <select aria-label="Attendance area from your phone location" style={{ width: 'auto', flex: '0 1 220px' }} value={openRadiusM} onChange={(e) => setOpenRadiusM(Number(e.target.value))}>
+          <option value={10}>10 m — Classroom</option>
           <option value={20}>20 m — Large room</option>
-          <option value={30}>30 m — Hall (about 100–150 students)</option>
-          <option value={50}>50 m — Big hall (about 200 students)</option>
+          <option value={30}>30 m — Hall</option>
+          <option value={50}>50 m — Big hall</option>
         </select>
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Open from your phone and the GPS centre sets itself — no code needed. From a laptop, the WhatsApp link appears automatically.</div>
       </div>
       {teacher && (
-        <div className="row no-print" style={{ gap: 6, margin: '6px 0' }}>
+        <div className="no-print" style={{ display: 'flex', gap: 6, margin: '6px 0', flexWrap: 'nowrap', overflowX: 'auto', paddingBottom: 2 }}>
           {[['Default', '', false], ['Today', '', false], ['Upcoming', 'Scheduled', false], ['Completed', 'Closed', true], ['Cancelled', 'Cancelled', true]].map(([label, st, all]) => (
             <button key={label} type="button" className={`btn small ${lecTab === label ? '' : 'ghost'}`}
+              style={{ flex: '0 0 auto', width: 'auto', padding: '6px 12px', fontSize: 13, whiteSpace: 'nowrap' }}
               onClick={() => { setLecTab(label); setFStatus(st); setShowAll(all); setFDate(label === 'Today' ? todayLocal() : ''); }}>{label}</button>
           ))}
         </div>
       )}
-      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', margin: '6px 0' }}>
-        <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show closed &amp; cancelled lectures too
-      </label>
-      <div className="row no-print mb-2.5 items-end">
+      <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'end', flexWrap: 'wrap', marginBottom: 10 }}>
+        <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', margin: 0, fontSize: 13 }}>
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show closed too
+        </label>
         <div><label>Date</label>
           <input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} /></div>
         <div><label>Status</label>
@@ -851,7 +850,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                 <tr key={l.id}>
                   <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
-                  <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">Ad-hoc</span></>}</td>
+                  <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">One-time</span></>}</td>
                   <td title={l.department}>{departmentShort(l.department)}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
                   <td>{l.room || '—'}</td>
                   {isAdmin && !isHod && <td>{l.teacherName}</td>}
@@ -1113,7 +1112,7 @@ export function CsvImport({ data, refresh, onDone }) {
   return (
     <div style={{ marginTop: 22, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <h3>Import Students from CSV</h3>
-      <p className="muted">CSV columns: <b>name, collegeRoll, phone, email, department, program, semester, session, shift</b> (first row = header; program e.g. BS-IT and semester 1st–8th are required — no defaults are applied). Optional <b>gcRoll</b> (leave blank if not issued yet — add it later from Edit). The file is imported atomically: if any row fails, nothing is imported. Enter phone numbers in <b>03XX-XXXXXXX</b> format (+92 numbers also work and are converted automatically). You will see a preview with duplicate and invalid rows flagged before anything is saved.</p>
+      
       {err && <div className="error">{err}</div>}
       <div className="row" style={{ gap: 8 }}>
         <label className="btn ghost" style={{ textAlign: 'center', margin: 0, display: 'inline-block' }}>
@@ -1223,7 +1222,7 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
 
   return (
     <div className="my-3 rounded-[10px] border border-line bg-paper p-3">
-      <p className="muted mb-2 mt-0.5">Saved to the student's record and written to the audit log (old → new). Attendance history is never changed by an edit — if the student's class changes, his past lectures stay as they were recorded.</p>
+      <p className="muted mb-2 mt-0.5">Saved to the student's record and written to the change history (old → new). Attendance history is never changed by an edit — if the student's class changes, his past lectures stay as they were recorded.</p>
       {err && <div className="error">{err}</div>}
       <form onSubmit={save}>
         <div className="row">
@@ -1243,7 +1242,7 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
               {legacyProgram && <option value={legacyProgram} disabled>{legacyProgram} (current — no department assigned)</option>}
               {programOptions.map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
-            {legacyProgram && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>Current programme “{legacyProgram}” has no department assigned, so it is not offered in dropdowns — pick a programme above to change it, or ask the Super Admin to assign it a department in Settings → Academic Structure.</div>}
+            {legacyProgram && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>Current programme “{legacyProgram}” has no department assigned, so it is not offered in dropdowns — pick a programme above to change it, or ask the Super Admin to assign it a department in Settings → Departments and Classes.</div>}
           </div>
           <div>
             <label>Semester</label>
@@ -1283,7 +1282,7 @@ function StudentEditForm({ student, data, onClose, onSaved, canChangeStatus = tr
       </form>
       {Array.isArray(student.enrollmentHistory) && student.enrollmentHistory.length > 0 && (
         <div style={{ marginTop: 12, borderTop: '1px dashed var(--line, #dde3ec)', paddingTop: 10 }}>
-          <b>Enrollment History</b>
+          <b>Class History</b>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
             {student.enrollmentHistory.map((h, i) => (
               <li key={i} style={{ marginBottom: 4 }}>
@@ -1328,7 +1327,7 @@ export function ResetCodeButton({ student }) {
             <p className="muted">For <b>{student.name}</b> (College Roll {student.collegeRoll})</p>
             <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 6, margin: '14px 0', color: 'var(--navy)' }}>{issued.code}</div>
             <p><b>Valid for 30 minutes, single use.</b></p>
-            <p className="muted">Give this code to the student — he enters it on the login page under “Forgot password?”. <b>It will not be shown again</b> — if it is lost, issue a new one.</p>
+            
             <button type="button" className="btn amber" onClick={() => setIssued(null)}>Done</button>
           </div>
         </Modal>
@@ -1509,7 +1508,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
   return (
     <div className="card">
       <h3>Student Management <HelpButton guide="register" /></h3>
-      <p className="muted">Register and manage students only. Teachers are managed under Teacher Management, subjects under Subject Catalogue, and semester promotion under Student Promotion.</p>
+      
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       {kind === 'student' && !canRegister ? (
@@ -1534,9 +1533,9 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <div><label>Employee ID (optional)</label><input value={form.employeeId} onChange={(e) => set('employeeId', e.target.value)} /></div>
             <div><label>Email Address (password-reset OTP)</label><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="e.g. teacher@example.com" required /></div>
             <div><label>Phone (optional)</label><PhoneInput value={form.phone} onChange={(v) => set('phone', v)} /></div>
-            <div><label>Designation (optional)</label><input value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="e.g. Lecturer" /></div>
+            <div><label>Job Title (optional)</label><input value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="e.g. Lecturer" /></div>
             <div><label>Qualification (optional)</label><input value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder="e.g. MS Computer Science" /></div>
-            <div><label>Employment Status</label>
+            <div><label>Job Status</label>
               <select value={form.employmentStatus} onChange={(e) => set('employmentStatus', e.target.value)}>
                 <option value="">—</option>
                 {['Permanent', 'Contract', 'Visiting', 'Probation'].map((x) => <option key={x} value={x}>{x}</option>)}
@@ -1606,7 +1605,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
               data={data}
               canChangeStatus={isAdmin}
               onClose={() => setEditing(null)}
-              onSaved={(st, changed) => { setEditing(null); setMsg(changed ? `Student "${st.name}" updated — the change is recorded in the audit log.` : 'No changes were made.'); refresh(); }}
+              onSaved={(st, changed) => { setEditing(null); setMsg(changed ? `Student "${st.name}" updated — the change is recorded in the change history.` : 'No changes were made.'); refresh(); }}
             />
         </Modal>
       )}
@@ -1630,9 +1629,7 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
           <button type="button" className="btn small ghost" onClick={() => setFilter('')}>Clear search</button>
         </div>
       )}
-      {isAdmin
-        ? <p className="muted">Deactivate a student who has left the college: his record and attendance history are kept, but he can no longer be marked and his QR card stops working. You can reactivate him any time.</p>
-        : <p className="muted">Only the Super Admin can deactivate or remove a student. If a student has left the college, please ask the Super Admin — his history is never deleted by teachers.</p>}
+      
       <div className="row no-print" style={{ alignItems: 'end', marginBottom: 10 }}>
         <div><label>Search students</label>
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Name, roll, phone…" /></div>
@@ -1764,7 +1761,7 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
   return (
     <div style={{ borderTop: '1px dashed var(--line, #dde3ec)', marginTop: 22, paddingTop: 14 }}>
       <h3>Promote Class to Next Semester</h3>
-      <p className="muted">When a class completes its semester, promote the whole class at once — every active student moves to the next semester and that semester's subjects apply. Attendance history is never changed by a promotion.</p>
+      
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error">{err}</div>}
       <div className="row">
@@ -1799,7 +1796,7 @@ export function PromoteClassPanel({ data, refresh, isAdmin = false, teacher = nu
               <p className="muted" style={{ margin: '4px 0' }}>
                 {toSemester} semester subjects for {sel.programme}: {nextSubjects.length
                   ? nextSubjects.map((s) => s.name).join(', ')
-                  : `none recorded yet — add them under Academic Structure / Register (subjects with programme ${sel.programme} and semester ${toSemester}).`}
+                  : `none recorded yet — add them under Departments and Classes / Register (subjects with programme ${sel.programme} and semester ${toSemester}).`}
               </p>
               {!preview && <button type="button" className="btn" onClick={loadPreview} disabled={busy || count === 0}>{busy ? 'Checking…' : 'Preview Promotion'}</button>}
               {preview && (
@@ -2032,7 +2029,7 @@ export function Scanner({ data, teacher }) {
       const sess = aa.session || {};
       setStatus(aa.geofenceConfigured
         ? `✔ Lecture opened — marking is live for ${lecture.subject}. Centre accuracy ${sess.centreAccuracyM != null ? `${sess.centreAccuracyM} m` : 'recorded'}${sess.centreAccuracyWarning ? ` — ${sess.centreAccuracyWarning}` : ''} Students notified to tap Check In within the ${sess.radiusM || openRadiusM} m radius plus capped indoor allowance.`
-        : `✔ Lecture opened — marking is live for ${lecture.subject}. Fallback only — Dynamic QR / manual marking (GPS centre Pending). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
+        : `✔ Lecture opened — marking is live for ${lecture.subject}. Backup way only — Changing QR / marking by hand (classroom location not set yet). ${locResult.state !== 'ok' ? locResult.message : (aa.warning || '')}`);
     } catch (ex) { setErr(ex.message); }
     loadRoster();
   }
@@ -2057,10 +2054,10 @@ export function Scanner({ data, teacher }) {
 
   async function mark(student, st) {
     // Changing a status that is already marked is a correction: the server
-    // requires a reason and writes it to the audit log.
+    // requires a reason and writes it to the change history.
     let reason = '';
     if (student.status && student.status !== st) {
-      reason = await askPrompt(`Change ${student.name}'s attendance from ${student.status} to ${st}?\n\nA reason is required — it is saved in the audit log for the Super Admin.`, '') || '';
+      reason = await askPrompt(`Change ${student.name}'s attendance from ${student.status} to ${st}?\n\nA reason is required — it is saved in the change history for the Super Admin.`, '') || '';
       if (!reason.trim()) { setErr('Correction cancelled — a reason is required to change marked attendance.'); return; }
     }
     try {
@@ -2183,10 +2180,10 @@ export function Scanner({ data, teacher }) {
   const lateCount = roster.filter((s) => s.status === 'Late').length;
   return (
     <div className="card">
-      <h3>Scanner Console — {teacher.name} ({teacher.teacherId}) <HelpButton guide="attendance" /></h3>
-      <p className="muted">Select the lecture you are taking: Department + Session + Shift + Subject. Only that class's students can be marked.</p>
+      <h3>Attendance Scanner — {teacher.name} ({teacher.teacherId}) <HelpButton guide="attendance" /></h3>
+      
       <ScopeFilters data={data} scope={scope} setScope={setScope} includeSubject />
-      {!ready && <div className="error" style={{ marginTop: 10 }}>Select Department, Session, Shift and Subject to open the roster.</div>}
+      {!ready && <div className="error" style={{ marginTop: 10 }}>Select Department, Session, Shift and Subject to open the student list.</div>}
       {err && <div className="error">{err}</div>}
       {status && <div className="success">{status}</div>}
       {ready && (
@@ -2222,7 +2219,7 @@ export function Scanner({ data, teacher }) {
             <button className="btn ghost" disabled={!markingOpen} onClick={markAllAbsent}>Mark All Unmarked Absent</button>
           </div>
           {camOn && <div style={{ marginTop: 12 }}><video ref={videoRef} className="scan-video" muted playsInline /></div>}
-          <h3 style={{ marginTop: 18 }}>Class Roster — {presentCount}/{roster.length} present{lateCount ? ` • ${lateCount} late` : ''}</h3>
+          <h3 style={{ marginTop: 18 }}>Class List — {presentCount}/{roster.length} present{lateCount ? ` • ${lateCount} late` : ''}</h3>
           {roster.map((s) => (
             <div className="roster-item" key={s.id} style={s.active === false ? { opacity: 0.6 } : {}}>
               <div><b>{s.name}</b> <span className="muted">({s.collegeRoll})</span></div>
@@ -2313,7 +2310,7 @@ export function Leaves({ approverName = '', isAdmin = false, data = null }) {
   const [leaves, setLeaves] = useState([]);
   /* Phase 7 (G-28): optional decision remarks, one shared input per
      application, sent as the decision's reason. */
-  const [remarks, setRemarks] = useState({});
+  const [remarks, setNotes] = useState({});
   const [decideErr, setDecideErr] = useState('');
   /* Phase 7 (C19a): server-backed filters — status / date range /
      student. The student filter passes studentId only when the typed
@@ -2345,13 +2342,13 @@ export function Leaves({ approverName = '', isAdmin = false, data = null }) {
     // decidedBy is taken from the session token on the server.
     /* Phase 9A: rejection remarks are mandatory (server enforces too). */
     if (status === 'Rejected' && !(remarks[id] || '').trim()) {
-      setDecideErr('Remarks are required when rejecting a leave application — tell the student why.');
+      setDecideErr('Notes are required when rejecting a leave application — tell the student why.');
       return;
     }
     setDecideErr('');
     try {
       await api.post(`/api/leaves/${id}/decision`, { status, reason: (remarks[id] || '').trim() });
-      setRemarks((m) => ({ ...m, [id]: '' }));
+      setNotes((m) => ({ ...m, [id]: '' }));
       load();
     } catch (ex) { setDecideErr(ex.message); }
   }
@@ -2380,8 +2377,8 @@ export function Leaves({ approverName = '', isAdmin = false, data = null }) {
               footerExtra={(
                 <span className="no-print" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                   {l.status === 'Pending' && (<>
-                    <input value={remarks[l.id] || ''} onChange={(e) => setRemarks((m) => ({ ...m, [l.id]: e.target.value }))}
-                      placeholder="Remarks (required to reject)" style={{ minWidth: 180 }} />
+                    <input value={remarks[l.id] || ''} onChange={(e) => setNotes((m) => ({ ...m, [l.id]: e.target.value }))}
+                      placeholder="Notes (required to reject)" style={{ minWidth: 180 }} />
                     <button className="btn small green" onClick={() => decide(l.id, 'Approved')}>Approve</button>
                     <button className="btn small red" onClick={() => decide(l.id, 'Rejected')}>Reject</button>
                   </>)}
@@ -2413,14 +2410,14 @@ export function Leaves({ approverName = '', isAdmin = false, data = null }) {
    remarks. The server enforces who may decide what. */
 export function DisputesPanel() {
   const [disputes, setDisputes] = useState([]);
-  const [remarks, setRemarks] = useState({});
+  const [remarks, setNotes] = useState({});
   const [err, setErr] = useState('');
   const load = () => api.get('/api/disputes').then((r) => setDisputes(r.disputes || [])).catch(() => {});
   useEffect(() => { load(); }, []); // braces: never return the promise (React would treat it as the cleanup and crash on unmount)
   async function decide(d, decision) {
     setErr('');
     const rem = (remarks[d.id] || '').trim();
-    if (decision === 'Rejected' && !rem) { setErr('Remarks are required when rejecting a request — tell the student why.'); return; }
+    if (decision === 'Rejected' && !rem) { setErr('Notes are required when rejecting a request — tell the student why.'); return; }
     try {
       await api.post(`/api/disputes/${d.id}/decision`, { decision, remarks: rem });
       load();
@@ -2429,8 +2426,8 @@ export function DisputesPanel() {
   if (disputes.length === 0) return null;
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h3>Attendance Correction Requests</h3>
-      <p className="muted">Students who believe a record is wrong file these requests. Accepting applies the requested status (audit-logged, the student is notified); rejecting needs remarks.</p>
+      <h3>Attendance Fix Requests</h3>
+      
       {err && <div className="error">{err}</div>}
       {disputes.map((d) => (
         <div key={d.id} style={{ borderTop: '1px solid var(--border)', padding: '10px 0' }}>
@@ -2443,8 +2440,8 @@ export function DisputesPanel() {
           {d.status === 'Pending' ? (
             <div className="row no-print" style={{ alignItems: 'end', marginTop: 6 }}>
               <div>
-                <label>Remarks (required to reject)</label>
-                <input value={remarks[d.id] || ''} onChange={(e) => setRemarks((m) => ({ ...m, [d.id]: e.target.value }))} placeholder="Remarks for the student" />
+                <label>Notes (required to reject)</label>
+                <input value={remarks[d.id] || ''} onChange={(e) => setNotes((m) => ({ ...m, [d.id]: e.target.value }))} placeholder="Notes for the student" />
               </div>
               <div style={{ flex: '0 0 auto' }}>
                 <button className="btn small green" onClick={() => decide(d, 'Accepted')}>Accept &amp; Apply</button>{' '}
@@ -2453,7 +2450,7 @@ export function DisputesPanel() {
             </div>
           ) : (
             <div className="muted" style={{ fontSize: 12.5 }}>
-              Decided by {d.decidedBy}{d.decisionRemarks ? ` • Remarks: ${d.decisionRemarks}` : ''}
+              Decided by {d.decidedBy}{d.decisionNotes ? ` • Notes: ${d.decisionNotes}` : ''}
             </div>
           )}
         </div>
@@ -2568,7 +2565,7 @@ export function MyAssignmentsCard({ teacher }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>My Assignments &amp; Permissions</h3>
-      <p className="muted">The classes the Super Admin has assigned to you, and what your account is allowed to do. Only the Super Admin can change these.</p>
+      
       {assignments.length === 0 && teaching.length === 0 && <p className="muted">No classes are assigned to you yet.</p>}
       {teaching.length > 0 && (
         <div className="tbl-wrap" style={{ marginBottom: 12 }}>
@@ -2635,7 +2632,7 @@ export function MyAccount({ teacher, onPasswordChanged = null, section = 'all' }
           <tr><td><b>Teacher ID</b></td><td>{teacher.teacherId}</td></tr>
           <tr><td><b>Email</b></td><td>{teacher.email || 'Not added yet'}</td></tr>
           <tr><td><b>Department</b></td><td>{teacher.department}</td></tr>
-          <tr><td><b>Designation</b></td><td>{teacher.designation || 'Teacher'}</td></tr>
+          <tr><td><b>Job Title</b></td><td>{teacher.designation || 'Teacher'}</td></tr>
           <tr><td><b>Shift</b></td><td>{teacher.shift}</td></tr>
         </tbody></table>
         <form onSubmit={saveEmail}>
@@ -2806,11 +2803,11 @@ export function MyClasses({ teacher, data, preset = null }) {
           {c.groupName ? <span className="muted"> • Group {c.groupName}</span> : null}
           {c.legacy && <span className="chip warn" style={{ marginLeft: 8 }}>Legacy scope</span>}
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            {countStudents(c)} enrolled student(s) · Assigned subjects: {c.subjects.join(', ') || '—'}
+            {countStudents(c)} student(s) in class · Assigned subjects: {c.subjects.join(', ') || '—'}
           </div>
           <button type="button" className="btn small ghost" style={{ marginTop: 6 }}
             onClick={() => setOpenClass(openClass === i ? null : i)}>
-            {openClass === i ? 'Hide Student Roster' : 'View Student Roster'}
+            {openClass === i ? 'Hide Student List' : 'View Student List'}
           </button>
           {(openClass === i || searchQ) && (() => {
             const roster = rosterOf(c).filter((st) => !searchQ
@@ -2822,7 +2819,7 @@ export function MyClasses({ teacher, data, preset = null }) {
                   <tbody>{roster.map((st) => (
                     <tr key={st.id}><td>{st.collegeRoll}</td><td>{st.name}</td><td>{st.semester || '—'}</td><td>{st.shift || '—'}</td></tr>
                   ))}</tbody></table>
-                {roster.length === 0 && <p className="muted">No enrolled students in this class yet.</p>}
+                {roster.length === 0 && <p className="muted">No students in this class yet.</p>}
               </div>
             );
           })()}
@@ -2887,7 +2884,7 @@ export function MySemesters({ teacher, data }) {
       )}
       <div className="card">
         <h3>My Responsibilities</h3>
-        {respList.length === 0 && <p className="muted">No additional responsibility (Course Coordinator, Program Coordinator or Academic Advisor) is assigned to you. A designation alone does not grant extra access — the Admin assigns responsibilities explicitly.</p>}
+        {respList.length === 0 && <p className="muted">Nothing here yet.</p>}
         {respList.map((r, i) => (
           <div key={r.id || i} style={{ padding: '8px 0', borderTop: i ? '1px dashed var(--line, #dde3ec)' : 'none' }}>
             <b>{String(r.type || '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</b>
@@ -2907,7 +2904,7 @@ export function MySemesters({ teacher, data }) {
 
 
 /* Teacher Notifications (owner 2026-12-19): real notification list
-   (lecture reminders, timetable changes, attendance/proxy alerts,
+   (lecture reminders, timetable changes, attendance/wrong-phone alerts,
    announcements) + announcements + leave decisions merged here —
    no separate nav items. */
 export function TeacherNotifications({ teacher, data }) {
@@ -2925,7 +2922,7 @@ export function TeacherNotifications({ teacher, data }) {
     <div>
       <div className="card">
         <h3>Notifications</h3>
-        <p className="muted">Lecture reminders, timetable changes, attendance session updates, proxy alerts and administrative announcements.</p>
+        
         {err && <div className="error">{err}</div>}
         {items === null && <p className="muted">Loading…</p>}
         {items && items.length === 0 && <p className="muted">No notifications yet.</p>}
@@ -3036,7 +3033,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {(tab === 'dashboard' || !['lectures', 'timetable', 'classes', 'profile', 'notifications', 'security'].includes(tab))
         && <Dashboard data={data} teacher={teacher} goTo={goTo} />}
       {tab === 'lectures' && <LecturesView teacher={teacher} data={data} />}
-      {tab === 'timetable' && (<><MyTimetable role="teacher" />{teacher && teacher.permissions && teacher.permissions.canManageTimetable === true && (<><div className="card"><h3>Timetable Incharge</h3><p className="muted">Super Admin ne aap ko timetable banane ki access di hai — create, edit aur publish yahan se karein.</p></div><TimetableManagement data={data} /><TimetableBuilder data={data} /></>)}</>)}
+      {tab === 'timetable' && (<><MyTimetable role="teacher" />{teacher && teacher.permissions && teacher.permissions.canManageTimetable === true && (<><div className="card"><h3>Timetable Manager</h3><p className="muted">The Super Admin has given you permission to make the timetable. You can create, edit and publish it here.</p></div><TimetableManagement data={data} /><TimetableBuilder data={data} /></>)}</>)}
       {tab === 'classes' && <MyClasses teacher={teacher} data={data} preset={preset} />}
       {tab === 'profile' && (
         <div>
@@ -3044,6 +3041,7 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
             <MyAccount teacher={teacher} section={profileSection} />
           )}
           {profileSection === 'semesters' && <MySemesters teacher={teacher} data={data} />}
+          {profileSection === 'my-attendance' && <MyTeacherAttendance />}
           {profileSection === 'leave' && (
             <Suspense fallback={<div className="card">Loading…</div>}>
               <TeacherLeaveSelfService teacher={teacher} data={data} />
