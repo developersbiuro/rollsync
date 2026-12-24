@@ -2264,3 +2264,25 @@ html.phone-layout .bottom-nav button.active{background:rgba(25,167,206,.22);colo
 .empty{background:#F4F8FB;background-image:none;border:1px dashed #C9D6E2;color:#5B7186}
 :focus-visible{outline:3px solid rgba(25,167,206,.5);outline-offset:2px}
 ::selection{background:#BFE3F2;color:#0C2239}
+
+/* ==================================================================
+   TEXT CONTRAST (owner 2026-12-24: "or text color contrast b use
+   kro") — logo palette kept, every text pair raised to WCAG AA
+   (>=4.5:1 normal text). Measured: body #1D3550 on paper 11.2:1,
+   muted #476076 on paper 5.9:1, links/buttons #0A6E8C on white
+   5.8:1, sidebar silver #D7E2EE on navy 12.3:1, dark-surface cyan
+   #5FC3E0 on navy 8.0:1. The bright logo cyan #19A7CE (2.8:1 on
+   white) is decoration/borders only, never body text.
+   ================================================================== */
+:root{--teal:#0A7296;--muted:#476076;--info:#0B6E94}
+.muted,.stat .lbl,.stat-lbl,.empty{color:#476076}
+.topbar-brand .tb-sync{color:#0A7296}
+.login-card .logo .q span{color:#0A7296}
+input::placeholder,textarea::placeholder,.searchbox input::placeholder{color:#476076;opacity:1}
+input:disabled,select:disabled,textarea:disabled{color:#476076;background:#EDF3F8}
+.btn:disabled,button:disabled{opacity:.65}
+a{text-underline-offset:2px}
+:focus-visible{outline:3px solid #0A7296;outline-offset:2px}
+.sidebar :focus-visible,.hero :focus-visible,.public-hero :focus-visible,.dl-hero :focus-visible,.login-wrap :focus-visible,.bottom-nav :focus-visible{outline-color:#5FC3E0}
+.pill.done{background:#DFF7EC;color:#0B5C3A}
+.pill.bad{background:#FDE8E9;color:#9E1B14}
