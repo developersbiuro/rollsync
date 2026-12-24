@@ -2606,7 +2606,7 @@ export function MyAssignmentsCard({ teacher }) {
 }
 
 /* Teacher's own account page: profile summary + change password. */
-export function MyAccount({ teacher, onPasswordChanged = null }) {
+export function MyAccount({ teacher, onPasswordChanged = null, section = 'all' }) {
   const [email, setEmail] = useState(teacher.email || '');
   const [emailPassword, setEmailPassword] = useState('');
   const [eMsg, setEMsg] = useState('');
@@ -2624,8 +2624,9 @@ export function MyAccount({ teacher, onPasswordChanged = null }) {
   }
   return (
     <div>
+      {(section === 'all' || section === 'details') && (
       <div className="card">
-        <h3>My Account <HelpButton guide="account" /></h3>
+        <h3>My Details <HelpButton guide="account" /></h3>
         {!teacher.email && <div className="error">Please add your email address — it is required, and your password-reset OTP code is sent there if you forget your password.</div>}
         {eMsg && <div className="success">{eMsg}</div>}
         {eErr && <div className="error">{eErr}</div>}
@@ -2653,8 +2654,9 @@ export function MyAccount({ teacher, onPasswordChanged = null }) {
           </div>
         </form>
       </div>
-      <MyAssignmentsCard teacher={teacher} />
-      <ChangePassword onChanged={onPasswordChanged} />
+      )}
+      {(section === 'all' || section === 'assignments') && <MyAssignmentsCard teacher={teacher} />}
+      {(section === 'all' || section === 'password') && <ChangePassword onChanged={onPasswordChanged} />}
     </div>
   );
 }
@@ -3005,7 +3007,7 @@ export function TeacherSecurity() {
 /* ------------------------------- Portal -------------------------------- */
 /* Tab state lives in the app shell (sidebar navigation); this component
    simply renders the view the shell selected. */
-export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard', preset = null, goTo }) {
+export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard', preset = null, goTo, profileSection = 'details' }) {
   /* Phase 7 (C6): a teacher whose record carries mustChangePassword
      (new account, or an Admin reset) lands on — and stays on — the
      change-password screen until a successful change clears it. The
@@ -3038,11 +3040,15 @@ export default function TeacherPortal({ teacher, data, refresh, tab = 'dashboard
       {tab === 'classes' && <MyClasses teacher={teacher} data={data} preset={preset} />}
       {tab === 'profile' && (
         <div>
-          <MyAccount teacher={teacher} />
-          <MySemesters teacher={teacher} data={data} />
-          <Suspense fallback={<div className="card">Loading…</div>}>
-            <TeacherLeaveSelfService teacher={teacher} data={data} />
-          </Suspense>
+          {['details', 'assignments', 'password'].includes(profileSection) && (
+            <MyAccount teacher={teacher} section={profileSection} />
+          )}
+          {profileSection === 'semesters' && <MySemesters teacher={teacher} data={data} />}
+          {profileSection === 'leave' && (
+            <Suspense fallback={<div className="card">Loading…</div>}>
+              <TeacherLeaveSelfService teacher={teacher} data={data} />
+            </Suspense>
+          )}
         </div>
       )}
       {tab === 'notifications' && <TeacherNotifications teacher={teacher} data={data} />}

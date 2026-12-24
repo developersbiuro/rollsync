@@ -633,6 +633,31 @@ export default function App() {
   };
   const isActive = (item) => item.tab === nav.tab && (item.kind || null) === ((nav.preset && nav.preset.kind) || null);
 
+  /* Owner 2026-12-24 22:55 + 23:29: Profile MALAC jaisi bane,
+     profile me tab ho — identity header + tabs inside Profile.
+     Tabs cover BOTH the existing Profile content sections (jo
+     pehle lambi scroll me thay: details, edit/photo,
+     notifications, QR ID card…) AND the options that are not in
+     the bottom tabs. Bottom-tab destinations are not duplicated;
+     Student Notifications is a content tab, so it is not repeated
+     as an option. */
+  const profileContentTabs = {
+    student: [['details', 'My Details'], ['edit', 'Edit Profile'], ['notifications', 'Notifications'], ['qr-card', 'My QR ID Card']],
+    teacher: [['details', 'My Details'], ['assignments', 'My Assignments'], ['semesters', 'My Semesters'], ['leave', 'Leave'], ['password', 'Change Password']],
+    admin: [['details', 'My Details'], ['password-mfa', 'Password & MFA']],
+  }[session.type] || [['details', 'My Details']];
+  const profileBottomTabs = {
+    admin: ['dashboard', 'students', 'teachers', 'profile'],
+    teacher: ['dashboard', 'lectures', 'timetable', 'classes', 'profile'],
+    student: ['dashboard', 'digital-checkin', 'timetable', 'announcements', 'profile'],
+  }[session.type] || ['profile'];
+  const profileExtraItems = items.filter((i) => !profileBottomTabs.includes(i.tab)
+    && !(session.type === 'student' && i.tab === 'notifications'));
+  const profileGroups = [...new Set(profileExtraItems.map((i) => i.group || 'More'))];
+  const allProfileTabs = [...profileContentTabs, ...profileGroups.map((g) => [`group:${g}`, g])];
+  const activeProfileTab = allProfileTabs.some(([id]) => id === profileTab) ? profileTab : profileContentTabs[0][0];
+  const activeProfileGroup = activeProfileTab.startsWith('group:') ? activeProfileTab.slice(6) : null;
+
   function submitSearch(e) {
     e.preventDefault();
     const q = query.trim();
@@ -745,34 +770,7 @@ export default function App() {
         )}
 
         <div className="page">
-          <Suspense fallback={<div className="card">Loading…</div>}>
-          {session.type === 'teacher' && (
-            <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
-              tab={nav.tab} preset={nav.preset} goTo={goTo} />
-          )}
-          {session.type === 'admin' && (
-            <AdminPortal data={data} refresh={refresh} admin={session.admin}
-              tab={nav.tab} preset={nav.preset} goTo={goTo} />
-          )}
-          {session.type === 'student' && (
-            <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} />
-          )}
-          </Suspense>
-          {nav.tab === 'profile' && (() => {
-            /* Owner 2026-12-24 22:55: Profile MALAC jaisi bane,
-               profile me tab ho — identity header + tabs inside
-               Profile. Sirf wo options jo bottom tabs me NAHI
-               hain; tab wale duplicate nahi. */
-            const bottomTabs = {
-              admin: ['dashboard', 'students', 'teachers', 'profile'],
-              teacher: ['dashboard', 'lectures', 'timetable', 'classes', 'profile'],
-              student: ['dashboard', 'digital-checkin', 'timetable', 'announcements', 'profile'],
-            }[session.type] || ['profile'];
-            const extra = items.filter((i) => !bottomTabs.includes(i.tab));
-            const groups = [...new Set(extra.map((i) => i.group || 'More'))];
-            const activeGroup = groups.includes(profileTab) ? profileTab : groups[0];
-            return (
-            <>
+          {nav.tab === 'profile' && (
             <div className="card profile-options-card">
               <div className="profile-identity">
                 <span className="profile-avatar">{initials(who.name)}</span>
@@ -782,34 +780,49 @@ export default function App() {
                 </span>
               </div>
               <div className="profile-tabs" role="tablist" aria-label="Profile sections">
-                {groups.map((g) => (
-                  <button key={g} type="button" role="tab"
-                    aria-selected={activeGroup === g}
-                    className={`profile-tab ${activeGroup === g ? 'active' : ''}`}
-                    onClick={() => setProfileTab(g)}>
-                    {g}
+                {allProfileTabs.map(([id, label]) => (
+                  <button key={id} type="button" role="tab"
+                    aria-selected={activeProfileTab === id}
+                    className={`profile-tab ${activeProfileTab === id ? 'active' : ''}`}
+                    onClick={() => setProfileTab(id)}>
+                    {label}
                   </button>
                 ))}
               </div>
-              <div className="profile-options">
-                {extra.filter((i) => (i.group || 'More') === activeGroup).map((i) => (
-                  <button key={i.id} type="button" className="profile-option"
-                    onClick={() => goTo(i.tab, i.kind ? { kind: i.kind } : null)}>
-                    <span className="profile-option-ic">{I[i.icon] ? I[i.icon](20) : null}</span>
-                    <span className="profile-option-label">{i.label}</span>
-                    <span className="profile-option-chev" aria-hidden="true">›</span>
-                  </button>
-                ))}
-              </div>
+              {activeProfileGroup && (
+                <div className="profile-options">
+                  {profileExtraItems.filter((i) => (i.group || 'More') === activeProfileGroup).map((i) => (
+                    <button key={i.id} type="button" className="profile-option"
+                      onClick={() => goTo(i.tab, i.kind ? { kind: i.kind } : null)}>
+                      <span className="profile-option-ic">{I[i.icon] ? I[i.icon](20) : null}</span>
+                      <span className="profile-option-label">{i.label}</span>
+                      <span className="profile-option-chev" aria-hidden="true">›</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+          )}
+          <Suspense fallback={<div className="card">Loading…</div>}>
+          {session.type === 'teacher' && (
+            <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
+              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab} />
+          )}
+          {session.type === 'admin' && (
+            <AdminPortal data={data} refresh={refresh} admin={session.admin}
+              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab} />
+          )}
+          {session.type === 'student' && (
+            <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} profileSection={activeProfileTab} />
+          )}
+          </Suspense>
+          {nav.tab === 'profile' && (
             <div className="card profile-logout-card">
               <button type="button" className="btn danger profile-logout-btn" onClick={logout}>
                 {I.logout(18)} Logout
               </button>
             </div>
-            </>
-            );
-          })()}
+          )}
           <AppVersionLine />
         </div>
       </div>

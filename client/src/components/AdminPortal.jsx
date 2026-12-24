@@ -1944,12 +1944,13 @@ function RolesPermissions({ data }) {
 }
 
 /* My Profile (Admin/HOD): identity + password + MFA. */
-function AdminProfile({ admin }) {
+function AdminProfile({ admin, section = 'details' }) {
   const a = admin || {};
   return (
     <div>
+      {section === 'details' && (
       <div className="card">
-        <h3>My Profile</h3>
+        <h3>My Details</h3>
         <div className="tbl-wrap"><table><tbody>
           <tr><td><b>Name</b></td><td>{a.name || '—'}</td></tr>
           <tr><td><b>Login ID</b></td><td>{a.loginId || '—'}</td></tr>
@@ -1959,8 +1960,8 @@ function AdminProfile({ admin }) {
           <tr><td><b>Phone</b></td><td>{a.phone || '—'}</td></tr>
         </tbody></table></div>
       </div>
-      <ChangePassword />
-      <MfaSettingsCard />
+      )}
+      {section === 'password-mfa' && (<><ChangePassword /><MfaSettingsCard /></>)}
     </div>
   );
 }
@@ -2529,7 +2530,7 @@ function StudentPromotionPage({ data, refresh }) {
   );
 }
 
-export default function AdminPortal({ data, refresh, tab = 'dashboard', preset = null, goTo, admin }) {
+export default function AdminPortal({ data, refresh, tab = 'dashboard', preset = null, goTo, admin, profileSection = 'details' }) {
   const [epoch, setEpoch] = useState(0);
   const [msg, setMsg] = useState('');
   /* Phase 8 (Part 2): an admin flagged mustChangePassword (a newly
@@ -2600,7 +2601,7 @@ export default function AdminPortal({ data, refresh, tab = 'dashboard', preset =
       {tab === 'notifications' && <NotificationsPage />}
       {tab === 'audit' && <AuditLog />}
       {tab === 'roles' && <RolesPermissions data={data} />}
-      {tab === 'profile' && <AdminProfile admin={admin} />}
+      {tab === 'profile' && <AdminProfile admin={admin} section={profileSection} />}
       </Suspense>
     </div>
   );

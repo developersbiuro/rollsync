@@ -343,7 +343,7 @@ function StudentSecurity() {
   );
 }
 
-export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
+export default function StudentPortal({ student, tab = 'dashboard', goTo, profileSection = 'details' }) {
   const [sum, setSum] = useState(null);
   const blankLeave = () => ({
     fromDate: '', toDate: '', leaveType: 'Casual Leave',
@@ -891,8 +891,9 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
 
       {tab === 'profile' && (
         <div>
+          {profileSection === 'details' && (
           <div className="card">
-            <h3>My Profile</h3>
+            <h3>My Details</h3>
             <table><tbody>
               <tr><td style={{ width: 180 }}><b>Name</b></td><td>{sum.student.name}</td></tr>
               <tr><td><b>College Roll No</b></td><td>{sum.student.collegeRoll}</td></tr>
@@ -905,8 +906,13 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               <tr><td><b>Email</b></td><td>{sum.student.email || 'Not added yet'}</td></tr>
               <tr><td><b>Status</b></td><td>{sum.student.active === false ? 'Inactive (deactivated)' : 'Active'}</td></tr>
             </tbody></table>
-            <p className="muted" style={{ marginTop: 8 }}>These details are kept by the college office — if any of them is wrong, please contact the office. You can update your phone number and email address yourself below.</p>
-            {!sum.student.email && <div className="error">Please add your email address below — it is required for every student.</div>}
+            <p className="muted" style={{ marginTop: 8 }}>These details are kept by the college office — if any of them is wrong, please contact the office. You can update your phone number and email address yourself in the Edit Profile tab.</p>
+            {!sum.student.email && <div className="error">Please add your email address in Edit Profile — it is required for every student.</div>}
+          </div>
+          )}
+          {profileSection === 'edit' && (
+          <div className="card">
+            <h3>Edit Profile</h3>
             {pMsg && <div className="success">{pMsg}</div>}
             {pErr && <div className="error">{pErr}</div>}
             <form onSubmit={savePhone}>
@@ -941,11 +947,15 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               </div>
             </div>
           </div>
+          )}
+          {profileSection === 'notifications' && (
           <div className="card">
             <h3>Notifications</h3>
             <p className="muted">Lecture, attendance, leave, device and exam updates for your account.</p>
             <button type="button" className="btn amber" onClick={() => goTo && goTo('notifications')}>Open Notifications</button>
           </div>
+          )}
+          {profileSection === 'qr-card' && (
           <div className="card">
             <h3>My QR ID Card</h3>
             <div className={printLeaveId ? '' : 'print-area'}><QrCard student={sum.student} /></div>
@@ -955,6 +965,7 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo }) {
               {' '}Version {sum.student.cardVersion || 1} — show this card to your teacher if GPS check-in is not possible.
             </p>
           </div>
+          )}
         </div>
       )}
 
