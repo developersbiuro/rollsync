@@ -23,31 +23,10 @@ const isIos = () =>
   /iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
   (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
 
-/* Installed Android app update banner (owner 2026-12-23: Teacher
-   APK showed no install-update option). The native check only runs
-   on a cold launch (onCreate), so an app left open in the
-   background never re-checks when a new release ships. The app
-   loads this live site, so the web layer checks too: parse the
-   role + version from the app UA suffix, compare with
-   /api/app/version, and offer the update right here. Electron
-   desktop shells share the role tokens — excluded, they update
-   through their own flow. */
-const APP_ROLE_KEYS = { Teacher: 'androidTeacher', Admin: 'androidAdmin', Student: 'androidStudent', App: 'android' };
-export function appUpdateFromUa(ua, release) {
-  const s = String(ua || '');
-  if (/Electron\//i.test(s) || !/Android/i.test(s)) return null;
-  const m = s.match(/RollSync(Teacher|Admin|Student|App)\/(\d+)\.(\d+)\.(\d+)/);
-  if (!m || !release) return null;
-  const rel = release[APP_ROLE_KEYS[m[1]]];
-  if (!rel || !rel.versionName || !rel.downloadUrl) return null;
-  const cur = [Number(m[2]), Number(m[3]), Number(m[4])];
-  const lat = String(rel.versionName).split('.').map((n) => Number(n) || 0);
-  for (let i = 0; i < 3; i += 1) {
-    if ((lat[i] || 0) > cur[i]) return { versionName: rel.versionName, downloadUrl: rel.downloadUrl };
-    if ((lat[i] || 0) < cur[i]) return null;
-  }
-  return null;
-}
+/* Owner 2026-12-24: no RollSync update popup/banner in the app.
+   App updates go through the Android system notification +
+   system installer only (native layer); the web layer must not
+   show its own Update prompt. */
 
 const snoozed = () => {
   try {
@@ -63,15 +42,10 @@ export default function InstallPrompt() {
   const [showIosSteps, setShowIosSteps] = useState(false);
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
-  const [appUpdate, setAppUpdate] = useState(null);
-  const [appUpdateDismissed, setAppUpdateDismissed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
-  const appUpdateRef = useRef(null);
-  const closeAppUpdate = useCallback(() => setAppUpdateDismissed(true), []);
-  useFocusTrap(appUpdateRef, Boolean(appUpdate && !appUpdateDismissed), closeAppUpdate);
 
   useEffect(() => {
     const onAvailable = () => setPromptEvent(window.__rollsyncInstallPrompt || null);
@@ -90,38 +64,6 @@ export default function InstallPrompt() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('rollsync-update-available', onUpdate);
-    };
-  }, []);
-
-  /* Check on mount and whenever the app comes back to the front,
-     so a release shipped while the app sat in the background is
-     offered without a force-stop. Later only hides it for this
-     session — it returns on the next open until updated. */
-  useEffect(() => {
-    let alive = true;
-    const check = () => {
-      fetch('/api/app/version', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((rel) => { if (alive) setAppUpdate(appUpdateFromUa(window.navigator.userAgent, rel)); })
-        .catch(() => { /* offline — next foreground check retries */ });
-    };
-    check();
-    const onVisible = () => { if (document.visibilityState === 'visible') check(); };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', check);
-    /* Owner 2026-12-23: APK downloads fine but the update popup
-       never appeared. The native dialog only fires on cold launch
-       and the old web banner sat at the bottom where it is easily
-       missed behind the app's bottom tabs. This layer now shows a
-       proper centred popup and re-checks every minute while the
-       app stays open, so a release shipped mid-session is offered
-       without force-stopping the app. */
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, 60000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', check);
     };
   }, []);
 
@@ -168,20 +110,6 @@ export default function InstallPrompt() {
           <span><strong>A new version is ready.</strong> Refresh to run the latest RollSync.</span>
           <button type="button" className="btn small" onClick={applyUpdate} disabled={refreshing} aria-busy={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
           <button type="button" className="btn small ghost" onClick={() => setUpdateReady(false)} aria-label="Close">✕</button>
-        </div>
-      )}
-      {appUpdate && !appUpdateDismissed && (
-        <div className="help-overlay app-update-overlay no-print" role="dialog" aria-modal="true" aria-label="Update available">
-          <div ref={appUpdateRef} className="help-modal app-update-modal">
-            <h3 style={{ margin: '0 0 8px' }}>Update available</h3>
-            <p style={{ margin: '0 0 18px', lineHeight: 1.55 }}>
-              A new version of RollSync (v{appUpdate.versionName}) is available. Update now?
-            </p>
-            <div className="app-update-actions">
-              <button type="button" className="btn ghost" onClick={() => setAppUpdateDismissed(true)}>Later</button>
-              <a className="btn" href={appUpdate.downloadUrl}>Update</a>
-            </div>
-          </div>
         </div>
       )}
       {showInstall && (

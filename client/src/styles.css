@@ -2139,12 +2139,8 @@ button.is-processing::after, .btn.is-processing::after {
 .pwa-banner { z-index: 1400; pointer-events: auto; }
 .pwa-banner .btn { min-height: 44px; padding: 10px 18px; }
 
-/* APK update popup (owner 2026-12-23): centred dialog above every
-   app surface incl. bottom tabs — the old bottom banner was missed. */
-.app-update-overlay { z-index: 2000; }
-.app-update-modal { max-width: 420px; }
-.app-update-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.app-update-actions .btn { min-height: 44px; padding: 10px 22px; }
+/* Owner 2026-12-24: no RollSync update popup — Android system
+   notification + system installer only. */
 
 /* ==================================================================
    LOGO PALETTE TEXT COLOURS (owner 2026-12-24: "text color b in logo
@@ -2226,7 +2222,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--teal-dark);box-shadow
    ================================================================== */
 body{background:#EDF3F8}
 .shell,.main,.page{background:#EDF3F8}
-.card,.dash-card,.stat,.qa-panel,.clockcard,.modal,.dialog,.help-modal,.app-update-modal{
+.card,.dash-card,.stat,.qa-panel,.clockcard,.modal,.dialog,.help-modal{
   background:#fff;background-image:none;border:1px solid #D7E3EE;border-radius:8px;box-shadow:none}
 .card:hover,.dash-card:hover{box-shadow:none;transform:none}
 .sidebar{background:#0C2239;background-image:none;border-right:1px solid #0A2E4F}
