@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { PWA_MANIFEST, serviceWorkerSource } from './pwa.js';
 import { PWA_ICONS } from './pwaIcons.js';
 import { ROLLSYNC_APK_BASE64 } from './apkAsset.js';
-import { ROLLSYNC_STUDENT_APK_BASE64 } from './studentApkAsset.js';
-import { ROLLSYNC_TEACHER_APK_BASE64 } from './teacherApkAsset.js';
-import { ROLLSYNC_ADMIN_APK_BASE64 } from './adminApkAsset.js';
 import { FAVICONS } from './faviconIcons.js';
 import { ROLE_ICONS } from './roleIcons.js';
+
+/* APK base64 lives in .txt parts read via fs (not JS modules) so
+   esbuild does not parse ~15 MB of string literals (build OOM). */
+const clientDir = dirname(fileURLToPath(import.meta.url));
+const apkBase64 = (role) => [1, 2].map((i) =>
+  readFileSync(join(clientDir, `${role}ApkAssetPart${i}.txt`), 'utf8')).join('');
+const ROLLSYNC_STUDENT_APK_BASE64 = apkBase64('student');
+const ROLLSYNC_TEACHER_APK_BASE64 = apkBase64('teacher');
+const ROLLSYNC_ADMIN_APK_BASE64 = apkBase64('admin');
 
 /* PWA emit: manifest, service worker and icons are generated at build
    time from text sources (pwa.js + pwaIcons.js base64) so the repo
