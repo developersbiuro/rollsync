@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
-import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
+import { ROLLSYNC_LOGO_HORIZONTAL } from '../assets/rollsyncLogoSide.js';
 
 function EyeToggle({ show, onToggle }) {
   return (
@@ -234,7 +234,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <div className="logo">
-          <img className="brand-logo" src={ROLLSYNC_LOGO} alt="RollSync — Smart University Attendance System" />
+          <img className="brand-logo" style={{ width: 'min(330px, 100%)' }} src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" />
           <div className="muted">Govt. Graduate College Samanabad Faisalabad</div>
         </div>
 
