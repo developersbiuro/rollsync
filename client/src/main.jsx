@@ -8,10 +8,10 @@ import { applyPhoneLayout } from './device.js';
 /* Phone in Desktop-site mode still gets the phone layout. */
 applyPhoneLayout();
 
-/* Role favicon (owner 2026-12-22, corrected same day): Admin =
-   emblem on white + navy A badge, Teacher = emblem on #0c2239,
-   Student = plain emblem on white. Chosen by entrance route or
-   installed-app UA; public pages keep the plain emblem. */
+/* Role favicon: Match 2 navy badge, identical for Student, Teacher
+   and Admin (owner finalized 2026-12-24). Chosen by entrance route
+   or installed-app UA; public pages keep the default badge. ?v=9
+   busts the old per-role favicon cache. */
 try {
   const p = window.location.pathname;
   const ua = navigator.userAgent || '';
@@ -23,11 +23,11 @@ try {
     for (const size of [32, 48]) {
       const l = document.createElement('link');
       l.rel = 'icon'; l.type = 'image/png'; l.sizes = `${size}x${size}`;
-      l.href = `/favicon-${role}-${size}.png`;
+      l.href = `/favicon-${role}-${size}.png?v=9`;
       document.head.appendChild(l);
     }
     const apple = document.querySelector('link[rel="apple-touch-icon"]');
-    if (apple) apple.href = `/icons/icon-${role}-180.png`;
+    if (apple) apple.href = `/icons/icon-${role}-180.png?v=9`;
   }
 } catch { /* favicon is cosmetic */ }
 

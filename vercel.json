@@ -4,6 +4,22 @@
   "outputDirectory": "client/dist",
   "rewrites": [
     {
+      "source": "/__fast/RollSync-Admin-Setup-1.0.6.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.6.exe"
+    },
+    {
+      "source": "/RollSync-Admin-Setup-1.0.6.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.6.exe"
+    },
+    {
+      "source": "/__fast/RollSync-Teacher-Setup-1.0.5.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.5.exe"
+    },
+    {
+      "source": "/RollSync-Teacher-Setup-1.0.5.exe",
+      "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.5.exe"
+    },
+    {
       "source": "/__fast/RollSync-Admin-Setup-1.0.5.exe",
       "destination": "https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.5.exe"
     },

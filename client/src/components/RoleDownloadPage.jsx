@@ -17,7 +17,8 @@ const ROLE = {
     exe: 'RollSync-Admin-Setup-1.0.5.exe',
     apkKey: 'androidAdmin',
     desktopKey: 'desktopAdmin',
-    apkFallback: '1.0.5',
+    desktopFallback: '1.0.5',
+    apkFallback: '1.0.6',
     loginHref: '/admin',
     loginLabel: 'Admin / HOD login',
     note: 'Admin/HOD login only — teacher and student accounts cannot sign in to this app.',
@@ -28,7 +29,8 @@ const ROLE = {
     exe: 'RollSync-Teacher-Setup-1.0.4.exe',
     apkKey: 'androidTeacher',
     desktopKey: 'desktopTeacher',
-    apkFallback: '1.0.5',
+    desktopFallback: '1.0.4',
+    apkFallback: '1.0.6',
     loginHref: '/teacher',
     loginLabel: 'Teacher login',
     note: 'Teacher login only — Admin/HOD and student accounts cannot sign in to this app.',
@@ -68,7 +70,7 @@ async function ensureFastWorker() {
 export default function RoleDownloadPage({ role }) {
   const cfg = ROLE[role] || ROLE.teacher;
   const [apkVersion, setApkVersion] = useState(cfg.apkFallback);
-  const [desktopVersion, setDesktopVersion] = useState('1.0.3');
+  const [desktopVersion, setDesktopVersion] = useState(cfg.desktopFallback);
   useEffect(() => {
     document.title = `Download RollSync ${cfg.title} App`;
     fetch('/api/app/version', { cache: 'no-store' })

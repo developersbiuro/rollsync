@@ -38,17 +38,17 @@ function rollsyncPwa() {
       emit('icons/icon-512.png', Buffer.from(PWA_ICONS.icon512, 'base64'));
       emit('icons/icon-maskable-512.png', Buffer.from(PWA_ICONS.iconMaskable512, 'base64'));
       emit('icons/apple-touch-icon.png', Buffer.from(PWA_ICONS.appleTouch180, 'base64'));
-      /* Favicon (owner-supplied glossy teal R emblem, 2026-12-11).
-         Versioned file names bust the old browser favicon cache;
-         favicon.ico covers browsers that request it by default. */
-      emit('favicon-v7-16.png', Buffer.from(FAVICONS.png16, 'base64'));
-      emit('favicon-v7-32.png', Buffer.from(FAVICONS.png32, 'base64'));
-      emit('favicon-v7-48.png', Buffer.from(FAVICONS.png48, 'base64'));
+      /* Favicon: Match 2 navy badge (owner finalized 2026-12-24),
+         one identical icon for all roles. Versioned file names bust
+         the old browser favicon cache; favicon.ico covers browsers
+         that request it by default. */
+      emit('favicon-v9-16.png', Buffer.from(FAVICONS.png16, 'base64'));
+      emit('favicon-v9-32.png', Buffer.from(FAVICONS.png32, 'base64'));
+      emit('favicon-v9-48.png', Buffer.from(FAVICONS.png48, 'base64'));
       emit('favicon.ico', Buffer.from(FAVICONS.ico, 'base64'));
-      /* Role favicons (owner 2026-12-22, corrected same day): Admin
-         navy A badge on white, Teacher emblem on #0c2239, Student
-         plain emblem on white. main.jsx swaps them in on /admin,
-         /teacher and /download. */
+      /* Role favicons: same Match 2 navy badge for Student, Teacher
+         and Admin (owner 2026-12-24). main.jsx swaps them in on
+         /admin, /teacher and /download with ?v=9 cache-bust. */
       for (const role of ['admin', 'teacher', 'student']) {
         emit(`favicon-${role}-32.png`, Buffer.from(ROLE_ICONS[role].png32, 'base64'));
         emit(`favicon-${role}-48.png`, Buffer.from(ROLE_ICONS[role].png48, 'base64'));
