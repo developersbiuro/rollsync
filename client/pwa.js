@@ -85,7 +85,7 @@ self.addEventListener('message', (event) => {
    four hostnames (one hostname = one HTTP/2 connection, which
    crawled at 3.2 KB/s on the owner's net) into the download.
    A Range request from Chrome (resume) streams only that slice. */
-const FAST_FILES = ['RollSync-Admin-Setup-1.0.4.exe', 'RollSync-Teacher-Setup-1.0.3.exe'];
+const FAST_FILES = ['RollSync-Admin-Setup-1.0.5.exe', 'RollSync-Teacher-Setup-1.0.4.exe'];
 const FAST_HOSTS = ['', 'https://qattend.vercel.app', 'https://qattend.malac.pp.ua', 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com'];
 async function fastChunk(file, start, end, seed) {
   let lastErr = null;

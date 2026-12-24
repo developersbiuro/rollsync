@@ -494,7 +494,7 @@ svg.chart { width: 100%; height: auto; display: block; }
 
 /* Login emblem (light restyle) */
 .login-card .logo .emblem-img { width: 62px; height: 62px; object-fit: contain; margin-bottom: 4px; }
-.login-card .logo .brand-logo { display: block; width: 300px; max-width: 100%; height: auto; margin: 0 auto 4px; }
+.login-card .logo .brand-logo { display: block; width: 215px; max-width: 100%; height: auto; margin: 0 auto 4px; }
 
 /* Students table filter note */
 .filter-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }

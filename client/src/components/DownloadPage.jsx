@@ -47,7 +47,7 @@ export default function DownloadPage() {
      shipped Student APK again — it sat at v1.0.5 after v1.0.6
      shipped. Fallback matches the current release if the fetch
      fails. Size: RollSync-Student.apk is 3,322,694 bytes = 3.2 MB. */
-  const [studentVersion, setStudentVersion] = useState('1.0.6');
+  const [studentVersion, setStudentVersion] = useState('1.0.7');
   useEffect(() => {
     document.title = 'Download RollSync Student App';
     fetch('/api/app/version', { cache: 'no-store' })
