@@ -143,12 +143,12 @@ export function ClockCard() {
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF4F3] text-[#0E7C74]">{I.calendar(22)}</span>
         <div>
-          <div className="text-[15px] font-extrabold text-[#0D233B]">Today, {weekday}</div>
-          <div className="text-sm text-[#64748B]">{dateLine}</div>
+          <div className="text-[15px] font-extrabold text-[#0C2239]">Today, {weekday}</div>
+          <div className="text-sm text-[#5B7186]">{dateLine}</div>
         </div>
       </div>
-      <div className="mt-3.5 text-[37px] font-extrabold leading-none tracking-wide text-[#0D233B]">{time}</div>
-      <div className="mt-2 flex items-center gap-2 text-[13px] font-semibold text-[#64748B]"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> College Time</div>
+      <div className="mt-3.5 text-[37px] font-extrabold leading-none tracking-wide text-[#0C2239]">{time}</div>
+      <div className="mt-2 flex items-center gap-2 text-[13px] font-semibold text-[#5B7186]"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> College Time</div>
     </div>
   );
 }
@@ -166,8 +166,8 @@ export function HeroRow({ heading, showReports, goTo }) {
 const STAT_TONE = {
   navy: 'border-l-[#274B73] bg-white text-[#274B73]',
   green: 'border-l-[#1FA97A] bg-[#F2FBF6] text-[#177245]',
-  teal: 'border-l-[#17A398] bg-white text-[#0E7C74]',
-  gold: 'border-l-[#F0B23E] bg-[#FFFBF0] text-[#B97E10]',
+  teal: 'border-l-[#19A7CE] bg-white text-[#0A6E8C]',
+  gold: 'border-l-[#8FB8D8] bg-[#EEF4F9] text-[#0A6E8C]',
   red: 'border-l-[#C0392B] bg-[#FFF6F6] text-[#B3261E]',
 };
 export function StatCard({ color, icon, label, value, delta }) {
@@ -177,8 +177,8 @@ export function StatCard({ color, icon, label, value, delta }) {
     <div className={`statcard flex min-w-0 items-center gap-3.5 rounded-2xl border border-[#D8E1EA] border-l-[5px] p-4 sm:p-[18px] ${tone}`}>
       <span className="flex h-10 w-10 shrink-0 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-white/70 ring-1 ring-black/5 sm:h-[54px] sm:w-[54px]">{icon}</span>
       <div className="min-w-0">
-        <div className="text-[13px] font-bold leading-snug text-[#64748B]">{label}</div>
-        <div className={`flex flex-wrap items-baseline gap-2 font-extrabold leading-tight text-[#0D233B] ${headline ? 'text-[28px] sm:text-[34px]' : 'text-[24px] sm:text-[27px]'}`}>
+        <div className="text-[13px] font-bold leading-snug text-[#5B7186]">{label}</div>
+        <div className={`flex flex-wrap items-baseline gap-2 font-extrabold leading-tight text-[#0C2239] ${headline ? 'text-[28px] sm:text-[34px]' : 'text-[24px] sm:text-[27px]'}`}>
           {value}
           {delta ? <span className={`text-[13px] font-extrabold ${delta.down ? 'text-[#D64550]' : 'text-[#1FA97A]'}`}>{delta.text}</span> : null}
         </div>
@@ -289,14 +289,14 @@ export function QuickActions({ items }) {
         <span className="inline-flex text-[#BFF3EC]">{I.cap(20)}</span> Quick Actions
       </h3>
       {first && (
-        <button key={first.label} className="qa-tile mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm font-bold text-[#0D233B] hover:bg-[#EAF4F3]" onClick={first.onClick}>
+        <button key={first.label} className="qa-tile mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm font-bold text-[#0C2239] hover:bg-[#EAF4F3]" onClick={first.onClick}>
           <span className="flex shrink-0 text-[#0E7C74]">{first.icon}</span>
           <span>{first.label}</span>
         </button>
       )}
       <div className="grid grid-cols-2 gap-2.5">
         {rest.map((it) => (
-          <button key={it.label} className="qa-tile flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl bg-white px-1.5 py-3 text-center text-[12.5px] font-bold leading-tight text-[#0D233B] hover:bg-[#EAF4F3]" onClick={it.onClick}>
+          <button key={it.label} className="qa-tile flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl bg-white px-1.5 py-3 text-center text-[12.5px] font-bold leading-tight text-[#0C2239] hover:bg-[#EAF4F3]" onClick={it.onClick}>
             <span className="flex text-[#0E7C74]">{it.icon}</span>
             <span>{it.label}</span>
           </button>

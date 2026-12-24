@@ -8,18 +8,18 @@
 @import "tailwindcss/utilities.css";
 
 @theme {
-  --color-navy-950: #0d233b;
-  --color-navy-900: #142f4a;
-  --color-navy-800: #183b56;
-  --color-brand-600: #159b79;
-  --color-brand-500: #22a99a;
-  --color-paper: #f5f7f8;
-  --color-line: #e1e7eb;
-  --color-ink: #243746;
-  --color-ink-soft: #718096;
+  --color-navy-950: #0c2239;
+  --color-navy-900: #14365c;
+  --color-navy-800: #0a2e4f;
+  --color-brand-600: #0a6e8c;
+  --color-brand-500: #19a7ce;
+  --color-paper: #edf3f8;
+  --color-line: #d7e3ee;
+  --color-ink: #1d3550;
+  --color-ink-soft: #5b7186;
   --color-ok: #16845b;
   --color-warn: #d69a35;
   --color-bad: #c64f55;
-  --color-info: #3285b9;
+  --color-info: #0e7fa8;
   --font-sans: "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
 }

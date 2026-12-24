@@ -2145,3 +2145,72 @@ button.is-processing::after, .btn.is-processing::after {
 .app-update-modal { max-width: 420px; }
 .app-update-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .app-update-actions .btn { min-height: 44px; padding: 10px 22px; }
+
+/* ==================================================================
+   LOGO PALETTE TEXT COLOURS (owner 2026-12-24: "text color b in logo
+   k hisaab se use kro") — sampled from the new supplied logos:
+   deep navy #0C2239, navy blue #0A2E4F, cyan-teal band #19A7CE
+   (text-safe #0A6E8C), silver #C9D6E2. Gold accents retired to
+   silver-blue. Flat colours only, no gradients. ID card untouched;
+   red/green/amber stay only as status semantics.
+   ================================================================== */
+:root{
+  --navy:#0C2239; --navy2:#14365C; --deep:#0A2E4F;
+  --teal:#0E8FB5; --teal-dark:#0A6E8C; --teal2:#19A7CE;
+  --amber:#0A6E8C; --gold:#8FB8D8; --maroon:#0E5A86;
+  --cream:#EEF4F9; --light:#EDF3F8; --border:#D7E3EE;
+  --muted:#5B7186; --text:#1D3550; --info:#0E7FA8; --silver:#C9D6E2;
+}
+body{color:var(--text)}
+h1,h2,h3{color:var(--navy)}
+a{color:var(--teal-dark)} a:hover{color:var(--navy)}
+label{color:var(--navy)}
+.muted{color:var(--muted)}
+th{color:#33536B}
+.stat .num,.stat-val{color:var(--navy)}
+.stat .lbl,.stat-lbl{color:var(--muted)}
+.tabs button{color:var(--navy)}
+.tabs button.active{background:var(--teal-dark);border-color:var(--teal-dark);color:#fff}
+.btn{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn:hover{background:var(--navy2)}
+.btn.amber,.reports-center .btn.amber{background:var(--teal-dark);border-color:var(--teal-dark);color:#fff}
+.btn.amber:hover{background:#085A73}
+.btn.ghost{color:var(--navy);border-color:#B9C9D8}
+.btn.ghost:hover{color:var(--teal-dark);border-color:var(--teal-dark)}
+.btn.gold-btn{background:var(--gold);border-color:var(--gold);color:var(--navy)}
+.btn.gold-btn:hover{background:#A8CBE4}
+.sidebar{background:#0C2239}
+.side-item{color:#D7E2EE}
+.side-item:hover{color:#fff}
+.side-item.active{background:#16324F;color:#fff;box-shadow:inset 3px 0 0 var(--teal2)}
+.side-group{color:#8FB8D8}
+.topbar-brand .tb-roll{color:#0C2239}
+.topbar-brand .tb-sync{color:#0E8FB5}
+.hero,.dl-hero,.public-page-hero,.public-hero,.login-wrap{background:#0C2239}
+.hero-txt h1{color:#fff}
+.hero-college{color:var(--silver)}
+.page-head-college{color:var(--teal-dark)}
+.page-head h1{color:var(--navy)} .page-head h1 span{color:var(--teal-dark)}
+.qa-panel h3{color:var(--navy)} .qa-tile:hover{color:var(--teal-dark)}
+.dash-ic,.dash-ic.gold{color:var(--teal-dark)}
+.dash-ic.light{color:#BFE3F2}
+.stat-ic.gold,.act-ic.gold{background:var(--gold);color:var(--navy)}
+.reports-center .rc-stat .n{color:var(--teal-dark)}
+.login-card .logo .q{color:var(--navy)}
+.login-card .logo .q span{color:var(--teal)}
+.login-card .logo .muted{color:#33536B}
+.demo-box{background:var(--cream);border-color:var(--gold);color:var(--text)}
+.badge-shift{background:var(--maroon);color:#fff}
+.public-honest-ic{color:var(--teal-dark)}
+.side-photo .cap svg{color:var(--silver)}
+input:focus,select:focus,textarea:focus{border-color:var(--teal-dark);box-shadow:0 0 0 3px rgba(25,167,206,.18)}
+.searchbox:focus-within{border-color:var(--teal-dark);box-shadow:0 0 0 3px rgba(25,167,206,.15)}
+.bottom-nav button.active{color:var(--teal-dark)}
+/* Logo palette: dark-surface accent text = logo cyan, not green-teal */
+.public-kicker.light,.dl-installed,.dl-login-link a,.dl-footer a,.login-download-sub,.public-footer-link:hover{color:#5FC3E0}
+.public-hero h1 span,.hero-txt h1 span{color:#38B6D9}
+.breadcrumb button,.tt-lc-time{color:var(--teal-dark)}
+/* Download hero accent: solid logo cyan, no gradient text */
+.dl-hero h1 span,.dl-title span{background:none;-webkit-background-clip:initial;background-clip:initial;color:#38B6D9}
+.dl-grad{background:none;-webkit-background-clip:initial;background-clip:initial;color:#38B6D9}
+.dl-eyebrow{background:rgba(25,167,206,.12);border-color:rgba(95,195,224,.45);color:#5FC3E0}
