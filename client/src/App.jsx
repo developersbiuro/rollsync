@@ -642,7 +642,7 @@ export default function App() {
 
   return (
     <ToastProvider>
-    <div className="shell">
+    <div className={`shell shell-${session.type}`}>
       <InstallPrompt />
       {drawer && <div className="drawer-overlay no-print" onClick={() => setDrawer(false)} />}
       <aside className={`sidebar no-print ${drawer ? 'open' : ''}`}>
@@ -716,7 +716,6 @@ export default function App() {
                 <div className="u-role">{roleLabel}</div>
               </span>
             </div>
-            <button className="iconbtn" onClick={logout} aria-label="Logout" title="Logout">{I.logout(19)}</button>
           </div>
         </header>
 
@@ -758,10 +757,41 @@ export default function App() {
             <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} />
           )}
           </Suspense>
+          {nav.tab === 'profile' && (
+            <>
+            <div className="card profile-options-card">
+              <h3>More Options</h3>
+              <div className="profile-options">
+                {items.filter((i) => i.tab !== 'profile').map((i) => (
+                  <button key={i.id} type="button" className="profile-option"
+                    onClick={() => goTo(i.tab, i.kind ? { kind: i.kind } : null)}>
+                    <span className="profile-option-ic">{I[i.icon] ? I[i.icon](20) : null}</span>
+                    <span>{i.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="card profile-logout-card">
+              <button type="button" className="btn danger profile-logout-btn" onClick={logout}>
+                {I.logout(18)} Logout
+              </button>
+            </div>
+            </>
+          )}
           <AppVersionLine />
         </div>
       </div>
       {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
+      {session.type === 'admin' && (
+        <nav className="bottom-nav no-print" aria-label="Admin">
+          {[['dashboard','Home','home'],['students','Students','userPlus'],['teachers','Teachers','users'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+            <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
+              <span className="bn-ic">{I[icon](20)}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       {session.type === 'teacher' && (
         <nav className="bottom-nav no-print" aria-label="Teacher">
           {[['dashboard','Dashboard','home'],['lectures','Lectures','clock'],['timetable','Timetable','calendar'],['classes','Classes','users'],['profile','Profile','idCard']].map(([tab,label,icon]) => (

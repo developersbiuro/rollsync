@@ -2415,3 +2415,66 @@ html[data-theme="dark"] .notif-head{background:#10263D;border-bottom-color:#2443
 html[data-theme="dark"] .notif-item.unread{background:#16324F;box-shadow:inset 3px 0 0 #5FC3E0}
 html[data-theme="dark"] .notif-dot{background:#5FC3E0}
 @media (max-width:640px){.notif-panel{top:64px;right:12px}}
+
+/* Owner 2026-12-24 (screenshot): mobile topbar crowded, logo clipped.
+   Uper sirf notification + light/dark theme button — hamburger,
+   avatar chip aur logout mobile topbar se hata diye (logout/profile
+   sidebar aur Profile me mojood hai). Logo hamesha pura fit. */
+@media (max-width:900px){
+  .topbar2 .hamb,.topbar2 .userchip,.topbar2 .topbar-logout{display:none!important}
+  .topbar2{grid-template-columns:minmax(0,1fr) auto}
+  .topbar-left{min-width:0;overflow:hidden}
+  .topbar-brand{min-width:0;flex:0 1 auto}
+  .topbar-brand img{width:min(215px,calc(100vw - 150px));max-width:100%;height:auto;object-fit:contain}
+  .topbar2 .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .topbar2 .theme-toggle span{display:none}
+  .topbar2 .theme-toggle{padding:8px 10px;min-width:44px;min-height:44px;justify-content:center}
+}
+html.phone-layout .topbar2 .hamb,html.phone-layout .topbar2 .userchip,html.phone-layout .topbar2 .topbar-logout{display:none!important}
+html.phone-layout .topbar-left{min-width:0;overflow:hidden}
+html.phone-layout .topbar-brand{min-width:0;flex:0 1 auto}
+html.phone-layout .topbar-brand img{width:min(215px,calc(100vw - 150px));max-width:100%;height:auto;object-fit:contain}
+html.phone-layout .topbar2 .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+html.phone-layout .topbar2 .theme-toggle span{display:none}
+html.phone-layout .topbar2 .theme-toggle{padding:8px 10px;min-width:44px;min-height:44px;justify-content:center}
+/* Admin mobile par sidebar drawer zaroori hai (bottom nav nahi),
+   is liye hamburger sirf Admin me rahega; Student/Teacher bottom
+   nav se chalte hain. Logout ab Profile page me hai (sab apps). */
+@media (max-width:900px){
+  .shell-admin .topbar2 .hamb{display:inline-flex!important}
+  .shell-admin .topbar-brand img{width:min(180px,calc(100vw - 205px))}
+}
+html.phone-layout .shell-admin .topbar2 .hamb{display:inline-flex!important}
+html.phone-layout .shell-admin .topbar-brand img{width:min(180px,calc(100vw - 205px))}
+.profile-logout-card{margin-top:16px;padding:16px}
+.profile-logout-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 22px;font-weight:700}
+@media (max-width:640px){.profile-logout-btn{width:100%;justify-content:center}}
+
+/* Owner 2026-12-24: mobile apps me sidebar nahi — bottom nav +
+   Profile (baqi extra options Profile me). Desktop sidebar barkarar. */
+@media (max-width:900px){
+  .shell .sidebar,.shell .drawer-overlay{display:none!important}
+  .shell .main{margin-left:0!important}
+  .topbar2 .hamb{display:none!important}
+  .shell-admin .topbar-brand img{width:min(215px,calc(100vw - 150px))}
+  .shell .page{padding-bottom:96px}
+}
+html.phone-layout .shell .sidebar,html.phone-layout .shell .drawer-overlay{display:none!important}
+html.phone-layout .shell .main{margin-left:0!important}
+html.phone-layout .topbar2 .hamb{display:none!important}
+html.phone-layout .shell-admin .topbar-brand img{width:min(215px,calc(100vw - 150px))}
+html.phone-layout .shell .page{padding-bottom:96px}
+.profile-options-card{margin-top:16px;padding:16px}
+.profile-options-card h3{margin:0 0 12px}
+.profile-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.profile-option{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 12px;border:1px solid var(--border,#d7e2ee);border-radius:10px;background:#fff;color:#0C2239;font-weight:600;text-align:left;cursor:pointer}
+.profile-option:hover{border-color:#0A6E8C;color:#0A6E8C}
+.profile-option-ic{display:inline-flex;color:#0A6E8C;flex-shrink:0}
+html[data-theme="dark"] .profile-option{background:#10263D;border-color:#24435F;color:#E6EEF6}
+html[data-theme="dark"] .profile-option-ic{color:#5FC3E0}
+@media (max-width:640px){.profile-options{grid-template-columns:1fr}}
+@media (max-width:900px){.topbar2 .searchbox,.topbar2 .searchbox-spacer{display:none!important}.topbar2{grid-template-areas:"left actions"}}
+html.phone-layout .topbar2 .searchbox,html.phone-layout .topbar2 .searchbox-spacer{display:none!important}
+html.phone-layout .topbar2{grid-template-areas:"left actions"}
+@media (max-width:900px){.shell .topbar2 .hamb{display:none!important}}
+html.phone-layout .shell .topbar2 .hamb{display:none!important}
