@@ -2214,3 +2214,57 @@ input:focus,select:focus,textarea:focus{border-color:var(--teal-dark);box-shadow
 .dl-hero h1 span,.dl-title span{background:none;-webkit-background-clip:initial;background-clip:initial;color:#38B6D9}
 .dl-grad{background:none;-webkit-background-clip:initial;background-clip:initial;color:#38B6D9}
 .dl-eyebrow{background:rgba(25,167,206,.12);border-color:rgba(95,195,224,.45);color:#5FC3E0}
+
+/* ==================================================================
+   LOGO THEME (owner 2026-12-24: "website ka theme b sai kro jese
+   logo hai") — whole-site surfaces matched to the supplied logo:
+   deep navy #0C2239, navy blue #0A2E4F/#14365C, cyan-teal band
+   #19A7CE (action #0A6E8C), silver #C9D6E2 on paper #EDF3F8.
+   Humanized: flat colours, no gradients, no glow/glass, modest
+   radius, quiet borders — a college office system, not a template.
+   ID-card replica untouched; red/green/amber = status only.
+   ================================================================== */
+body{background:#EDF3F8}
+.shell,.main,.page{background:#EDF3F8}
+.card,.dash-card,.stat,.qa-panel,.clockcard,.modal,.dialog,.help-modal,.app-update-modal{
+  background:#fff;background-image:none;border:1px solid #D7E3EE;border-radius:8px;box-shadow:none}
+.card:hover,.dash-card:hover{box-shadow:none;transform:none}
+.sidebar{background:#0C2239;background-image:none;border-right:1px solid #0A2E4F}
+.topbar,.topbar2{background:#fff;background-image:none;border-bottom:1px solid #D7E3EE;box-shadow:none}
+.searchbox{background:#F4F8FB;background-image:none;border:1px solid #D7E3EE;box-shadow:none}
+.searchbox:focus-within{background:#fff}
+.hero,.public-hero,.public-page-hero,.dl-hero,.login-wrap{background:#0C2239;background-image:none}
+.hero::before,.public-hero::before,.dl-hero::before,.dl-hero-glow{display:none}
+.public-site{background:#fff}
+.public-section-alt,.dl-section-alt{background:#EDF3F8}
+.public-footer,.dl-footer{background:#0C2239;color:#D7E2EE}
+.login-card{background:#fff;background-image:none;border:1px solid #D7E3EE}
+.btn,.btn.amber,.btn.gold-btn,.btn.green,.btn.red,.btn.whatsapp{background-image:none;box-shadow:none;border-radius:6px}
+.btn:hover{transform:none;box-shadow:none}
+input,select,textarea{background:#fff;background-image:none;border:1px solid #C9D6E2;border-radius:6px;box-shadow:none}
+input[type="file"]::file-selector-button{background:#0A6E8C;background-image:none}
+table{background:#fff}
+th{background:#EAF3F9;background-image:none;color:#33536B;border-bottom:1px solid #C9D6E2}
+td{border-bottom:1px solid #E6EDF3}
+tbody tr:hover{background:#F4F8FB}
+.chip,.pill,.badge{background:#EAF3F9;color:#0A2E4F;border:1px solid #D7E3EE}
+.tabs button,.seg button{border-radius:6px}
+.seg{background:#fff;background-image:none;border:1px solid #D7E3EE;box-shadow:none}
+.seg button.active{background:#0C2239;background-image:none;box-shadow:none}
+.side-item{border-radius:6px}
+.side-item.active{background:#16324F;background-image:none;box-shadow:inset 3px 0 0 #19A7CE}
+.bottom-nav{background:#0C2239;border-top:1px solid #0A2E4F;box-shadow:none}
+.bottom-nav button{color:#B9C9D8}
+.bottom-nav button.active{color:#fff;background:rgba(25,167,206,.22)}
+html.phone-layout .bottom-nav{background:#0C2239}
+html.phone-layout .bottom-nav button.active{background:rgba(25,167,206,.22);color:#fff}
+.stat-ic,.act-ic,.dl-feature-icon,.dl-device-icon{background:#EAF3F9;color:#0A6E8C;box-shadow:none}
+.dl-btn,.dl-card-btn{background-image:none;box-shadow:none;border-radius:8px}
+.dl-btn-primary,.dl-card-btn-primary{background:#0A6E8C;border-color:#0A6E8C;color:#fff}
+.dl-btn-primary:hover,.dl-card-btn-primary:hover{background:#085A73}
+.dl-phone{box-shadow:none;border-color:#0A2E4F}
+.reports-center .rc-table th{background:#0C2239;background-image:none;border-bottom:2px solid #19A7CE;color:#fff}
+.tt-entry{background:#EAF3F9;background-image:none;border-color:#C9D6E2}
+.empty{background:#F4F8FB;background-image:none;border:1px dashed #C9D6E2;color:#5B7186}
+:focus-visible{outline:3px solid rgba(25,167,206,.5);outline-offset:2px}
+::selection{background:#BFE3F2;color:#0C2239}

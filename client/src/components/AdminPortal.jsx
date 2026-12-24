@@ -276,9 +276,9 @@ function TeacherManagement({ data, refresh, goTo }) {
   useEffect(load, [search, dept, status, role]); // eslint-disable-line
   const shown = rows || data.teachers;
   const departments = academicLists(data).departments;
-  const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-700';
+  const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#0A6E8C]';
   const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500';
-  const btnCls = 'rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800';
+  const btnCls = 'rounded-lg bg-[#0A6E8C] px-4 py-2 text-sm font-semibold text-white hover:bg-[#085A73]';
   const ghostCls = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50';
 
   async function run(fn, okMsg) {
@@ -376,13 +376,13 @@ function TeacherManagement({ data, refresh, goTo }) {
     trash: 'M3 6h18M8 6V4h8v2m1 0-1 14H8L7 6m4 4v6m4-6v6',
   };
   const MenuIcon = ({ name, danger }) => (
-    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${danger ? 'bg-red-50 text-red-600' : 'bg-teal-50 text-teal-800'}`}>
+    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${danger ? 'bg-red-50 text-red-600' : 'bg-[#EAF3F9] text-[#0A6E8C]'}`}>
       <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={menuIcons[name]} /></svg>
     </span>
   );
   const MenuItem = ({ icon, label, hint, danger, onClick }) => (
     <button type="button" role="menuitem" onClick={onClick}
-      className={`group flex w-full items-center gap-2.5 border-0 bg-transparent px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:bg-teal-50 ${danger ? 'hover:bg-red-50 focus-visible:bg-red-50' : 'hover:bg-slate-50'}`}>
+      className={`group flex w-full items-center gap-2.5 border-0 bg-transparent px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:bg-[#EAF3F9] ${danger ? 'hover:bg-red-50 focus-visible:bg-red-50' : 'hover:bg-slate-50'}`}>
       <MenuIcon name={icon} danger={danger} />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-medium leading-5 ${danger ? 'text-red-700' : 'text-slate-800'}`}>{label}</span>
@@ -429,7 +429,7 @@ function TeacherManagement({ data, refresh, goTo }) {
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {statCards.map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-teal-700 bg-slate-50 px-4 py-3">
+          <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-[#19A7CE] bg-slate-50 px-4 py-3">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
             <div className="text-2xl font-bold tabular-nums text-slate-900">{value}</div>
           </div>
@@ -515,7 +515,7 @@ function TeacherManagement({ data, refresh, goTo }) {
               <div className="mt-3">
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   {[['Weekly Lectures', w.weeklyLectures], ['Lecture Units / Week', w.weeklyUnits], ['Subjects', panel.data.teaching.subjects.length], ['Classes', panel.data.teaching.classes.length]].map(([label, value]) => (
-                    <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-teal-700 bg-white px-4 py-3">
+                    <div key={label} className="rounded-lg border border-slate-200 border-l-4 border-l-[#19A7CE] bg-white px-4 py-3">
                       <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
                       <div className="text-2xl font-bold tabular-nums text-slate-900">{value}</div>
                     </div>
@@ -620,15 +620,15 @@ function TeacherManagement({ data, refresh, goTo }) {
           <tbody>
             {shown.map((t) => (
               <tr key={t.teacherId} className="border-b border-slate-100">
-                <td className="py-3 pr-3"><b className="text-slate-900">{t.name}</b>{t.isHod && <span className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800">HOD</span>}
+                <td className="py-3 pr-3"><b className="text-slate-900">{t.name}</b>{t.isHod && <span className="ml-2 rounded-full bg-[#EAF3F9] px-2 py-0.5 text-xs font-semibold text-[#0A6E8C]">HOD</span>}
                   {t.designation && <div className="text-xs text-slate-500">{t.designation}</div>}</td>
                 <td className="py-3 pr-3 tabular-nums">{t.teacherId}</td>
                 <td className="py-3 pr-3"><span title={t.department} className="inline-flex min-w-9 justify-center rounded-md bg-slate-100 px-2 py-1 text-xs font-bold tracking-wide text-slate-700">{departmentShort(t.department)}</span></td>
                 <td className="py-3 pr-3">
                   <button type="button" onClick={() => openPanel('workload', t)} title={`View ${t.name}'s teaching load`}
-                    className="group w-full min-w-44 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-left outline-none transition-colors hover:border-teal-100 hover:bg-teal-50/60 focus-visible:border-teal-700">
+                    className="group w-full min-w-44 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-left outline-none transition-colors hover:border-[#C9D6E2] hover:bg-[#EAF3F9]/60 focus-visible:border-[#0A6E8C]">
                     {t.teachingLoad && t.teachingLoad.entries > 0 ? <>
-                      <span className="block text-sm font-semibold text-slate-800 group-hover:text-teal-900">
+                      <span className="block text-sm font-semibold text-slate-800 group-hover:text-[#0C2239]">
                         {t.teachingLoad.entries} weekly lecture{t.teachingLoad.entries === 1 ? '' : 's'}
                         <span className="font-normal text-slate-500"> · {t.teachingLoad.weeklyUnits ?? t.teachingLoad.entries} units/week</span>
                       </span>
@@ -644,7 +644,7 @@ function TeacherManagement({ data, refresh, goTo }) {
                 <td className="py-3 pr-3 whitespace-nowrap">{t.lastLogin ? new Date(t.lastLogin).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</td>
                 <td className="py-3 text-right">
                   <button type="button" aria-label={`Actions for ${t.name}`} aria-haspopup="menu" aria-expanded={menuId === t.teacherId}
-                    className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border bg-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-teal-700/30 ${menuId === t.teacherId ? 'border-teal-700 text-teal-800 ring-2 ring-teal-700/15' : 'border-slate-300 text-slate-600 hover:border-teal-700 hover:text-teal-800'}`}
+                    className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border bg-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#19A7CE]/30 ${menuId === t.teacherId ? 'border-[#0A6E8C] text-[#0A6E8C] ring-2 ring-[#19A7CE]/15' : 'border-slate-300 text-slate-600 hover:border-[#0A6E8C] hover:text-[#0A6E8C]'}`}
                     onClick={(e) => toggleMenu(t, e)}>
                     <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
                   </button>
@@ -1250,9 +1250,9 @@ function AcademicStructure({ data, refresh }) {
                 <label>Classroom Centre (GPS geofence pin)</label>
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
                   <svg width="110" height="110" viewBox="0 0 110 110" role="img" aria-label={`Geofence circle, radius ${form.radiusM || 10} metres`}>
-                    <circle cx="55" cy="55" r="46" fill="rgba(21,155,121,0.12)" stroke="#159B79" strokeWidth="2" />
+                    <circle cx="55" cy="55" r="46" fill="rgba(25,167,206,0.12)" stroke="#0A6E8C" strokeWidth="2" />
                     <circle cx="55" cy="55" r="4" fill="#0D233B" />
-                    <line x1="55" y1="55" x2="101" y2="55" stroke="#159B79" strokeDasharray="3 3" />
+                    <line x1="55" y1="55" x2="101" y2="55" stroke="#0A6E8C" strokeDasharray="3 3" />
                     <text x="62" y="50" fontSize="11" fill="#243746">{form.radiusM || 10} m</text>
                   </svg>
                   <div className="muted" style={{ maxWidth: 420 }}>

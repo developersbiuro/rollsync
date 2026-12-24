@@ -34,7 +34,7 @@ const AndroidIcon = ({ size = 34 }) => (
 );
 
 const FeatureIcon = ({ kind }) => {
-  const common = { width: 30, height: 30, viewBox: '0 0 24 24', fill: 'none', stroke: '#0E7C74', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+  const common = { width: 30, height: 30, viewBox: '0 0 24 24', fill: 'none', stroke: '#0A6E8C', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (kind === 'check') return (<svg {...common}><circle cx="12" cy="12" r="9" /><path d="m8.5 12.2 2.4 2.4 4.6-5" /></svg>);
   if (kind === 'phone') return (<svg {...common}><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" /></svg>);
   if (kind === 'chart') return (<svg {...common}><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>);

@@ -237,12 +237,12 @@ function DialogHost() {
             {isReason ? (
               <textarea id="rs-dialog-input" autoFocus rows={3} value={value} placeholder={current.placeholder || 'Write the reason here'}
                 onChange={(e) => { setValue(e.target.value); setError(''); }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-teal-600" />
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-[#19A7CE]" />
             ) : (
               <input id="rs-dialog-input" autoFocus type={inputType} value={value} placeholder={current.placeholder || ''}
                 onChange={(e) => { setValue(e.target.value); setError(''); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-teal-600" />
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-[#19A7CE]" />
             )}
             {error && <p role="alert" className="mt-1.5 text-sm font-medium text-red-700">{error}</p>}
           </div>
@@ -252,7 +252,7 @@ function DialogHost() {
             <button type="button" onClick={cancel} className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-700">Cancel</button>
           )}
           <button type="button" autoFocus={current.kind !== 'prompt'} onClick={submit}
-            className={`min-h-[44px] flex-1 rounded-lg px-4 font-semibold text-white ${danger ? 'bg-red-700' : 'bg-[#159B79]'}`}>{confirmLabel}</button>
+            className={`min-h-[44px] flex-1 rounded-lg px-4 font-semibold text-white ${danger ? 'bg-red-700' : 'bg-[#0A6E8C]'}`}>{confirmLabel}</button>
         </div>
       </div>
     </div>

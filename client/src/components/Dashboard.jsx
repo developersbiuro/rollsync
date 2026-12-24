@@ -116,11 +116,11 @@ export function Hero({ heading, showReports, goTo }) {
     <div className="hero relative flex min-h-[196px] items-stretch overflow-hidden rounded-2xl bg-[#0B2239] text-white">
       <div className="relative z-[2] flex max-w-full flex-col justify-center px-6 py-6 sm:max-w-[60%] sm:px-8">
         <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#9FB8CE]">Govt. Graduate College Samanabad, Faisalabad</div>
-        <h1 className="mb-1.5 mt-2 text-[27px] font-extrabold leading-tight text-white [&>span]:text-[#2ED3B7]">{heading}</h1>
+        <h1 className="mb-1.5 mt-2 text-[27px] font-extrabold leading-tight text-white [&>span]:text-[#38B6D9]">{heading}</h1>
         <p className="mb-4 text-[15px] text-[#D7E2EE]">Smart Attendance. Better Management.</p>
-        {showReports && <button className="w-fit rounded-full border border-[#F0B23E] bg-[#F0B23E] px-5 py-2.5 text-sm font-bold text-[#231a04] hover:bg-[#FFC65C]" onClick={() => goTo && goTo('reports')}>View Reports</button>}
+        {showReports && <button className="w-fit rounded-full border border-[#8FB8D8] bg-[#8FB8D8] px-5 py-2.5 text-sm font-bold text-[#231a04] hover:bg-[#A8CBE4]" onClick={() => goTo && goTo('reports')}>View Reports</button>}
       </div>
-      <div className="hero-photo absolute inset-y-0 right-0 hidden w-[42%] border-l-4 border-[#F0B23E] sm:block" aria-hidden="true">
+      <div className="hero-photo absolute inset-y-0 right-0 hidden w-[42%] border-l-4 border-[#8FB8D8] sm:block" aria-hidden="true">
         <img src={COLLEGE_BUILDING} alt="" className="block h-full w-full object-cover" />
       </div>
     </div>
@@ -139,9 +139,9 @@ export function ClockCard() {
   const dateLine = now.toLocaleDateString('en', { ...tz, month: 'short', day: 'numeric', year: 'numeric' });
   const time = now.toLocaleTimeString('en', { ...tz, hour: '2-digit', minute: '2-digit', hour12: true });
   return (
-    <div className="clockcard flex flex-col justify-center rounded-2xl border border-[#D8E1EA] border-t-4 border-t-[#F0B23E] bg-white p-5 text-left">
+    <div className="clockcard flex flex-col justify-center rounded-2xl border border-[#D8E1EA] border-t-4 border-t-[#8FB8D8] bg-white p-5 text-left">
       <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF4F3] text-[#0E7C74]">{I.calendar(22)}</span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF3F9] text-[#0A6E8C]">{I.calendar(22)}</span>
         <div>
           <div className="text-[15px] font-extrabold text-[#0C2239]">Today, {weekday}</div>
           <div className="text-sm text-[#5B7186]">{dateLine}</div>
@@ -243,15 +243,15 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
             );
           })}
           {segments.filter((seg) => seg.length > 1).map((seg) => (
-            <path key={`a${seg[0].date}`} d={`${segLine(seg)} L${seg[seg.length - 1].x.toFixed(1)},${(PT + ih).toFixed(1)} L${seg[0].x.toFixed(1)},${(PT + ih).toFixed(1)} Z`} fill="#17A398" fillOpacity="0.14" />
+            <path key={`a${seg[0].date}`} d={`${segLine(seg)} L${seg[seg.length - 1].x.toFixed(1)},${(PT + ih).toFixed(1)} L${seg[0].x.toFixed(1)},${(PT + ih).toFixed(1)} Z`} fill="#19A7CE" fillOpacity="0.14" />
           ))}
           {segments.filter((seg) => seg.length > 1).map((seg) => (
-            <path key={`l${seg[0].date}`} d={segLine(seg)} fill="none" stroke="#17A398" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+            <path key={`l${seg[0].date}`} d={segLine(seg)} fill="none" stroke="#19A7CE" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           ))}
           {pts.map((pt) => (
             <g key={pt.date}>
               <title>{`${pt.l1} ${pt.l2}: ${pt.pct}% (${pt.present}/${pt.marked} present)`}</title>
-              <circle cx={pt.x} cy={pt.y} r="4.5" fill="#fff" stroke="#17A398" strokeWidth="2.5" />
+              <circle cx={pt.x} cy={pt.y} r="4.5" fill="#fff" stroke="#19A7CE" strokeWidth="2.5" />
               {pts.length <= 7 && pt !== last && (
                 <text x={pt.x < PL + 26 ? pt.x + 9 : pt.x} y={Math.max(pt.y - 12, 12)}
                   textAnchor={pt.x < PL + 26 ? 'start' : 'middle'} fontSize="11" fontWeight="600" fill="#41546E">{pt.pct}%</text>
@@ -266,7 +266,7 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
           ))}
           {last && (
             <g>
-              <rect x={badgeX} y={badgeY} width="52" height="22" rx="7" fill="#0E7C74" />
+              <rect x={badgeX} y={badgeY} width="52" height="22" rx="7" fill="#0A6E8C" />
               <text x={badgeX + 26} y={badgeY + 15} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">{last.pct}%</text>
             </g>
           )}
@@ -284,20 +284,20 @@ export function AttendanceChart({ series, tabs, activeTab, onTabChange, emptyTex
 export function QuickActions({ items }) {
   const [first, ...rest] = items;
   return (
-    <div className="qa-panel h-full rounded-2xl bg-[#0E7C74] p-[18px] text-white">
+    <div className="qa-panel h-full rounded-2xl bg-[#0A6E8C] p-[18px] text-white">
       <h3 className="mb-3.5 flex items-center gap-2 text-[16.5px] font-bold text-white!">
         <span className="inline-flex text-[#BFF3EC]">{I.cap(20)}</span> Quick Actions
       </h3>
       {first && (
-        <button key={first.label} className="qa-tile mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm font-bold text-[#0C2239] hover:bg-[#EAF4F3]" onClick={first.onClick}>
-          <span className="flex shrink-0 text-[#0E7C74]">{first.icon}</span>
+        <button key={first.label} className="qa-tile mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left text-sm font-bold text-[#0C2239] hover:bg-[#EAF3F9]" onClick={first.onClick}>
+          <span className="flex shrink-0 text-[#0A6E8C]">{first.icon}</span>
           <span>{first.label}</span>
         </button>
       )}
       <div className="grid grid-cols-2 gap-2.5">
         {rest.map((it) => (
-          <button key={it.label} className="qa-tile flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl bg-white px-1.5 py-3 text-center text-[12.5px] font-bold leading-tight text-[#0C2239] hover:bg-[#EAF4F3]" onClick={it.onClick}>
-            <span className="flex text-[#0E7C74]">{it.icon}</span>
+          <button key={it.label} className="qa-tile flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl bg-white px-1.5 py-3 text-center text-[12.5px] font-bold leading-tight text-[#0C2239] hover:bg-[#EAF3F9]" onClick={it.onClick}>
+            <span className="flex text-[#0A6E8C]">{it.icon}</span>
             <span>{it.label}</span>
           </button>
         ))}
