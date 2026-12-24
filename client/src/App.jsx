@@ -38,9 +38,47 @@ const StudentPortal = lazyWithRetry(() => import('./components/StudentPortal.jsx
 import { I } from './components/Dashboard.jsx';
 import { ROLLSYNC_LOGO_SIDEBAR } from './assets/rollsyncLogoSidebar.js';
 import { ROLLSYNC_LOGO_HORIZONTAL } from './assets/rollsyncLogoSide.js';
+import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from './assets/rollsyncLogoSideDark.js';
+import { FAVICON_DARK } from './assets/themeFavicons.js';
 import { COLLEGE_BUILDING } from './assets/collegeBuilding.js';
 
 const KEY = 'qattend_session';
+
+/* Light / dark theme (owner 2026-12-24: "light or dark theme b
+   bnao") — choice persists in localStorage; first visit follows
+   the device. index.html applies it before first paint. */
+function ThemeToggle({ floating = false }) {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  /* Theme favicon: dark theme = supplied 1_1_dark; light restores
+     the role/default favicon main.jsx chose. */
+  useEffect(() => {
+    document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((l) => {
+      if (!l.dataset.lightHref) l.dataset.lightHref = l.href;
+      l.href = theme === 'dark' ? FAVICON_DARK : l.dataset.lightHref;
+    });
+  }, [theme]);
+  const toggle = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+    try { localStorage.setItem('rollsync-theme', next); } catch {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', next === 'dark' ? '#081827' : '#0C2239');
+    setTheme(next);
+  };
+  return (
+    <button type="button" className={`theme-toggle no-print${floating ? ' theme-toggle-floating' : ''}`}
+      onClick={toggle} aria-pressed={theme === 'dark'}
+      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
+      {theme === 'dark'
+        ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>}
+      <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+    </button>
+  );
+}
+
 
 /* Sidebar navigation per role. `tab` is the portal view key; `kind` presets
    the Register form (Students vs Subjects share the Register view).
@@ -168,14 +206,14 @@ export default function App() {
      (links to it are plain anchors), so this early return still
      only ever happens on a fresh page load. */
   if (path === '/download') {
-    return (<ToastProvider><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></ToastProvider>);
+    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></ToastProvider>);
   }
   /* Owner 2026-12-23: download options login pages se khatam har
      jagah — alag pages /admin/download aur /teacher/download;
      student ka direct /download hi hai. No login required. */
   if (path === '/admin/download' || path === '/teacher/download') {
     const role = path.startsWith('/admin') ? 'admin' : 'teacher';
-    return (<ToastProvider><InstallPrompt /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><RoleDownloadPage role={role} /></Suspense></ToastProvider>);
+    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><RoleDownloadPage role={role} /></Suspense></ToastProvider>);
   }
 
   const [session, setSession] = useState(() => {
@@ -240,6 +278,7 @@ export default function App() {
      Leaves screens themselves. */
   const [unread, setUnread] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
   const [notifs, setNotifs] = useState([]);
   const [query, setQuery] = useState('');
   const [loginNotice, setLoginNotice] = useState('');
@@ -413,12 +452,28 @@ export default function App() {
     return () => window.removeEventListener('hashchange', applyHash);
   }, [session]);
 
+  /* Owner 2026-12-24: the bell opens the notification CENTER
+     (dropdown panel) in every portal — never a page jump. */
   const toggleNotifs = useCallback(() => {
-    setNotifOpen((open) => !open);
-    api.get('/api/notifications?limit=50')
-      .then((r) => { setNotifs(r.notifications || []); setUnread(r.unread || 0); })
-      .catch(() => {});
+    setNotifOpen((open) => {
+      if (!open) {
+        setNotifLoading(true);
+        api.get('/api/notifications?limit=50')
+          .then((r) => { setNotifs(r.notifications || []); setUnread(r.unread || 0); })
+          .catch(() => {})
+          .finally(() => setNotifLoading(false));
+      }
+      return !open;
+    });
   }, []);
+  /* Notification center closes on Escape / route change. */
+  useEffect(() => { setNotifOpen(false); }, [nav.tab]);
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setNotifOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [notifOpen]);
 
   async function markNotifRead(n) {
     if (!n.read) {
@@ -491,11 +546,12 @@ export default function App() {
         : path === '/admin'
         ? 'Admin / HOD login — Admin and HOD accounts sign in here. Teachers: please use rollsync.malac.pp.ua/teacher. Students: please use the RollSync Student app.'
         : ''); /* Student app: no default notice — staff guidance only appears if a staff login is actually attempted (server refusal). */
-      return (<ToastProvider><InstallPrompt /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/admin' || isAdminApp() ? 'admin' : 'teacher'} /></ToastProvider>);
+      return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Login onLogin={onLogin} notice={notice} allowedModes={allowedModes} entrance={path === '/admin' || isAdminApp() ? 'admin' : 'teacher'} /></ToastProvider>);
     }
     return (
       <ToastProvider>
         <InstallPrompt />
+        <ThemeToggle floating />
         <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0D233B' }} />}>
           <PublicSite page={PUBLIC_PAGES[path]} onNavigate={navigate} />
         </Suspense>
@@ -630,15 +686,14 @@ export default function App() {
             {/* Owner 2026-12-11: horizontal lockup in the header
                 LEFT in every portal — his exact artwork; search
                 bar centred. */}
-            {session.type === 'teacher' ? (
-              <div className="topbar-title" aria-label="Current page">
-                <b>{(items.find((i) => isActive(i)) || {}).label || 'Teacher Portal'}</b>
-              </div>
-            ) : (
-              <div className="brand topbar-brand" aria-label="RollSync">
-                <img src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" />
-              </div>
-            )}
+            {/* Owner 2026-12-24: horizontal logo beside the page
+                title (e.g. Dashboard) in every portal. */}
+            <div className="brand topbar-brand" aria-label="RollSync">
+              <img className="logo-light-theme" src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" /><img className="logo-dark-theme" src={ROLLSYNC_LOGO_HORIZONTAL_DARK} alt="" aria-hidden="true" />
+            </div>
+            <div className="topbar-title" aria-label="Current page">
+              <b>{(items.find((i) => isActive(i)) || {}).label || 'Dashboard'}</b>
+            </div>
           </div>
           {session.type !== 'student' ? (
             <form className="searchbox" onSubmit={submitSearch} role="search">
@@ -648,8 +703,9 @@ export default function App() {
             </form>
           ) : <div className="searchbox-spacer" aria-hidden="true" />}
           <div className="top-actions">
-            <button className="iconbtn" aria-label="Notifications"
-              onClick={session.type === 'student' ? () => goTo('notifications') : toggleNotifs}>
+            <ThemeToggle />
+            <button className="iconbtn" aria-label="Notifications" aria-haspopup="true" aria-expanded={notifOpen}
+              onClick={toggleNotifs}>
               {I.bell(19)}
               {unread > 0 && <span className="n-badge">{unread}</span>}
             </button>
@@ -665,23 +721,27 @@ export default function App() {
         </header>
 
         {notifOpen && (
-          <div className="notif-panel no-print">
+          <>
+          <div className="notif-backdrop no-print" onClick={() => setNotifOpen(false)} aria-hidden="true" />
+          <div className="notif-panel no-print" role="dialog" aria-label="Notification center">
             <div className="notif-head">
-              <b>Notifications</b>
+              <b>Notifications{unread > 0 ? ` (${unread} new)` : ''}</b>
               <span className="notif-head-actions">
                 {unread > 0 && <button className="btn small ghost" onClick={markAllRead}>Mark all read</button>}
                 <button className="iconbtn" aria-label="Close notifications" onClick={() => setNotifOpen(false)}>{I.x(16)}</button>
               </span>
             </div>
-            {notifs.length === 0 && <p className="muted notif-empty">No notifications yet.</p>}
+            {notifLoading && notifs.length === 0 && <p className="muted notif-empty">Loading notifications…</p>}
+            {!notifLoading && notifs.length === 0 && <p className="muted notif-empty">No notifications yet.</p>}
             {notifs.map((n) => (
               <button key={n.id} className={`notif-item ${n.read ? '' : 'unread'}`} onClick={() => markNotifRead(n)}>
-                <span className="notif-title">{n.title}</span>
+                <span className="notif-title">{!n.read && <span className="notif-dot" aria-label="Unread" />}{n.title}</span>
                 <span className="notif-msg">{n.message}</span>
                 <span className="notif-time">{String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</span>
               </button>
             ))}
           </div>
+          </>
         )}
 
         <div className="page">

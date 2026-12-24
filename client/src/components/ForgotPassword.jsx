@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { ROLLSYNC_LOGO } from '../assets/rollsyncLogo.js';
+import { ROLLSYNC_LOGO_DARK_THEME } from '../assets/rollsyncLogoDark.js';
 
 /* Unified Forgot Password (owner spec 2026-12-14): ONE common
    workflow for Admin, Teacher and Student.
@@ -132,7 +133,7 @@ export default function ForgotPassword({ onBack, onSuccess, onFallback }) {
         onSubmit={step === 'email' ? sendOtp : step === 'otp' ? verifyOtp : resetPassword}
       >
         <div className="logo">
-          <img className="brand-logo" src={ROLLSYNC_LOGO} alt="RollSync — Smart University Attendance System" />
+          <img className="brand-logo logo-light-theme" src={ROLLSYNC_LOGO} alt="RollSync — Smart University Attendance System" /><img className="brand-logo logo-dark-theme" src={ROLLSYNC_LOGO_DARK_THEME} alt="" aria-hidden="true" />
           <div className="muted">Govt. Graduate College Samanabad Faisalabad</div>
         </div>
 

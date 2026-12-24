@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ROLLSYNC_LOGO_HORIZONTAL } from '../assets/rollsyncLogoSide.js';
-import { ROLLSYNC_LOGO_DARK } from '../assets/rollsyncLogoLight.js';
+import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from '../assets/rollsyncLogoSideDark.js';
+import { ROLLSYNC_LOGO_DARK_THEME } from '../assets/rollsyncLogoDark.js';
 import { COLLEGE_BUILDING } from '../assets/collegeBuilding.js';
 import { COLLEGE_EMBLEM } from '../assets/collegeEmblem.js';
 
@@ -172,7 +173,7 @@ export default function PublicSite({ page = 'home', onNavigate }) {
       <header className="public-header">
         <div className="public-wrap public-header-in">
           {link('/', 'public-brand', (
-            <img src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart Attendance System" />
+            <><img className="logo-light-theme" src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart Attendance System" /><img className="logo-dark-theme" src={ROLLSYNC_LOGO_HORIZONTAL_DARK} alt="" aria-hidden="true" /></>
           ), { 'aria-label': 'RollSync home' })}
           <nav className={`public-nav ${menuOpen ? 'open' : ''}`} aria-label="Public site">
             {NAV.map((item) => (
@@ -205,7 +206,7 @@ export default function PublicSite({ page = 'home', onNavigate }) {
       <footer className="public-footer">
         <div className="public-wrap public-footer-grid">
           <div className="public-footer-brand">
-            <img src={ROLLSYNC_LOGO_DARK} alt="RollSync — Smart Attendance System" />
+            <img src={ROLLSYNC_LOGO_DARK_THEME} alt="RollSync — Smart Attendance System" />
             <p>RollSync is the smart attendance system of {COLLEGE} — GPS check-in from the student app, timetables, leave and reports in one place.</p>
           </div>
           <nav aria-label="Site">

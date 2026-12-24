@@ -3,6 +3,7 @@ import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
 import ForgotPassword from './ForgotPassword.jsx';
 import { ROLLSYNC_LOGO_HORIZONTAL } from '../assets/rollsyncLogoSide.js';
+import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from '../assets/rollsyncLogoSideDark.js';
 
 function EyeToggle({ show, onToggle }) {
   return (
@@ -234,7 +235,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <div className="logo">
-          <img className="brand-logo" style={{ width: 'min(330px, 100%)' }} src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" />
+          <img className="brand-logo logo-light-theme" style={{ width: 'min(330px, 100%)' }} src={ROLLSYNC_LOGO_HORIZONTAL} alt="RollSync — Smart University Attendance System" /><img className="brand-logo logo-dark-theme" style={{ width: 'min(330px, 100%)' }} src={ROLLSYNC_LOGO_HORIZONTAL_DARK} alt="" aria-hidden="true" />
           <div className="muted">Govt. Graduate College Samanabad Faisalabad</div>
         </div>
 

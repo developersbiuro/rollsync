@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ROLLSYNC_LOGO_DARK } from '../assets/rollsyncLogoLight.js';
+import { ROLLSYNC_LOGO_DARK_THEME } from '../assets/rollsyncLogoDark.js';
 
 /* Role download pages — owner 2026-12-23: download options login
    pages par nahi hongi, har jagah se khatam; alag page bane:
@@ -91,7 +91,7 @@ export default function RoleDownloadPage({ role }) {
         <div className="dl-hero-glow dl-hero-glow-b" aria-hidden="true" />
         <div className="dl-hero-inner">
           <div className="dl-hero-copy" style={{ maxWidth: 640 }}>
-            <img className="dl-logo" src={ROLLSYNC_LOGO_DARK} alt="RollSync — Smart Attendance System" />
+            <img className="dl-logo" src={ROLLSYNC_LOGO_DARK_THEME} alt="RollSync — Smart Attendance System" />
             <p className="dl-eyebrow">Govt. Graduate College Samanabad Faisalabad</p>
             <h1>Download the<br />RollSync <span className="dl-grad">{cfg.title} App</span></h1>
             <p className="dl-hero-sub">
@@ -180,7 +180,7 @@ export default function RoleDownloadPage({ role }) {
       </section>
 
       <footer className="dl-footer">
-        <img className="dl-footer-logo" src={ROLLSYNC_LOGO_DARK} alt="RollSync" />
+        <img className="dl-footer-logo" src={ROLLSYNC_LOGO_DARK_THEME} alt="RollSync" />
         <p>RollSync — Smart Attendance System • Govt. Graduate College Samanabad Faisalabad</p>
         <p>Teachers: <a href="/teacher">/teacher</a> · Admin/HOD: <a href="/admin">/admin</a> · Students: <a href="/download">/download</a></p>
       </footer>
