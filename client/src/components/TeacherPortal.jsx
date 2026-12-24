@@ -575,6 +575,9 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
   const [lecTab, setLecTab] = useState('Default');
   /* Phase2: radius selector in the Open flow (10 m default). */
   const [openRadiusM, setOpenRadiusM] = useState(10);
+  /* Owner 2026-12-25: filters live in a side drawer behind one
+     Filter button — main screen stays to the point, nothing overflows. */
+  const [filterDraft, setFilterDraft] = useState(null);
   useEffect(() => { setLecPage(1); }, [showAll, fDate, fStatus, fDept, fSession, fShift, fTeacher, lecPageSize, lecSort, lecOrder]);
   /* Phase 7 (G-02): per-lecture reassign target (Admin only). */
   const [reassignTo, setReassignTo] = useState({});
@@ -769,10 +772,25 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       });
     return [...byDateShift.values()];
   })();
+  const activeFilterCount = [lecTab !== 'Default', !!fDate, showAll, !!fDept, !!fSession, !!fShift, !!fTeacher, openRadiusM !== 10].filter(Boolean).length;
+  const openFilters = () => setFilterDraft({ tab: lecTab, status: fStatus, showAll, date: fDate, dept: fDept, session: fSession, shift: fShift, teacherId: fTeacher, radiusM: openRadiusM });
+  const applyFilters = () => {
+    if (!filterDraft) return;
+    setLecTab(filterDraft.tab); setFStatus(filterDraft.status); setShowAll(filterDraft.showAll);
+    setFDate(filterDraft.date); setFDept(filterDraft.dept); setFSession(filterDraft.session);
+    setFShift(filterDraft.shift); setFTeacher(filterDraft.teacherId); setOpenRadiusM(filterDraft.radiusM);
+    setFilterDraft(null);
+  };
+  const clearFilterDraft = () => setFilterDraft({ tab: 'Default', status: '', showAll: false, date: '', dept: '', session: '', shift: '', teacherId: '', radiusM: 10 });
   const subjectLabel = (l) => (l.subjectCode && l.subjectCode !== l.subject ? `${l.subjectCode} — ${l.subject}` : l.subject);
   return (
     <div className="card" style={{ marginBottom: 16 }}>
-      <h3>{teacher || isHod ? 'My Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
+      <div className="lec-head">
+        <h3>{teacher || isHod ? 'My Lectures' : 'Lectures — Scheduled & Open'} <HelpButton guide="lectures" /></h3>
+        <button type="button" className="btn ghost lec-filter-btn" onClick={openFilters} aria-haspopup="dialog">
+          {I.sliders(16)} Filter{lecTab !== 'Default' ? `: ${lecTab}` : ''}{activeFilterCount ? <span className="lec-filter-badge">{activeFilterCount}</span> : null}
+        </button>
+      </div>
       {isHod && lecScope && !lecScope.linked && <div className="error">Your HOD account is not linked to a teacher record yet, so no lectures can be shown. Ask the Super Admin to link your teacher record in HOD Management.</div>}
       {err && <div className="error">{err}</div>}
 {msg && <div className="ok">{msg}</div>}
@@ -787,60 +805,51 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         </div>
       ))}
       {teacher && lecSummary && (
-        <p><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open now {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Waiting requests {lecSummary.pendingRequests}</p>
+        <p className="lec-counts"><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open now {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Waiting requests {lecSummary.pendingRequests}</p>
       )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0', flexWrap: 'nowrap' }}>
-        <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Attendance area</label>
-        <select aria-label="Attendance area from your phone location" style={{ width: 'auto', flex: '0 1 220px' }} value={openRadiusM} onChange={(e) => setOpenRadiusM(Number(e.target.value))}>
-          <option value={10}>10 m — Classroom</option>
-          <option value={20}>20 m — Large room</option>
-          <option value={30}>30 m — Hall</option>
-          <option value={50}>50 m — Big hall</option>
-        </select>
-      </div>
-      {teacher && (
-        <div className="no-print" style={{ display: 'flex', gap: 6, margin: '6px 0', flexWrap: 'nowrap', overflowX: 'auto', paddingBottom: 2 }}>
-          {[['Default', '', false], ['Today', '', false], ['Upcoming', 'Scheduled', false], ['Completed', 'Closed', true], ['Cancelled', 'Cancelled', true]].map(([label, st, all]) => (
-            <button key={label} type="button" className={`btn small ${lecTab === label ? '' : 'ghost'}`}
-              style={{ flex: '0 0 auto', width: 'auto', padding: '6px 12px', fontSize: 13, whiteSpace: 'nowrap' }}
-              onClick={() => { setLecTab(label); setFStatus(st); setShowAll(all); setFDate(label === 'Today' ? todayLocal() : ''); }}>{label}</button>
-          ))}
+      {filterDraft && (
+        <div className="filter-drawer-wrap" role="dialog" aria-modal="true" aria-label="Lecture filters">
+          <div className="filter-drawer-overlay" onClick={() => setFilterDraft(null)} />
+          <aside className="filter-drawer">
+            <div className="filter-drawer-head">
+              <h3>Filter</h3>
+              <button type="button" className="filter-drawer-close" aria-label="Close filters" onClick={() => setFilterDraft(null)}>×</button>
+            </div>
+            <div className="filter-drawer-body">
+              {teacher && (<>
+                <label>Show</label>
+                <div className="filter-chip-row">
+                  {[['Default', '', false], ['Today', '', false], ['Upcoming', 'Scheduled', false], ['Completed', 'Closed', true], ['Cancelled', 'Cancelled', true]].map(([label, st, all]) => (
+                    <button key={label} type="button" className={`btn small ${filterDraft.tab === label ? '' : 'ghost'}`}
+                      onClick={() => setFilterDraft((d) => ({ ...d, tab: label, status: st, showAll: all, date: label === 'Today' ? todayLocal() : '' }))}>{label}</button>
+                  ))}
+                </div>
+              </>)}
+              <label>Attendance area</label>
+              <select aria-label="Attendance area from your phone location" value={filterDraft.radiusM} onChange={(e) => setFilterDraft((d) => ({ ...d, radiusM: Number(e.target.value) }))}>
+                <option value={10}>10 m — Classroom</option>
+                <option value={20}>20 m — Large room</option>
+                <option value={30}>30 m — Hall</option>
+                <option value={50}>50 m — Big hall</option>
+              </select>
+              <label className="filter-check">
+                <input type="checkbox" checked={filterDraft.showAll} onChange={(e) => setFilterDraft((d) => ({ ...d, showAll: e.target.checked }))} /> Show closed too
+              </label>
+              <label>Date</label>
+              <input type="date" value={filterDraft.date} onChange={(e) => setFilterDraft((d) => ({ ...d, date: e.target.value }))} />
+              <label>Status</label>
+              <select value={filterDraft.status} onChange={(e) => setFilterDraft((d) => ({ ...d, status: e.target.value }))}>
+                <option value="">Default (Scheduled, Open &amp; today’s Closed)</option>
+                {['Scheduled', 'Open', 'Closed', 'Cancelled'].map((st) => <option key={st} value={st}>{st}</option>)}
+              </select>
+            </div>
+            <div className="filter-drawer-foot">
+              <button type="button" className="btn ghost" onClick={clearFilterDraft}>Clear</button>
+              <button type="button" className="btn" onClick={applyFilters}>Apply</button>
+            </div>
+          </aside>
         </div>
       )}
-      <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'end', flexWrap: 'wrap', marginBottom: 10 }}>
-        <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', margin: 0, fontSize: 13 }}>
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show closed too
-        </label>
-        <div><label>Date</label>
-          <input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} /></div>
-        <div><label>Status</label>
-          <select value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
-            <option value="">Default (Scheduled, Open &amp; today’s Closed)</option>
-            {['Scheduled', 'Open', 'Closed', 'Cancelled'].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select></div>
-        {isAdmin && (<>
-          <div><label>Department</label>
-            <select value={fDept} onChange={(e) => setFDept(e.target.value)}>
-              <option value="">All Departments</option>
-              {lecDeptOptions.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select></div>
-          <div><label>Session</label>
-            <select value={fSession} onChange={(e) => setFSession(e.target.value)}>
-              <option value="">All Sessions</option>
-              {lecSessionOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select></div>
-          <div><label>Shift</label>
-            <select value={fShift} onChange={(e) => setFShift(e.target.value)}>
-              <option value="">All Shifts</option>
-              {academicLists(data).shifts.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select></div>
-          {!isHod && <div><label>Teacher</label>
-            <select value={fTeacher} onChange={(e) => setFTeacher(e.target.value)}>
-              <option value="">All Teachers</option>
-              {lecTeachers.map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
-            </select></div>}
-        </>)}
-      </div>
       {rows === null ? <p className="muted">Loading…</p> : grouped.map((g) => (
         <div key={`${g.date}|${g.shift}`} style={{ marginTop: 14 }}>
           <h4 style={{ margin: '0 0 6px' }}>{g.shift ? `${g.shift} — ` : ''}{g.date}</h4>
@@ -848,16 +857,16 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
             <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th>{isAdmin && !isHod && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
               <tbody>{g.lectures.map((l, i) => (
                 <tr key={l.id}>
-                  <td style={{ whiteSpace: 'nowrap' }}><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
-                  <td>{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">One-time</span></>}</td>
-                  <td title={l.department}>{departmentShort(l.department)}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
-                  <td>{l.room || '—'}</td>
-                  {isAdmin && !isHod && <td>{l.teacherName}</td>}
-                  <td>{l.marked}/{l.total}</td>
-                  <td><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {l.status === 'Scheduled' && <button className="btn green" style={{ minHeight: 44, padding: '10px 22px', fontWeight: 800 }} onClick={() => act(l, 'open')}>Open Lecture</button>}
+                  <td data-label="Lecture"><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
+                  <td data-label="Time">{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
+                  <td data-label="Subject">{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">One-time</span></>}</td>
+                  <td data-label="Class" title={l.department}>{departmentShort(l.department)}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
+                  <td data-label="Room">{l.room || '—'}</td>
+                  {isAdmin && !isHod && <td data-label="Teacher">{l.teacherName}</td>}
+                  <td data-label="Marked">{l.marked}/{l.total}</td>
+                  <td data-label="Status"><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
+                  <td className="lec-actions">
+                    {l.status === 'Scheduled' && <button className="btn green lec-open-btn" style={{ minHeight: 44, fontWeight: 800 }} onClick={() => act(l, 'open')}>Open Lecture</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}
                     {(l.status === 'Scheduled' || l.status === 'Open') && <> <button type="button" className="btn small" onClick={async () => { if (l.status === 'Open') setQrLecture(l); else if (await askConfirm(`Generate QR for ${l.subject}?\n\nThe lecture is not open yet — it will be opened first (Check In + QR), then the QR code will appear.`)) act(l, 'open', { fromGenerateQr: true }); }} title="Generate the attendance QR code (refreshes every 10 seconds)">{I.qr(14)} Generate QR</button></>}
                     {l.status === 'Scheduled' && <> <button className="btn small ghost" onClick={() => rescheduleLecture(l)}>{isAdmin ? 'Reschedule' : 'Request Reschedule'}</button></>}
@@ -867,7 +876,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
                     {isAdmin && (l.status === 'Scheduled' || l.status === 'Open') && <> <button className="btn small ghost" onClick={() => act(l, 'cancel')}>Cancel</button></>}
                     {l.status === 'Closed' && (isAdmin || (l.reopenDeadline && l.reopenDeadline.canReopenToday)) && <> <button className="btn small amber" onClick={() => act(l, 'reopen')}>Reopen</button></>}
                     {isAdmin && !isHod && (l.status === 'Scheduled' || l.status === 'Open') && (
-                      <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6, alignItems: 'center' }}>
+                      <span className="lec-reassign">
                         <select value={reassignTo[l.id] || ''} onChange={(e) => setReassignTo((m) => ({ ...m, [l.id]: e.target.value }))} aria-label="New teacher for this lecture">
                           <option value="">Reassign to…</option>
                           {lecTeachers.filter((t) => t.active !== false && t.teacherId !== l.teacherId).map((t) => <option key={t.teacherId} value={t.teacherId}>{t.name} ({t.teacherId})</option>)}
@@ -1999,6 +2008,9 @@ export function Scanner({ data, teacher }) {
   const [err, setErr] = useState('');
   const [camOn, setCamOn] = useState(false);
   const [openRadiusM, setOpenRadiusM] = useState(10);
+  /* Owner 2026-12-25: filters live in a side drawer behind one
+     Filter button — main screen stays to the point, nothing overflows. */
+  const [filterDraft, setFilterDraft] = useState(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
