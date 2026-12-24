@@ -41,6 +41,40 @@ export default function AppVersionLine({ style }) {
       }}
     >
       RollSync v{version}
+      {typeof window !== 'undefined'
+        && /RollSync(?:Student|Teacher|Admin)\//.test(window.navigator.userAgent || '') ? (
+        <>
+          {' · '}
+          <button
+            type="button"
+            onClick={async () => {
+              if (window.RollSyncApp
+                && typeof window.RollSyncApp.checkForUpdates === 'function') {
+                window.RollSyncApp.checkForUpdates();
+                return;
+              }
+              /* Older installed build without the bridge: fetch the
+                 role APK directly; tapping the downloaded file opens
+                 the Android system installer. */
+              try {
+                const r = await fetch('/api/app/version', { cache: 'no-store' });
+                const v = await r.json();
+                const ua = window.navigator.userAgent || '';
+                const key = ua.includes('RollSyncTeacher/') ? 'androidTeacher'
+                  : ua.includes('RollSyncAdmin/') ? 'androidAdmin' : 'androidStudent';
+                if (v?.[key]?.downloadUrl) window.location.href = v[key].downloadUrl;
+              } catch { /* silent */ }
+            }}
+            style={{
+              background: 'none', border: 'none', padding: '6px 2px',
+              color: '#0a6e8c', fontSize: 12.5, fontWeight: 600,
+              cursor: 'pointer', textDecoration: 'underline',
+            }}
+          >
+            Check for updates
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }

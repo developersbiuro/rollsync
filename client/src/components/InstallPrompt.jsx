@@ -23,10 +23,9 @@ const isIos = () =>
   /iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
   (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
 
-/* Owner 2026-12-24: no RollSync update popup/banner in the app.
-   App updates go through the Android system notification +
-   system installer only (native layer); the web layer must not
-   show its own Update prompt. */
+/* Owner 2026-12-24 (latest): app ke andar "Update available"
+   option aay; Update tap par silent download + Android system
+   installer. No centred popup. */
 
 const snoozed = () => {
   try {
@@ -43,6 +42,7 @@ export default function InstallPrompt() {
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [appUpdate, setAppUpdate] = useState(null);
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
@@ -66,6 +66,46 @@ export default function InstallPrompt() {
       window.removeEventListener('rollsync-update-available', onUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    const ua = window.navigator.userAgent || '';
+    const m = ua.match(/RollSync(Student|Teacher|Admin)\/(\d+\.\d+\.\d+)/);
+    if (!m) return undefined;
+    const key = m[1] === 'Teacher' ? 'androidTeacher'
+      : m[1] === 'Admin' ? 'androidAdmin' : 'androidStudent';
+    const newer = (a, b) => {
+      const pa = a.split('.').map(Number); const pb = b.split('.').map(Number);
+      for (let i = 0; i < 3; i += 1) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) > (pb[i]||0); }
+      return false;
+    };
+    let alive = true;
+    const check = async () => {
+      try {
+        const r = await fetch('/api/app/version', { cache: 'no-store' });
+        const v = await r.json();
+        const rel = v?.[key];
+        if (alive && rel?.versionName && newer(rel.versionName, m[2])) setAppUpdate(rel);
+        else if (alive) setAppUpdate(null);
+      } catch { /* silent */ }
+    };
+    check();
+    const t = setInterval(check, 60000);
+    const onVis = () => { if (!document.hidden) check(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', check);
+    return () => { alive = false; clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', check); };
+  }, []);
+
+  function startAppUpdate() {
+    if (window.RollSyncApp
+      && typeof window.RollSyncApp.checkForUpdates === 'function') {
+      window.RollSyncApp.checkForUpdates();
+    } else if (appUpdate?.downloadUrl) {
+      window.location.href = appUpdate.downloadUrl;
+    }
+  }
 
   async function install() {
     if (!promptEvent) return;
@@ -100,6 +140,26 @@ export default function InstallPrompt() {
 
   return (
     <>
+      {appUpdate && (
+        <div className="no-print" role="status" style={{
+          position: 'fixed', left: 12, right: 12, bottom: 86, zIndex: 1200,
+          display: 'flex', alignItems: 'center', gap: 12,
+          background: '#0c2239', color: '#fff', borderRadius: 14,
+          padding: '14px 16px', boxShadow: '0 10px 30px rgba(0,0,0,.35)',
+          maxWidth: 520, margin: '0 auto',
+        }}>
+          <span style={{ flex: 1 }}>
+            <strong>Update available</strong>
+            <br />
+            <span style={{ opacity: .85, fontSize: 13 }}>
+              RollSync v{appUpdate.versionName} is ready.
+            </span>
+          </span>
+          <button type="button" className="btn small" onClick={startAppUpdate}>Update</button>
+          <button type="button" className="btn small ghost" style={{ color: '#fff' }}
+            onClick={() => setAppUpdate(null)} aria-label="Later">✕</button>
+        </div>
+      )}
       {offline && (
         <div className="pwa-banner pwa-offline no-print" role="alert">
           <span><strong>No internet connection.</strong> RollSync data comes from the live server — internet is required for attendance, sign-in and reports. This message will disappear when the connection returns.</span>
