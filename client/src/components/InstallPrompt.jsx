@@ -23,9 +23,12 @@ const isIos = () =>
   /iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
   (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
 
-/* Owner 2026-12-24 (latest): app ke andar "Update available"
-   option aay; Update tap par silent download + Android system
-   installer. No centred popup. */
+/* Owner 2026-12-24 22:26 (screenshots): app update sirf native
+   popup se hoga — "Update available / A new version of RollSync
+   (vX.Y.Z) is available. Update now?" LATER / UPDATE, phir
+   download + Android system installer. Neeche wala web banner
+   ("downloading automatically...") NAHI aayega — web layer me
+   koi update UI nahi, native app khud check + popup karti hai. */
 
 const snoozed = () => {
   try {
@@ -42,7 +45,6 @@ export default function InstallPrompt() {
   const [offline, setOffline] = useState(!window.navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [appUpdate, setAppUpdate] = useState(null);
   const iosModalRef = useRef(null);
   const closeIos = useCallback(() => setShowIosSteps(false), []);
   useFocusTrap(iosModalRef, showIosSteps, closeIos);
@@ -66,63 +68,6 @@ export default function InstallPrompt() {
       window.removeEventListener('rollsync-update-available', onUpdate);
     };
   }, []);
-
-  useEffect(() => {
-    const ua = window.navigator.userAgent || '';
-    const m = ua.match(/RollSync(Student|Teacher|Admin)\/(\d+\.\d+\.\d+)/);
-    if (!m) return undefined;
-    const key = m[1] === 'Teacher' ? 'androidTeacher'
-      : m[1] === 'Admin' ? 'androidAdmin' : 'androidStudent';
-    const newer = (a, b) => {
-      const pa = a.split('.').map(Number); const pb = b.split('.').map(Number);
-      for (let i = 0; i < 3; i += 1) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) > (pb[i]||0); }
-      return false;
-    };
-    let alive = true;
-    const check = async () => {
-      try {
-        const r = await fetch('/api/app/version', { cache: 'no-store' });
-        const v = await r.json();
-        const rel = v?.[key];
-        if (alive && rel?.versionName && newer(rel.versionName, m[2])) {
-          setAppUpdate(rel);
-          /* Owner 2026-12-24: jese pehle automatically update hoti
-             thi — app khulte hi download + system installer, tap
-             ka intezar nahi. Ek version par ek dafa per session
-             (installer cancel kare to loop nahi); card fallback
-             ke tor par rehta hai. Purani installed apps bhi live
-             site se yehi auto-update lengi. */
-          try {
-            const k = `rollsync_auto_update_${rel.versionName}`;
-            if (!sessionStorage.getItem(k)
-              && window.RollSyncApp
-              && typeof window.RollSyncApp.checkForUpdates === 'function') {
-              sessionStorage.setItem(k, '1');
-              window.RollSyncApp.checkForUpdates();
-            }
-          } catch { /* card se manual Update mojood hai */ }
-        }
-        else if (alive) setAppUpdate(null);
-      } catch { /* silent */ }
-    };
-    check();
-    const t = setInterval(check, 60000);
-    const onVis = () => { if (!document.hidden) check(); };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', check);
-    return () => { alive = false; clearInterval(t);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', check); };
-  }, []);
-
-  function startAppUpdate() {
-    if (window.RollSyncApp
-      && typeof window.RollSyncApp.checkForUpdates === 'function') {
-      window.RollSyncApp.checkForUpdates();
-    } else if (appUpdate?.downloadUrl) {
-      window.location.href = appUpdate.downloadUrl;
-    }
-  }
 
   async function install() {
     if (!promptEvent) return;
@@ -157,26 +102,6 @@ export default function InstallPrompt() {
 
   return (
     <>
-      {appUpdate && (
-        <div className="no-print" role="status" style={{
-          position: 'fixed', left: 12, right: 12, bottom: 86, zIndex: 1200,
-          display: 'flex', alignItems: 'center', gap: 12,
-          background: '#0c2239', color: '#fff', borderRadius: 14,
-          padding: '14px 16px', boxShadow: '0 10px 30px rgba(0,0,0,.35)',
-          maxWidth: 520, margin: '0 auto',
-        }}>
-          <span style={{ flex: 1 }}>
-            <strong>Update available</strong>
-            <br />
-            <span style={{ opacity: .85, fontSize: 13 }}>
-              RollSync v{appUpdate.versionName} is downloading automatically…
-            </span>
-          </span>
-          <button type="button" className="btn small" onClick={startAppUpdate}>Update</button>
-          <button type="button" className="btn small ghost" style={{ color: '#fff' }}
-            onClick={() => setAppUpdate(null)} aria-label="Later">✕</button>
-        </div>
-      )}
       {offline && (
         <div className="pwa-banner pwa-offline no-print" role="alert">
           <span><strong>No internet connection.</strong> RollSync data comes from the live server — internet is required for attendance, sign-in and reports. This message will disappear when the connection returns.</span>
