@@ -2286,3 +2286,39 @@ a{text-underline-offset:2px}
 .sidebar :focus-visible,.hero :focus-visible,.public-hero :focus-visible,.dl-hero :focus-visible,.login-wrap :focus-visible,.bottom-nav :focus-visible{outline-color:#5FC3E0}
 .pill.done{background:#DFF7EC;color:#0B5C3A}
 .pill.bad{background:#FDE8E9;color:#9E1B14}
+
+/* ==================================================================
+   FULL RESPONSIVE (owner 2026-12-24: "Responsive bnao full") —
+   audit 320/360/390/430/480/600/740x360/768/900/1024/1100/1280/1440
+   public + download + login + Admin (23 sections) + Teacher:
+   horizontal overflow was already 0 everywhere; fixes below are the
+   real defects found — long URL text clipped instead of wrapping,
+   download feature cards squeezed on tablet, small tap targets on
+   public/footer links, and safety rails for every width.
+   ================================================================== */
+*,*::before,*::after{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:clip}
+img,video,canvas,svg{max-width:100%}
+p,li,td,th,a,strong,b,span,.muted,.card,.stat,.dl-feature,.dl-device,.dl-faq{overflow-wrap:anywhere}
+h1,h2,h3{overflow-wrap:break-word}
+input,select,textarea{max-width:100%}
+.modal,.dialog,.help-modal{max-width:min(94vw,720px);max-height:92dvh;overflow-y:auto}
+@media (max-width:1080px){
+  .dl-features{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dl-feature{padding:26px 22px 22px}
+  .dl-feature h3{font-size:19px}
+  .dl-feature p{font-size:15px}
+}
+@media (max-width:680px){
+  .dl-features,.dl-faqs{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){
+  .btn,.seg button,.tabs button,.settings-tabs button{min-height:44px}
+  .table-wrap,.rc-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  td,th{overflow-wrap:anywhere}
+}
+.public-nav a,.public-footer a,.dl-footer a{display:inline-flex;align-items:center;min-height:40px}
+@media (max-height:500px) and (orientation:landscape){
+  .login-wrap{align-items:flex-start;overflow-y:auto}
+  .dl-hero-inner{padding-top:28px;padding-bottom:36px}
+}
