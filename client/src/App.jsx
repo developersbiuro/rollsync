@@ -617,6 +617,7 @@ export default function App() {
     const tab = tabIn === 'news' && session.type === 'student' ? 'announcements'
       : tabIn === 'news' && session.type === 'teacher' ? 'notifications' : tabIn;
     setNav({ tab, preset });
+    if (tab === 'profile') setProfileTab(null);
     setDrawer(false);
     window.scrollTo({ top: 0 });
     /* Keep the URL shareable/back-button friendly (hash only —
@@ -655,8 +656,19 @@ export default function App() {
     && !(session.type === 'student' && i.tab === 'notifications'));
   const profileGroups = [...new Set(profileExtraItems.map((i) => i.group || 'More'))];
   const allProfileTabs = [...profileContentTabs, ...profileGroups.map((g) => [`group:${g}`, g])];
-  const activeProfileTab = allProfileTabs.some(([id]) => id === profileTab) ? profileTab : profileContentTabs[0][0];
-  const activeProfileGroup = activeProfileTab.startsWith('group:') ? activeProfileTab.slice(6) : null;
+  /* Owner 2026-12-24 23:48: tab press krne pr alag page open ho
+     jese MALAC app me — profileTab null = Profile menu list page;
+     a tab id = that section's own page (title + back to list). */
+  const activeProfileTab = allProfileTabs.some(([id]) => id === profileTab) ? profileTab : null;
+  const activeProfileGroup = activeProfileTab && activeProfileTab.startsWith('group:') ? activeProfileTab.slice(6) : null;
+  const activeProfileLabel = (allProfileTabs.find(([id]) => id === activeProfileTab) || [])[1] || '';
+  const profileTabIcon = (id, label) => ({
+    details: 'idCard', edit: 'sliders', notifications: 'bell', 'qr-card': 'qr',
+    assignments: 'book', semesters: 'calendar', leave: 'file',
+    password: 'key', 'password-mfa': 'key',
+  }[id] || (/academic/i.test(label) ? 'cap' : /attendance/i.test(label) ? 'check'
+    : /report|communication/i.test(label) ? 'chart' : /people/i.test(label) ? 'users'
+    : /system|account/i.test(label) ? 'sliders' : 'list'));
 
   function submitSearch(e) {
     e.preventDefault();
@@ -770,8 +782,13 @@ export default function App() {
         )}
 
         <div className="page">
-          {nav.tab === 'profile' && (
-            <div className="card profile-options-card">
+          {/* Owner 2026-12-24 23:47-23:49: Profile MALAC app
+              jaisi — identity header, phir vertical list card
+              (icon circle + label + chevron rows); row press =
+              alag page, back = wapas list. No pill buttons. */}
+          <div className={`profile-layout ${nav.tab === 'profile' ? 'is-profile' : ''}`}>
+          {nav.tab === 'profile' && !activeProfileTab && (
+            <div className="profile-menu">
               <div className="profile-identity">
                 <span className="profile-avatar">{initials(who.name)}</span>
                 <span className="profile-identity-meta">
@@ -779,17 +796,35 @@ export default function App() {
                   <span>{roleLabel}</span>
                 </span>
               </div>
-              <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+              <nav className="card profile-menu-card" aria-label="Profile sections">
                 {allProfileTabs.map(([id, label]) => (
-                  <button key={id} type="button" role="tab"
-                    aria-selected={activeProfileTab === id}
-                    className={`profile-tab ${activeProfileTab === id ? 'active' : ''}`}
-                    onClick={() => setProfileTab(id)}>
-                    {label}
+                  <button key={id} type="button" className="profile-menu-row"
+                    onClick={() => { setProfileTab(id); window.scrollTo({ top: 0 }); }}>
+                    <span className="profile-menu-ic">{I[profileTabIcon(id, label)](18)}</span>
+                    <span className="profile-menu-label">{label}</span>
+                    <span className="profile-menu-chev" aria-hidden="true">›</span>
                   </button>
                 ))}
-              </div>
-              {activeProfileGroup && (
+                <button type="button" className="profile-menu-row danger" onClick={logout}>
+                  <span className="profile-menu-ic">{I.logout(18)}</span>
+                  <span className="profile-menu-label">Logout</span>
+                  <span className="profile-menu-chev" aria-hidden="true">›</span>
+                </button>
+              </nav>
+            </div>
+          )}
+          {nav.tab === 'profile' && activeProfileTab && (
+            <div className="profile-subpage-head">
+              <button type="button" className="profile-back-btn"
+                onClick={() => { setProfileTab(null); window.scrollTo({ top: 0 }); }}>
+                <span aria-hidden="true">‹</span> Profile
+              </button>
+              <h2>{activeProfileLabel}</h2>
+            </div>
+          )}
+          <div className="profile-panel" hidden={nav.tab === 'profile' && !activeProfileTab}>
+          {nav.tab === 'profile' && activeProfileGroup && (
+            <div className="card profile-group-card">
                 <div className="profile-options">
                   {profileExtraItems.filter((i) => (i.group || 'More') === activeProfileGroup).map((i) => (
                     <button key={i.id} type="button" className="profile-option"
@@ -800,29 +835,23 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-              )}
             </div>
           )}
           <Suspense fallback={<div className="card">Loading…</div>}>
           {session.type === 'teacher' && (
             <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
-              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab} />
+              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab || 'details'} />
           )}
           {session.type === 'admin' && (
             <AdminPortal data={data} refresh={refresh} admin={session.admin}
-              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab} />
+              tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab || 'details'} />
           )}
           {session.type === 'student' && (
-            <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} profileSection={activeProfileTab} />
+            <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} profileSection={activeProfileTab || 'details'} />
           )}
           </Suspense>
-          {nav.tab === 'profile' && (
-            <div className="card profile-logout-card">
-              <button type="button" className="btn danger profile-logout-btn" onClick={logout}>
-                {I.logout(18)} Logout
-              </button>
-            </div>
-          )}
+          </div>
+          </div>
           <AppVersionLine />
         </div>
       </div>

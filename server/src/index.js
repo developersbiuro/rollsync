@@ -13514,11 +13514,12 @@ app.post('/api/disputes/:id/decision', ah(async (req, res) => {
    records reference the student's id and keep their own snapshots,
    so a profile edit never rewrites the past. */
 app.put('/api/students/:id', ah(async (req, res) => {
-  /* Owner 2026-12-12: "teacher b edit kr sake" — a teacher edits
-     students in his assigned classes (audit-logged like admin edits);
-     deactivate/reactivate stays Super Admin/HOD only, so a teacher
-     edit that tries to flip `active` is refused. */
-  if (!requireStaff(req, res)) return;
+  /* Owner 2026-12-24: "Admin/hod student register kre to edit b kr
+     sake" — student edit is Admin/HOD only (same office that
+     registers students). Teachers view rosters; a teacher edit is
+     refused 403 server-side. Audit-logged; GC Roll can be added
+     later here; device binding + attendance history untouched. */
+  if (!requireAdmin(req, res)) return;
   const st = studentById(req.params.id);
   if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
   const b = req.body || {};
