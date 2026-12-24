@@ -281,6 +281,7 @@ export default function App() {
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifs, setNotifs] = useState([]);
   const [query, setQuery] = useState('');
+  const [profileTab, setProfileTab] = useState(null);
   const [loginNotice, setLoginNotice] = useState('');
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
@@ -757,16 +758,46 @@ export default function App() {
             <StudentPortal student={session.student} tab={nav.tab} goTo={goTo} />
           )}
           </Suspense>
-          {nav.tab === 'profile' && (
+          {nav.tab === 'profile' && (() => {
+            /* Owner 2026-12-24 22:55: Profile MALAC jaisi bane,
+               profile me tab ho — identity header + tabs inside
+               Profile. Sirf wo options jo bottom tabs me NAHI
+               hain; tab wale duplicate nahi. */
+            const bottomTabs = {
+              admin: ['dashboard', 'students', 'teachers', 'profile'],
+              teacher: ['dashboard', 'lectures', 'timetable', 'classes', 'profile'],
+              student: ['dashboard', 'digital-checkin', 'timetable', 'announcements', 'profile'],
+            }[session.type] || ['profile'];
+            const extra = items.filter((i) => !bottomTabs.includes(i.tab));
+            const groups = [...new Set(extra.map((i) => i.group || 'More'))];
+            const activeGroup = groups.includes(profileTab) ? profileTab : groups[0];
+            return (
             <>
             <div className="card profile-options-card">
-              <h3>More Options</h3>
+              <div className="profile-identity">
+                <span className="profile-avatar">{initials(who.name)}</span>
+                <span className="profile-identity-meta">
+                  <b>{who.name}</b>
+                  <span>{roleLabel}</span>
+                </span>
+              </div>
+              <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+                {groups.map((g) => (
+                  <button key={g} type="button" role="tab"
+                    aria-selected={activeGroup === g}
+                    className={`profile-tab ${activeGroup === g ? 'active' : ''}`}
+                    onClick={() => setProfileTab(g)}>
+                    {g}
+                  </button>
+                ))}
+              </div>
               <div className="profile-options">
-                {items.filter((i) => i.tab !== 'profile').map((i) => (
+                {extra.filter((i) => (i.group || 'More') === activeGroup).map((i) => (
                   <button key={i.id} type="button" className="profile-option"
                     onClick={() => goTo(i.tab, i.kind ? { kind: i.kind } : null)}>
                     <span className="profile-option-ic">{I[i.icon] ? I[i.icon](20) : null}</span>
-                    <span>{i.label}</span>
+                    <span className="profile-option-label">{i.label}</span>
+                    <span className="profile-option-chev" aria-hidden="true">›</span>
                   </button>
                 ))}
               </div>
@@ -777,7 +808,8 @@ export default function App() {
               </button>
             </div>
             </>
-          )}
+            );
+          })()}
           <AppVersionLine />
         </div>
       </div>
