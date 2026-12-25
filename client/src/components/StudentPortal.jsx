@@ -147,7 +147,7 @@ function StudentMySubjects({ student }) {
       {rows === null && <p className="muted">Loading…</p>}
       {rows !== null && rows.length === 0 && <p className="muted">No subjects yet.</p>}
       {rows !== null && rows.length > 0 && (
-        <div className="tbl-wrap">
+        <div className="tbl-wrap subj-tbl">
           <table>
             <thead><tr><th>Subject</th><th>Code</th><th>Type</th><th>Teacher</th><th>Group</th></tr></thead>
             <tbody>
@@ -185,11 +185,11 @@ function StudentAcademics() {
         <h3>My Subjects</h3>
         {data.subjects.length === 0 && <p className="muted">No subjects have been published for your class yet.</p>}
         {data.subjects.length > 0 && (
-          <div className="tbl-wrap"><table>
+          <div className="tbl-wrap subj-tbl"><table>
             <thead><tr><th>Subject</th><th>Type</th><th>Credit Hours</th><th>Teacher</th><th>Lectures Done</th><th>Progress</th></tr></thead>
             <tbody>{data.subjects.map((x) => (
               <tr key={x.subjectId || x.subject}>
-                <td data-label="Subject"><b>{x.subjectCode ? `${x.subjectCode} — ` : ''}{x.subject}</b>{x.warning ? <><br /><span className="muted">{x.warning}</span></> : null}</td>
+                <td data-label="Subject"><b>{x.subjectCode ? `${x.subjectCode} — ` : ''}{x.subject}</b>{x.warning ? <span className="lec-sub">{x.warning}</span> : null}</td>
                 <td data-label="Type">{x.subjectType}</td>
                 <td data-label="Credit Hours">{x.creditHours ?? '—'}</td>
                 <td data-label="Teacher">{x.teachers.length ? x.teachers.join(', ') : <span className="muted">No teacher yet</span>}</td>
@@ -630,10 +630,10 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
           <Suspense fallback={null}><StudentExamSlips compact goTo={goTo} /></Suspense>
           <div className="card">
             <h3>Subject by Subject Attendance</h3>
-            <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Attended</th><th>%</th></tr></thead>
+            <div className="tbl-wrap subj-tbl"><table><thead><tr><th>Subject</th><th>Attended</th><th>%</th></tr></thead>
               <tbody>{sum.subjects.map((s) => (
-                <tr key={s.name}><td>{s.name}</td><td>{s.attended != null ? s.attended : s.present + (s.late || 0)}/{s.total}</td>
-                  <td><span className={`chip ${s.percentage < threshold ? 'warn' : 'present'}`}>{s.percentage}%</span></td></tr>))}
+                <tr key={s.name}><td data-label="Subject"><b>{s.name}</b></td><td data-label="Attended">{s.attended != null ? s.attended : s.present + (s.late || 0)}/{s.total}</td>
+                  <td data-label="Attendance"><span className={`chip ${s.percentage < threshold ? 'warn' : 'present'}`}>{s.percentage}%</span></td></tr>))}
               </tbody></table></div>
           </div>
         </div>
@@ -720,10 +720,10 @@ export default function StudentPortal({ student, tab = 'dashboard', goTo, profil
           </div>
           <div className="card">
             <h3>Subject by Subject Attendance</h3>
-            <div className="tbl-wrap"><table><thead><tr><th>Subject</th><th>Held</th><th>Present</th><th>Late</th><th>Absent</th><th>Leave</th><th>%</th></tr></thead>
+            <div className="tbl-wrap subj-tbl"><table><thead><tr><th>Subject</th><th>Held</th><th>Present</th><th>Late</th><th>Absent</th><th>Leave</th><th>%</th></tr></thead>
               <tbody>{attSum.subjects.map((s) => (
-                <tr key={s.name}><td>{s.name}</td><td>{s.total}</td><td>{s.present}</td><td>{s.late || 0}</td><td>{s.absent || 0}</td><td>{s.leave || 0}</td>
-                  <td><span className={`chip ${s.percentage < threshold ? 'warn' : 'present'}`}>{s.percentage}%</span></td></tr>))}
+                <tr key={s.name}><td data-label="Subject"><b>{s.name}</b></td><td data-label="Held">{s.total}</td><td data-label="Present">{s.present}</td><td data-label="Late">{s.late || 0}</td><td data-label="Absent">{s.absent || 0}</td><td data-label="Leave">{s.leave || 0}</td>
+                  <td data-label="Attendance"><span className={`chip ${s.percentage < threshold ? 'warn' : 'present'}`}>{s.percentage}%</span></td></tr>))}
               </tbody></table></div>
           </div>
           <Calendar history={attSum.history} />

@@ -805,7 +805,7 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
         </div>
       ))}
       {teacher && lecSummary && (
-        <p className="lec-counts"><b>Today {lecSummary.today}</b> · Upcoming {lecSummary.upcoming} · Open now {lecSummary.openSessions} · Completed {lecSummary.completed} · Cancelled {lecSummary.cancelled} · Waiting requests {lecSummary.pendingRequests}</p>
+        <p className="lec-counts"><span><b>Today {lecSummary.today}</b></span><span>Upcoming {lecSummary.upcoming}</span><span>Open now {lecSummary.openSessions}</span><span>Completed {lecSummary.completed}</span><span>Cancelled {lecSummary.cancelled}</span><span>Waiting requests {lecSummary.pendingRequests}</span></p>
       )}
       {filterDraft && (
         <div className="filter-drawer-wrap" role="dialog" aria-modal="true" aria-label="Lecture filters">
@@ -852,19 +852,19 @@ function LifecycleLectures({ teacher = null, data = null, admin = null }) {
       )}
       {rows === null ? <p className="muted">Loading…</p> : grouped.map((g) => (
         <div key={`${g.date}|${g.shift}`} style={{ marginTop: 14 }}>
-          <h4 style={{ margin: '0 0 6px' }}>{g.shift ? `${g.shift} — ` : ''}{g.date}</h4>
-          <div className="tbl-wrap">
+          <h4 className="lec-group-head">{g.shift ? `${g.shift} — ` : ''}{g.date}</h4>
+          <div className="tbl-wrap lec-tbl">
             <table><thead><tr><th>Lecture</th><th>Time</th><th>Subject</th><th>Class</th><th>Room</th>{isAdmin && !isHod && <th>Teacher</th>}<th>Marked</th><th>Status</th><th></th></tr></thead>
               <tbody>{g.lectures.map((l, i) => (
-                <tr key={l.id}>
-                  <td data-label="Lecture"><b>{ordinal(i + 1)}</b>{periodOf(l) ? <><br /><span className="muted">Period {periodOf(l)}</span></> : null}</td>
-                  <td data-label="Time">{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</td>
-                  <td data-label="Subject">{subjectLabel(l)}{l.kind === 'makeup' ? <><br /><span className="chip leave">Makeup</span></> : l.timetableId ? <><br /><span className="muted">Timetable</span></> : <><br /><span className="muted">One-time</span></>}</td>
-                  <td data-label="Class" title={l.department}>{departmentShort(l.department)}<br /><span className="muted">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></td>
-                  <td data-label="Room">{l.room || '—'}</td>
-                  {isAdmin && !isHod && <td data-label="Teacher">{l.teacherName}</td>}
-                  <td data-label="Marked">{l.marked}/{l.total}</td>
-                  <td data-label="Status"><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <><br /><span className="muted">{l.cancelReason}</span></> : null}</td>
+                <tr key={l.id} className={`lec-row lec-${String(l.status||'').toLowerCase()}`}>
+                  <td data-label="Lecture"><span className="lec-val"><b>{ordinal(i + 1)}</b>{periodOf(l) ? <span className="lec-sub">Period {periodOf(l)}</span> : null}</span></td>
+                  <td data-label="Time"><span className="lec-val">{l.startTime ? `${l.startTime}–${l.endTime}` : '—'}</span></td>
+                  <td data-label="Subject"><span className="lec-val lec-subject">{subjectLabel(l)}{l.kind === 'makeup' ? <span className="lec-sub"><span className="chip leave">Makeup</span></span> : <span className="lec-sub">{l.timetableId ? 'Timetable' : 'One-time'}</span>}</span></td>
+                  <td data-label="Class" title={l.department}><span className="lec-val">{departmentShort(l.department)}<span className="lec-sub">{[l.programme, l.session, l.semester ? `${l.semester} Sem` : '', l.groupName ? `Group ${l.groupName}` : ''].filter(Boolean).join(' · ')}</span></span></td>
+                  <td data-label="Room"><span className="lec-val">{l.room || '—'}</span></td>
+                  {isAdmin && !isHod && <td data-label="Teacher"><span className="lec-val">{l.teacherName}</span></td>}
+                  <td data-label="Marked"><span className="lec-val">{l.marked}/{l.total}</span></td>
+                  <td data-label="Status"><span className="lec-val"><span className={`chip ${chipFor(l.status)}`}>{l.status}</span>{l.status === 'Cancelled' && l.cancelReason ? <span className="lec-sub">{l.cancelReason}</span> : null}</span></td>
                   <td className="lec-actions">
                     {l.status === 'Scheduled' && <button className="btn green lec-open-btn" style={{ minHeight: 44, fontWeight: 800 }} onClick={() => act(l, 'open')}>Open Lecture</button>}
                     {(l.status === 'Scheduled' || l.status === 'Closed' || l.status === 'Cancelled') && <> <button className="btn small" onClick={() => makeupLecture(l)}>Makeup</button></>}

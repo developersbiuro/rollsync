@@ -2605,3 +2605,106 @@ html[data-theme="dark"] .filter-drawer-head,html[data-theme="dark"] .filter-draw
 }
 .profile-menu-heading{padding:14px 16px 6px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#0A6E8C}
 html[data-theme="dark"] .profile-menu-heading{color:#5FC3E0}
+
+/* Owner 2026-12-25 screenshot: My Lectures mobile card was messy —
+   "Timetable" split mid-word because each cell fragment became its
+   own flex item. Values now sit in one .lec-val block; the card is
+   a clean label/value list with paired action buttons. */
+.lec-group-head{margin:0 0 8px;font-size:15px}
+.lec-val{min-width:0}
+.lec-sub{display:block;font-size:12.5px;color:#5B7186;margin-top:2px}
+html[data-theme="dark"] .lec-sub{color:#A9BDD0}
+@media (max-width:640px){
+  .lec-head{flex-wrap:nowrap}
+  .lec-head h3{font-size:20px;white-space:nowrap}
+  .lec-head .help-btn{margin-left:6px;padding:6px 10px;min-height:36px;font-size:13px}
+  .lec-filter-btn{min-height:40px;padding:8px 14px}
+  .lec-counts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+  .lec-counts span{background:#EDF3F8;border:1px solid #D7E2EE;border-radius:999px;padding:4px 10px;font-size:12.5px;white-space:nowrap}
+  html[data-theme="dark"] .lec-counts span{background:#16324D;border-color:#24435F}
+  .lec-tbl table:not(.tt-grid) tr{padding:6px 14px 14px;border-radius:14px;margin-bottom:12px}
+  .lec-tbl table:not(.tt-grid) td[data-label]{align-items:flex-start;padding:8px 0;border-bottom:1px solid #E3EBF3}
+  html[data-theme="dark"] .lec-tbl table:not(.tt-grid) td[data-label]{border-bottom-color:#24435F}
+  .lec-tbl table:not(.tt-grid) td[data-label]::before{padding-top:2px;letter-spacing:.02em;text-transform:uppercase;font-size:11px}
+  .lec-val{flex:1 1 auto;text-align:right;overflow-wrap:break-word;word-break:normal;line-height:1.4}
+  .lec-subject{font-weight:600}
+  .lec-tbl table:not(.tt-grid) td.lec-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 0}
+  .lec-actions .btn{flex:1 1 calc(50% - 4px);width:auto;min-height:46px;font-size:14.5px;margin:0}
+  .lec-actions .lec-open-btn{flex:1 1 100%}
+}
+
+/* Premium mobile lecture card: subject is the title, meta as clean
+   two-column tiles, status accent edge. Desktop table unchanged. */
+@media (max-width:640px){
+  .lec-tbl table:not(.tt-grid) tr{
+    display:grid;grid-template-columns:1fr 1fr;column-gap:16px;row-gap:2px;
+    padding:16px;border-radius:16px;border-left:4px solid #0A6E8C;
+    box-shadow:0 2px 10px rgba(12,34,57,.07);
+  }
+  .lec-tbl tr.lec-open{border-left-color:#159B79}
+  .lec-tbl tr.lec-closed{border-left-color:#8AA3B8}
+  .lec-tbl tr.lec-cancelled{border-left-color:#D64545}
+  .lec-tbl table:not(.tt-grid) td[data-label]{
+    flex-direction:column;align-items:flex-start;gap:1px;
+    padding:7px 0;border-bottom:0;min-width:0;
+  }
+  .lec-tbl .lec-val{text-align:left;font-weight:600;font-size:15px}
+  .lec-tbl td[data-label="Subject"]{grid-column:1/-1;order:1;padding-top:0}
+  .lec-tbl td[data-label="Subject"]::before{color:#0A6E8C;opacity:1}
+  .lec-tbl .lec-subject{font-size:17px;font-weight:800;line-height:1.3;color:#0C2239}
+  html[data-theme="dark"] .lec-tbl .lec-subject{color:#E6EEF6}
+  .lec-tbl td[data-label="Class"]{grid-column:1/-1;order:2;padding-top:0;padding-bottom:9px;border-bottom:1px solid #E3EBF3}
+  html[data-theme="dark"] .lec-tbl td[data-label="Class"]{border-bottom-color:#24435F}
+  
+  .lec-tbl td[data-label="Class"] .lec-val{font-weight:500;color:#476076;font-size:13.5px}
+  html[data-theme="dark"] .lec-tbl td[data-label="Class"] .lec-val{color:#A9BDD0}
+  .lec-tbl td[data-label="Class"] .lec-sub{display:inline;margin:0}
+  .lec-tbl td[data-label="Class"] .lec-sub::before{content:" · "}
+  .lec-tbl td[data-label="Lecture"]{order:3}
+  .lec-tbl td[data-label="Time"]{order:4}
+  .lec-tbl td[data-label="Room"]{order:5}
+  .lec-tbl td[data-label="Marked"]{order:6}
+  .lec-tbl td[data-label="Teacher"]{order:7}
+  .lec-tbl td[data-label="Status"]{order:8}
+  .lec-tbl td.lec-actions{grid-column:1/-1;order:9;padding-top:12px}
+  .lec-group-head{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.01em}
+}
+@media (max-width:640px){
+  .lec-head .help-btn{font-size:0;width:40px;height:40px;padding:0;border-radius:50%}
+  .lec-head .help-btn::after{content:"?";font-size:16px;font-weight:800}
+  .lec-tbl table:not(.tt-grid) tr{background:#fff}
+  html[data-theme="dark"] .lec-tbl table:not(.tt-grid) tr{background:#10263D}
+}
+
+/* Dark contrast: lecture card labels/details readable on navy. */
+html[data-theme="dark"] .lec-tbl td[data-label]::before{color:#8FD3EA;opacity:1}
+html[data-theme="dark"] .lec-tbl td[data-label="Subject"]::before{color:#5FC3E0}
+html[data-theme="dark"] .lec-sub{color:#B9CBDC}
+html[data-theme="dark"] .lec-group-head{color:#E6EEF6}
+html[data-theme="dark"] .lec-counts span{color:#D7E2EE}
+html[data-theme="dark"] .lec-head .help-btn,html[data-theme="dark"] .lec-filter-btn{color:#E6EEF6}
+
+/* Student cards: labelled, compact, clean (same language as
+   teacher lecture cards). */
+.stu-lbl{display:block;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#0A6E8C}
+html[data-theme="dark"] .stu-lbl{color:#5FC3E0}
+.stu-lec-card{align-items:flex-start;gap:12px}
+.stu-lec-main{min-width:0;flex:1}
+.stu-lec-main>b{font-size:16px;line-height:1.3}
+.stu-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin:8px 0 4px}
+.stu-meta span{font-size:13.5px;font-weight:600;min-width:0;overflow-wrap:break-word}
+.stu-meta i{display:block;font-style:normal;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;opacity:.65}
+@media (max-width:640px){
+  .subj-tbl table:not(.tt-grid) tr{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;padding:14px 16px;border-radius:16px;border-left:4px solid #0A6E8C;box-shadow:0 2px 10px rgba(12,34,57,.07);background:#fff;margin-bottom:12px}
+  html[data-theme="dark"] .subj-tbl table:not(.tt-grid) tr{background:#10263D}
+  .subj-tbl table:not(.tt-grid) td[data-label]{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 0;border-bottom:0;min-width:0;text-align:left;font-weight:600;font-size:14.5px;overflow-wrap:break-word}
+  .subj-tbl table:not(.tt-grid) td[data-label]::before{font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.65}
+  html[data-theme="dark"] .subj-tbl td[data-label]::before{color:#8FD3EA;opacity:1}
+  .subj-tbl td[data-label="Subject"]{grid-column:1/-1;padding-top:0;padding-bottom:8px;border-bottom:1px solid #E3EBF3}
+  html[data-theme="dark"] .subj-tbl td[data-label="Subject"]{border-bottom-color:#24435F}
+  .subj-tbl td[data-label="Subject"]::before{color:#0A6E8C;opacity:1}
+  html[data-theme="dark"] .subj-tbl td[data-label="Subject"]::before{color:#5FC3E0}
+  .subj-tbl td[data-label="Subject"] b{font-size:16.5px;line-height:1.3}
+  .stu-lec-card{flex-direction:column}
+  .stu-lec-card .btn{width:100%;min-height:46px}
+}

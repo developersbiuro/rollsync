@@ -383,10 +383,16 @@ export function StudentDigitalCheckIn({ children = null, onScanQr = null, scanOp
         {lectures === null && <p className="muted">Loading open lectures…</p>}
         {lectures && lectures.length === 0 && <p className="muted">No lecture is open right now. When your teacher starts the lecture, it will appear here.</p>}
         {(lectures || []).map((l) => (
-          <div className="roster-item" key={l.sessionId}>
-            <div>
-              <b>{l.subject}</b><br />
-              <span className="muted">{[l.date, l.teacherName, l.startTime, l.room ? `Room ${l.room}` : ''].filter(Boolean).join(' · ')}</span>
+          <div className="roster-item stu-lec-card" key={l.sessionId}>
+            <div className="stu-lec-main">
+              <span className="stu-lbl">Subject</span>
+              <b>{l.subject}</b>
+              <div className="stu-meta">
+                {l.teacherName && <span><i>Teacher</i>{l.teacherName}</span>}
+                {l.date && <span><i>Date</i>{l.date}</span>}
+                {l.startTime && <span><i>Time</i>{l.startTime}</span>}
+                {l.room && <span><i>Room</i>{l.room}</span>}
+              </div>
               <br /><span className="muted">{l.geofenceConfigured
                 ? `Lecture location ready (${l.centreSourceLabel || l.centreSource}, ${radiusBadge(l)}${l.centreAccuracyM != null ? `, centre accuracy ${l.centreAccuracyM} m` : ''}) — tap Check In.`
                 : 'Waiting for your teacher to set the class location. You can scan the QR on the teacher\'s screen instead, or tap Request Review.'}</span>

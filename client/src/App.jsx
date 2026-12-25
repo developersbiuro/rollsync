@@ -62,6 +62,7 @@ function ThemeToggle({ floating = false }) {
     document.documentElement.dataset.theme = next;
     document.documentElement.style.colorScheme = next;
     try { localStorage.setItem('rollsync-theme', next); } catch {}
+    try { document.cookie = `rollsync-theme=${next}; path=/; max-age=31536000; SameSite=Lax`; } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', next === 'dark' ? '#081827' : '#0C2239');
     setTheme(next);
