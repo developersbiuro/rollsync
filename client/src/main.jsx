@@ -27,6 +27,29 @@ try {
     }
     const apple = document.querySelector('link[rel="apple-touch-icon"]');
     if (apple) apple.href = `/icons/icon-${role}-180.png?v=14`;
+  } else {
+    /* General favicon auto-detects the BROWSER scheme (owner
+       2026-12-25: "dark or light theme browser auto detect ho kr
+       website favicon change ho") — dark browser = white R,
+       light browser = navy R, live on scheme change. Deliberately
+       NOT tied to the in-app theme: a saved light site theme in a
+       dark Chrome left the navy R invisible on the dark tab strip.
+       Role pages keep their role favicon (coloured bg, visible
+       on both tab strips). */
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyFavicon = () => {
+      const variant = mq.matches ? 'dark' : 'light';
+      document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((l) => l.remove());
+      for (const size of [32, 48]) {
+        const l = document.createElement('link');
+        l.rel = 'icon'; l.type = 'image/png'; l.sizes = `${size}x${size}`;
+        l.href = `/favicon-v16-${variant}-${size}.png`;
+        document.head.appendChild(l);
+      }
+    };
+    applyFavicon();
+    if (mq.addEventListener) mq.addEventListener('change', applyFavicon);
+    else if (mq.addListener) mq.addListener(applyFavicon);
   }
 } catch { /* favicon is cosmetic */ }
 

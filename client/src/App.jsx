@@ -66,20 +66,10 @@ function ThemeToggle({ floating = false }) {
     window.addEventListener('rollsync-theme-changed', onTheme);
     return () => window.removeEventListener('rollsync-theme-changed', onTheme);
   }, []);
-  /* Theme favicon v16 (owner 2026-12-25): transparent mark —
-     dark theme = white R/teal, light = navy R/teal (role pages
-     keep their role favicon in light, main.jsx chose it). */
-  useEffect(() => {
-    document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((l) => {
-      if (!l.dataset.lightHref) l.dataset.lightHref = l.href;
-      if (theme === 'dark') {
-        const size = (l.sizes && l.sizes.value) || '32x32';
-        l.href = `/favicon-v16-dark-${size.split('x')[0]}.png`;
-      } else {
-        l.href = l.dataset.lightHref;
-      }
-    });
-  }, [theme]);
+  /* Favicon is NOT swapped here: it auto-detects the browser
+     scheme in main.jsx (owner 2026-12-25). Swapping it with the
+     in-app theme left the navy R invisible in dark Chrome when
+     the saved site theme was light. */
   const toggle = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     applyThemePreference(next);

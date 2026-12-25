@@ -28,8 +28,9 @@
     <link rel="icon" type="image/png" sizes="48x48" media="(prefers-color-scheme: light)" href="/favicon-v16-light-48.png" />
     <link rel="icon" type="image/png" sizes="32x32" media="(prefers-color-scheme: dark)" href="/favicon-v16-dark-32.png" />
     <link rel="icon" type="image/png" sizes="48x48" media="(prefers-color-scheme: dark)" href="/favicon-v16-dark-48.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-v16-light-32.png" />
-    <link rel="shortcut icon" href="/favicon.ico?v=16" />
+    <!-- No unconditional/shortcut icon: it outranked the media
+         links in dark Chrome. main.jsx installs the browser-
+         scheme variant and follows live scheme changes. -->
     <link rel="preconnect" href="https://g4a1j0psga1djb3b.public.blob.vercel-storage.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
