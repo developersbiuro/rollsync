@@ -1654,14 +1654,14 @@ export function Register({ data, refresh, role = 'teacher', preset = null, teach
             <option value="inactive">Inactive</option>
           </select></div>
       </div>
-      <div className="tbl-wrap">
-      <table><thead><tr><th>Student</th><th>College Roll</th><th>GC Roll</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Group</th><th>Status</th><th>Action</th></tr></thead>
+      <div className="tbl-wrap adm-stu-tbl">
+      <table><thead><tr><th>Student</th><th>College Roll</th><th>GC Roll</th><th>Department</th><th>Program</th><th>Semester</th><th>Session</th><th>Shift</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>{shownStudents.map((s) => (
           <tr key={s.id} style={s.active === false ? { opacity: 0.65 } : {}}>
-            <td><StudentAvatar student={s} /><b>{s.name}</b><br /><span className="muted">{formatPkPhone(s.phone)}</span></td>
-            <td>{s.collegeRoll}</td><td>{s.gcRoll || '—'}</td><td title={s.department}>{departmentShort(s.department)}</td><td>{s.program || DEFAULT_PROGRAM}</td><td>{s.semester || '7th'}</td><td>{s.session}</td><td>{s.shift}</td><td>{s.groupName || '—'}</td>
-            <td>{s.active === false ? <span className="chip absent">Inactive</span> : <span className="chip present">Active</span>}</td>
-            <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <td data-label="Student"><span className="adm-stu-head"><StudentAvatar student={s} /><span className="adm-stu-name"><b>{s.name}</b><span className="muted">Phone: {formatPkPhone(s.phone) || '—'}</span></span></span></td>
+            <td data-label="College Roll">{s.collegeRoll}</td><td data-label="GC Roll">{s.gcRoll || '—'}</td><td data-label="Department" title={s.department}>{departmentShort(s.department)}</td><td data-label="Program">{s.program || DEFAULT_PROGRAM}</td><td data-label="Semester">{s.semester || '7th'}</td><td data-label="Session">{s.session}</td><td data-label="Shift">{s.shift}</td>
+            <td data-label="Status">{s.active === false ? <span className="chip absent">Inactive</span> : <span className="chip present">Active</span>}</td>
+            <td data-label="Action"><span className="adm-stu-actions">
               {s.active !== false && <ResetCodeButton student={s} />}
               <button type="button" className="btn small" onClick={() => setEditing(editing && editing.id === s.id ? null : s)}>Edit</button>
               <button type="button" className="btn small red" onClick={() => { setDeleting(s); setDeleteReason(''); setDeleteConfirmName(''); }}>Delete</button>

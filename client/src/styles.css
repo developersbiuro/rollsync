@@ -2708,3 +2708,27 @@ html[data-theme="dark"] .stu-lbl{color:#5FC3E0}
   .stu-lec-card{flex-direction:column}
   .stu-lec-card .btn{width:100%;min-height:46px}
 }
+
+/* Owner 2026-12-25: Admin Students mobile card — labelled, compact.
+   Har value ke upar chhota label, 2-column tiles, Student header
+   full-width, actions pair grid. Desktop table unchanged. */
+.adm-stu-head{display:inline-flex;align-items:center;gap:10px;min-width:0}
+.adm-stu-name{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.adm-stu-name .muted{font-size:13px}
+.adm-stu-actions{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:640px){
+  .adm-stu-tbl table:not(.tt-grid) tr{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;padding:14px 16px;border-radius:16px;border-left:4px solid #0A6E8C;box-shadow:0 2px 10px rgba(12,34,57,.07);background:#fff;margin-bottom:12px}
+  html[data-theme="dark"] .adm-stu-tbl table:not(.tt-grid) tr{background:#10263D}
+  .adm-stu-tbl table:not(.tt-grid) td[data-label]{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 0;border-bottom:0;min-width:0;text-align:left;font-weight:600;font-size:14.5px;overflow-wrap:break-word}
+  .adm-stu-tbl table:not(.tt-grid) td[data-label]::before{font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.65}
+  html[data-theme="dark"] .adm-stu-tbl td[data-label]::before{color:#8FD3EA;opacity:1}
+  .adm-stu-tbl td[data-label="Student"]{grid-column:1/-1;padding-top:0;padding-bottom:10px;border-bottom:1px solid #E3EBF3}
+  html[data-theme="dark"] .adm-stu-tbl td[data-label="Student"]{border-bottom-color:#24435F}
+  .adm-stu-tbl td[data-label="Student"]::before{color:#0A6E8C;opacity:1}
+  html[data-theme="dark"] .adm-stu-tbl td[data-label="Student"]::before{color:#5FC3E0}
+  .adm-stu-tbl td[data-label="Student"] b{font-size:16.5px;line-height:1.3}
+  .adm-stu-tbl td[data-label="Action"]{grid-column:1/-1;padding-top:10px;border-top:1px solid #E3EBF3}
+  html[data-theme="dark"] .adm-stu-tbl td[data-label="Action"]{border-top-color:#24435F}
+  .adm-stu-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+  .adm-stu-actions .btn{width:100%;min-height:44px;justify-content:center}
+}
