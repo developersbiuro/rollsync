@@ -9,7 +9,7 @@ import { PWA_MANIFEST, serviceWorkerSource } from './pwa.js';
 import { PWA_ICONS } from './pwaIcons.js';
 import { ROLLSYNC_APK_BASE64 } from './apkAsset.js';
 import { FAVICONS } from './faviconIcons.js';
-import { FAVICON_V15 } from './faviconV15.js';
+import { FAVICON_V16 } from './faviconV16.js';
 import { ROLE_ICONS } from './roleIcons.js';
 
 /* APK base64 lives in .txt parts read via fs (not JS modules) so
@@ -54,12 +54,12 @@ function rollsyncPwa() {
       emit('favicon-v14-16.png', Buffer.from(FAVICONS.png16, 'base64'));
       emit('favicon-v14-32.png', Buffer.from(FAVICONS.png32, 'base64'));
       emit('favicon-v14-48.png', Buffer.from(FAVICONS.png48, 'base64'));
-      /* Favicon v15 (owner 2026-12-25): transparent mark, light/dark
+      /* Favicon v16 (owner 2026-12-25): transparent BIG mark, light/dark
          browser variants — clearly visible on both, no white square. */
       for (const theme of ['light', 'dark'])
         for (const size of [16, 32, 48])
-          emit(`favicon-v15-${theme}-${size}.png`, Buffer.from(FAVICON_V15[`${theme}${size}`], 'base64'));
-      emit('favicon.ico', Buffer.from(FAVICON_V15.ico, 'base64'));
+          emit(`favicon-v16-${theme}-${size}.png`, Buffer.from(FAVICON_V16[`${theme}${size}`], 'base64'));
+      emit('favicon.ico', Buffer.from(FAVICON_V16.ico, 'base64'));
       /* Role favicons: Cap-ok final RS (owner 2026-12-24). main.jsx swaps
          them in on /admin, /teacher and /download with ?v=14. */
       for (const role of ['admin', 'teacher', 'student']) {
