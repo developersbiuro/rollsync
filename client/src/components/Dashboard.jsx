@@ -141,14 +141,14 @@ export function ClockCard() {
   return (
     <div className="clockcard flex flex-col justify-center rounded-2xl border border-[#D8E1EA] border-t-4 border-t-[#8FB8D8] bg-white p-5 text-left">
       <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF3F9] text-[#0A6E8C]">{I.calendar(22)}</span>
+        <span className="dash-clock-ic flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF3F9] text-[#0A6E8C]">{I.calendar(22)}</span>
         <div>
-          <div className="text-[15px] font-extrabold text-[#0C2239]">Today, {weekday}</div>
-          <div className="text-sm text-[#476076]">{dateLine}</div>
+          <div className="dash-clock-day text-[15px] font-extrabold text-[#0C2239]">Today, {weekday}</div>
+          <div className="dash-clock-date text-sm text-[#476076]">{dateLine}</div>
         </div>
       </div>
-      <div className="mt-3.5 text-[37px] font-extrabold leading-none tracking-wide text-[#0C2239]">{time}</div>
-      <div className="mt-2 flex items-center gap-2 text-[13px] font-semibold text-[#476076]"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> College Time</div>
+      <div className="dash-clock-time mt-3.5 text-[37px] font-extrabold leading-none tracking-wide text-[#0C2239]">{time}</div>
+      <div className="dash-clock-lbl mt-2 flex items-center gap-2 text-[13px] font-semibold text-[#476076]"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> College Time</div>
     </div>
   );
 }
@@ -175,10 +175,10 @@ export function StatCard({ color, icon, label, value, delta }) {
   const headline = /attendance|rate/i.test(label || '');
   return (
     <div className={`statcard flex min-w-0 items-center gap-3.5 rounded-2xl border border-[#D8E1EA] border-l-[5px] p-4 sm:p-[18px] ${tone}`}>
-      <span className="flex h-10 w-10 shrink-0 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-white/70 ring-1 ring-black/5 sm:h-[54px] sm:w-[54px]">{icon}</span>
+      <span className="statcard-ic flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/70 ring-1 ring-black/5 sm:h-[54px] sm:w-[54px]">{icon}</span>
       <div className="min-w-0">
-        <div className="text-[13px] font-bold leading-snug text-[#476076]">{label}</div>
-        <div className={`flex flex-wrap items-baseline gap-2 font-extrabold leading-tight text-[#0C2239] ${headline ? 'text-[28px] sm:text-[34px]' : 'text-[24px] sm:text-[27px]'}`}>
+        <div className="statcard-label text-[13px] font-bold leading-snug text-[#476076]">{label}</div>
+        <div className={`statcard-value flex flex-wrap items-baseline gap-2 font-extrabold leading-tight text-[#0C2239] ${headline ? 'text-[23px] sm:text-[34px]' : 'text-[22px] sm:text-[27px]'}`}>
           {value}
           {delta ? <span className={`text-[13px] font-extrabold ${delta.down ? 'text-[#D64550]' : 'text-[#1FA97A]'}`}>{delta.text}</span> : null}
         </div>

@@ -2732,3 +2732,67 @@ html[data-theme="dark"] .stu-lbl{color:#5FC3E0}
   .adm-stu-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
   .adm-stu-actions .btn{width:100%;min-height:44px;justify-content:center}
 }
+
+/* Owner 2026-12-25 (screenshot): dark dashboard text invisible —
+   Dashboard.jsx cards use Tailwind arbitrary hex (text-[#0C2239],
+   bg-[#EEF4F9]) which the dark overrides never mapped, and
+   .statcard was missing from the dark surface list. Every
+   dashboard card surface + text now has a dark pair (WCAG AA:
+   #E6EEF6/#A9BDD0/#5FC3E0 on #10263D). */
+html[data-theme="dark"] .statcard{background:#10263D!important;background-image:none;border-color:#24435F;color:#E6EEF6}
+html[data-theme="dark"] .statcard-label{color:#A9BDD0!important}
+html[data-theme="dark"] .statcard-value{color:#FFFFFF!important}
+html[data-theme="dark"] .statcard-ic{background:#16324F!important;color:#5FC3E0!important;box-shadow:none}
+html[data-theme="dark"] .dash-clock-day,html[data-theme="dark"] .dash-clock-time{color:#FFFFFF!important}
+html[data-theme="dark"] .dash-clock-date,html[data-theme="dark"] .dash-clock-lbl{color:#A9BDD0!important}
+html[data-theme="dark"] .dash-clock-ic{background:#16324F!important;color:#5FC3E0!important}
+html[data-theme="dark"] .qa-panel{background:#10263D!important;border:1px solid #24435F;color:#E6EEF6}
+html[data-theme="dark"] .qa-panel h3{color:#FFFFFF!important}
+html[data-theme="dark"] .qa-tile{background:#16324F!important;color:#E6EEF6!important}
+html[data-theme="dark"] .qa-tile:hover{background:#1D3F60!important;color:#FFFFFF!important}
+html[data-theme="dark"] .qa-tile span:first-child{color:#5FC3E0!important}
+html[data-theme="dark"] .dash-card{color:#E6EEF6}
+html[data-theme="dark"] .dash-card h3{color:#FFFFFF}
+html[data-theme="dark"] .dash-ic,html[data-theme="dark"] .dash-ic.gold{color:#5FC3E0}
+html[data-theme="dark"] .link-btn{color:#5FC3E0}
+html[data-theme="dark"] .act-text{color:#E6EEF6}
+html[data-theme="dark"] .chart text{fill:#A9BDD0}
+html[data-theme="dark"] .chart line{stroke:#24435F}
+html[data-theme="dark"] .chart circle{fill:#10263D}
+html[data-theme="dark"] .news-latest-item{color:#E6EEF6;border-bottom-color:#24435F}
+html[data-theme="dark"] .news-latest-title{color:#E6EEF6}
+html[data-theme="dark"] .tt-stat{background:#10263D;border-color:#24435F;color:#E6EEF6}
+html[data-theme="dark"] .tt-stat-n{color:#FFFFFF}
+html[data-theme="dark"] .tt-stat-l{color:#A9BDD0}
+/* Teacher class/subject + all labelled mobile cards: values and
+   labels readable in dark (explicit, not inherited). */
+html[data-theme="dark"] td[data-label]{color:#E6EEF6}
+html[data-theme="dark"] td[data-label]::before{color:#8FD3EA;opacity:1}
+html[data-theme="dark"] .lec-tbl .lec-val,html[data-theme="dark"] .subj-tbl td b,html[data-theme="dark"] .adm-stu-tbl td b{color:#FFFFFF}
+html[data-theme="dark"] .stu-meta span{color:#E6EEF6}
+html[data-theme="dark"] .stu-meta i{color:#8FD3EA;opacity:1}
+html[data-theme="dark"] .stu-lec-main>b{color:#FFFFFF}
+/* Full-app dark QA (owner 2026-12-25): map every Tailwind arbitrary
+   hex + palette utility used in the app to a dark pair, so no
+   screen keeps navy text on navy or a light card in dark mode.
+   Light theme untouched. ID-card/print stay light (no utilities). */
+html[data-theme="dark"] .text-\[\#0C2239\],html[data-theme="dark"] .text-\[\#0D233B\],html[data-theme="dark"] .text-\[\#0d233b\]{color:#FFFFFF!important}
+html[data-theme="dark"] .text-\[\#476076\]{color:#A9BDD0!important}
+html[data-theme="dark"] .text-\[\#0A6E8C\]{color:#5FC3E0!important}
+html[data-theme="dark"] .text-\[\#274B73\]{color:#A9C6DE!important}
+html[data-theme="dark"] .text-\[\#177245\],html[data-theme="dark"] .text-\[\#1FA97A\]{color:#7FE3B5!important}
+html[data-theme="dark"] .text-\[\#B3261E\],html[data-theme="dark"] .text-\[\#D64550\]{color:#FFB4A8!important}
+html[data-theme="dark"] .bg-\[\#EAF3F9\],html[data-theme="dark"] .bg-\[\#EEF4F9\],html[data-theme="dark"] .bg-\[\#F2FBF6\],html[data-theme="dark"] .bg-\[\#FFF6F6\]{background-color:#16324F!important}
+html[data-theme="dark"] .border-\[\#D8E1EA\],html[data-theme="dark"] .border-\[\#C9D6E2\]{border-color:#33536B!important}
+html[data-theme="dark"] .text-slate-600{color:#B9CBDC!important}
+html[data-theme="dark"] .text-slate-300{color:#8AA3B8!important}
+html[data-theme="dark"] .border-slate-100{border-color:#24435F!important}
+html[data-theme="dark"] .bg-red-50{background-color:#4A1D1D!important}
+html[data-theme="dark"] .text-red-600,html[data-theme="dark"] .text-red-700,html[data-theme="dark"] .text-red-300{color:#FFB4A8!important}
+html[data-theme="dark"] .border-red-100{border-color:#7A3434!important}
+html[data-theme="dark"] .bg-amber-50{background-color:#453A12!important}
+html[data-theme="dark"] .text-amber-800,html[data-theme="dark"] .text-amber-900{color:#F5D67A!important}
+html[data-theme="dark"] .border-amber-300{border-color:#8A6D1F!important}
+html[data-theme="dark"] .bg-emerald-50{background-color:#0E3B2A!important}
+html[data-theme="dark"] .text-emerald-700{color:#7FE3B5!important}
+html[data-theme="dark"] .bg-slate-300{background-color:#33536B!important}
