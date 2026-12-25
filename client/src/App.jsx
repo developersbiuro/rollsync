@@ -39,7 +39,6 @@ import { I } from './components/Dashboard.jsx';
 import { ROLLSYNC_LOGO_SIDEBAR } from './assets/rollsyncLogoSidebar.js';
 import { ROLLSYNC_LOGO_HORIZONTAL } from './assets/rollsyncLogoSide.js';
 import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from './assets/rollsyncLogoSideDark.js';
-import { FAVICON_DARK } from './assets/themeFavicons.js';
 import { COLLEGE_BUILDING } from './assets/collegeBuilding.js';
 
 const KEY = 'qattend_session';
@@ -67,12 +66,18 @@ function ThemeToggle({ floating = false }) {
     window.addEventListener('rollsync-theme-changed', onTheme);
     return () => window.removeEventListener('rollsync-theme-changed', onTheme);
   }, []);
-  /* Theme favicon: dark theme = supplied 1_1_dark; light restores
-     the role/default favicon main.jsx chose. */
+  /* Theme favicon v15 (owner 2026-12-25): transparent mark —
+     dark theme = white R/teal, light = navy R/teal (role pages
+     keep their role favicon in light, main.jsx chose it). */
   useEffect(() => {
     document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((l) => {
       if (!l.dataset.lightHref) l.dataset.lightHref = l.href;
-      l.href = theme === 'dark' ? FAVICON_DARK : l.dataset.lightHref;
+      if (theme === 'dark') {
+        const size = (l.sizes && l.sizes.value) || '32x32';
+        l.href = `/favicon-v15-dark-${size.split('x')[0]}.png`;
+      } else {
+        l.href = l.dataset.lightHref;
+      }
     });
   }, [theme]);
   const toggle = () => {
