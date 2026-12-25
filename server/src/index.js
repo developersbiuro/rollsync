@@ -1630,7 +1630,7 @@ async function requireAuth(req, res, next) {
      password before the portal opens. */
   if ((sess.role === 'teacher' || sess.role === 'admin' || sess.role === 'student') && record.mustChangePassword === true) {
     const p = String(req.originalUrl || req.url || '').split('?')[0];
-    const exempt = /\/(?:auth\/change-password|auth\/logout|auth\/me|bootstrap)\/?$/.test(p);
+    const exempt = /\/(?:auth\/change-password|auth\/logout|auth\/me|auth\/theme|bootstrap)\/?$/.test(p);
     if (!exempt) {
       return res.status(403).json({ ok: false, error: 'Password change required', mustChangePassword: true });
     }
@@ -2854,9 +2854,23 @@ app.get('/api/auth/me', (req, res) => {
     const { password: _pw, passwordResetOtp: _otp, passwordReset: _pr, passwordResetToken: _prt, ...safe } = a.record;
     payload.teacher = safe;
   } else payload.student = safeStudent(a.record);
+  payload.themePreference = a.record.themePreference === 'dark' ? 'dark' : a.record.themePreference === 'light' ? 'light' : null;
   if (req.authVia === 'cookie') payload.csrfToken = cookieAuth.ensureCsrfCookie(req, res, sessions.SESSION_TTL_MS);
   res.json(payload);
 });
+
+/* Theme preference lives on the account record (owner 2026-12-25:
+   refresh in the app WebView kept reverting to light — WebView
+   localStorage/cookies do not reliably survive). The client saves
+   here on toggle and re-applies from /api/auth/me on every load. */
+app.put('/api/auth/theme', ah(async (req, res) => {
+  const theme = req.body && req.body.theme;
+  if (theme !== 'dark' && theme !== 'light') return res.status(400).json({ ok: false, error: 'Theme must be dark or light.' });
+  req.actor.record.themePreference = theme;
+  store.persist();
+  await store.saveNow();
+  res.json({ ok: true, themePreference: theme });
+}));
 
 /* Self-service password change (Teacher / Super Admin / Student).
    The caller must prove the CURRENT password; the new one is stored

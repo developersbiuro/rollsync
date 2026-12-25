@@ -47,8 +47,26 @@ const KEY = 'qattend_session';
 /* Light / dark theme (owner 2026-12-24: "light or dark theme b
    bnao") — choice persists in localStorage; first visit follows
    the device. index.html applies it before first paint. */
+/* Apply + persist a theme everywhere: DOM, localStorage, cookie,
+   and notify every mounted toggle. Server profile is the durable
+   copy (WebView storage can vanish on refresh — owner 2026-12-25). */
+function applyThemePreference(next) {
+  if (next !== 'dark' && next !== 'light') return;
+  document.documentElement.dataset.theme = next;
+  document.documentElement.style.colorScheme = next;
+  try { localStorage.setItem('rollsync-theme', next); } catch {}
+  try { document.cookie = `rollsync-theme=${next}; path=/; max-age=31536000; SameSite=Lax`; } catch {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', next === 'dark' ? '#081827' : '#0C2239');
+  try { window.dispatchEvent(new CustomEvent('rollsync-theme-changed', { detail: { theme: next } })); } catch {}
+}
 function ThemeToggle({ floating = false }) {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  useEffect(() => {
+    const onTheme = (e) => { if (e.detail && (e.detail.theme === 'dark' || e.detail.theme === 'light')) setTheme(e.detail.theme); };
+    window.addEventListener('rollsync-theme-changed', onTheme);
+    return () => window.removeEventListener('rollsync-theme-changed', onTheme);
+  }, []);
   /* Theme favicon: dark theme = supplied 1_1_dark; light restores
      the role/default favicon main.jsx chose. */
   useEffect(() => {
@@ -59,13 +77,19 @@ function ThemeToggle({ floating = false }) {
   }, [theme]);
   const toggle = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    document.documentElement.style.colorScheme = next;
-    try { localStorage.setItem('rollsync-theme', next); } catch {}
-    try { document.cookie = `rollsync-theme=${next}; path=/; max-age=31536000; SameSite=Lax`; } catch {}
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', next === 'dark' ? '#081827' : '#0C2239');
+    applyThemePreference(next);
     setTheme(next);
+    /* Durable copy on the account profile + stored session, so a
+       WebView refresh that loses localStorage/cookies still
+       restores this exact choice from the server. */
+    try {
+      const sess = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (sess && sess.type && sess[sess.type]) {
+        sess[sess.type] = { ...sess[sess.type], themePreference: next };
+        localStorage.setItem(KEY, JSON.stringify(sess));
+        api.put('/api/auth/theme', { theme: next }).catch(() => {});
+      }
+    } catch {}
   };
   return (
     <button type="button" className={`theme-toggle no-print${floating ? ' theme-toggle-floating' : ''}`}
@@ -269,6 +293,33 @@ export default function App() {
   /* Perf: reload renders instantly from the persisted bootstrap
      cache; the refresh below revalidates in the background. */
   useEffect(() => { if (session) registerPushToken(); }, [session]);
+  /* Theme restore from the account profile on EVERY load (owner
+     2026-12-25: app refresh reverted to light). Stored session
+     applies instantly; /api/auth/me then confirms the server copy
+     — including in the installed app, where session restore above
+     is skipped. */
+  const themeCheckedFor = useRef('');
+  useEffect(() => {
+    if (!session || !session.type) return;
+    const rec = session[session.type] || {};
+    if (rec.themePreference === 'dark' || rec.themePreference === 'light') applyThemePreference(rec.themePreference);
+    const id = `${session.type}:${rec.loginId || rec.teacherId || rec.collegeRoll || rec.id || ''}`;
+    if (themeCheckedFor.current === id) return;
+    themeCheckedFor.current = id;
+    api.get('/api/auth/me').then((me) => {
+      const t = me && (me.themePreference || (me[me.type] && me[me.type].themePreference));
+      if (t === 'dark' || t === 'light') {
+        applyThemePreference(t);
+        try {
+          const sess = JSON.parse(localStorage.getItem(KEY) || 'null');
+          if (sess && sess.type === me.type && sess[sess.type]) {
+            sess[sess.type] = { ...sess[sess.type], themePreference: t };
+            localStorage.setItem(KEY, JSON.stringify(sess));
+          }
+        } catch {}
+      }
+    }).catch(() => {});
+  }, [session]);
   const [data, setData] = useState(() => api.peek('/api/bootstrap') || { students: [], teachers: [], subjects: [] });
   const [nav, setNav] = useState({ tab: 'dashboard', preset: null });
   const [drawer, setDrawer] = useState(false);
