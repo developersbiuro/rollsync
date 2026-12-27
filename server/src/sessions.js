@@ -50,7 +50,8 @@ const crypto = require('crypto');
    so nobody is logged out by the change. */
 const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (absolute, all roles)
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (absolute, web)
+const APP_SESSION_TTL_MS = 5 * 365 * 24 * 60 * 60 * 1000; // installed app: login rahe unless logout (owner 2026-12-27)
 
 /* Student sessions additionally expire after 7 days WITHOUT ACTIVITY
    (DP-5): the session document's lastSeenAt is touched on use (at most
@@ -91,9 +92,13 @@ const memoryBackend = {
     const s = memory.get(token);
     if (s) memory.set(token, { ...s, lastSeenAt });
   },
+  async update(token, fields) {
+    const s = memory.get(token);
+    if (s) memory.set(token, { ...s, ...fields });
+  },
   async listForUser(role, actorId) {
     return [...memory.entries()].filter(([, x]) => x.role === role && x.id === actorId)
-      .map(([token, x]) => ({ token, role: x.role, id: x.id, name: x.name, createdAt: x.createdAt, lastSeenAt: x.lastSeenAt || x.createdAt, expiresAt: x.expiresAt }));
+      .map(([token, x]) => ({ token, role: x.role, id: x.id, name: x.name, client: x.client || 'web', createdAt: x.createdAt, lastSeenAt: x.lastSeenAt || x.createdAt, expiresAt: x.expiresAt }));
   },
   async clear() { memory.clear(); },
   async prune(nowMs) {
@@ -116,6 +121,7 @@ function bindMongo(mongoose) {
     actorId: { type: String, index: true },
     role: String,
     name: String,
+    client: String,
     createdAt: Date,
     lastSeenAt: Date,
     expiresAt: Date,
@@ -132,6 +138,7 @@ const mongoBackend = {
       actorId: sess.id,
       role: sess.role,
       name: sess.name,
+      client: sess.client || 'web',
       createdAt: new Date(sess.createdAt),
       lastSeenAt: new Date(sess.lastSeenAt || sess.createdAt),
       expiresAt: new Date(sess.expiresAt),
@@ -145,6 +152,7 @@ const mongoBackend = {
       role: d.role,
       id: d.actorId,
       name: d.name,
+      client: d.client || 'web',
       createdAt: new Date(d.createdAt).toISOString(),
       lastSeenAt: new Date(d.lastSeenAt || d.createdAt).toISOString(),
       expiresAt: new Date(d.expiresAt).toISOString(),
@@ -159,9 +167,15 @@ const mongoBackend = {
   async touch(token, lastSeenAt) {
     await SessionModel.updateOne({ _id: token }, { $set: { lastSeenAt: new Date(lastSeenAt) } });
   },
+  async update(token, fields) {
+    const set = { ...fields };
+    if (set.expiresAt) set.expiresAt = new Date(set.expiresAt);
+    if (set.lastSeenAt) set.lastSeenAt = new Date(set.lastSeenAt);
+    await SessionModel.updateOne({ _id: token }, { $set: set });
+  },
   async listForUser(role, actorId) {
     const docs = await SessionModel.find({ role, actorId }).lean();
-    return docs.map((d) => ({ token: d._id, role: d.role, id: d.actorId, name: d.name,
+    return docs.map((d) => ({ token: d._id, role: d.role, id: d.actorId, name: d.name, client: d.client || 'web',
       createdAt: new Date(d.createdAt).toISOString(),
       lastSeenAt: new Date(d.lastSeenAt || d.createdAt).toISOString(),
       expiresAt: new Date(d.expiresAt).toISOString() }));
@@ -212,14 +226,15 @@ async function run(op, ...args) {
    callers await this, so by the time a login response is sent the
    token is durable in the sessions collection and any instance can
    validate it. Returns the canonical session object. */
-async function create({ role, id, name }) {
+async function create({ role, id, name, client }) {
   const now = Date.now();
+  const isApp = client === 'app';
   const sess = {
     token: crypto.randomBytes(32).toString('hex'),
-    role, id, name,
+    role, id, name, client: isApp ? 'app' : 'web',
     createdAt: new Date(now).toISOString(),
     lastSeenAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
+    expiresAt: new Date(now + (isApp ? APP_SESSION_TTL_MS : SESSION_TTL_MS)).toISOString(),
   };
   /* Only the hash reaches storage. */
   await run('create', { ...sess, token: hashToken(sess.token) });
@@ -236,7 +251,7 @@ async function create({ role, id, name }) {
    NOT the in-memory main document, whose copy may be arbitrarily
    stale). Returns the canonical session, or null when the token is
    unknown or expired (expired sessions are removed lazily). */
-async function get(token) {
+async function get(token, opts = {}) {
   if (!token || typeof token !== 'string') return null;
   const hashed = hashToken(token);
   const storedKey = hashed;
@@ -247,6 +262,16 @@ async function get(token) {
   let sess = await run('get', hashed);
   if (!sess) return null;
   sess = { ...sess, token };
+  /* Installed-app session (owner 2026-12-27 "login rahe unless
+     logout"): no idle expiry, long absolute TTL. Existing app
+     sessions issued before this rule are upgraded in place on
+     first app request, so nobody must log in again to get it.
+     Logout / password change / deactivation still revoke. */
+  if (opts.appClient && sess.client !== 'app') {
+    sess.client = 'app';
+    sess.expiresAt = new Date(Date.now() + APP_SESSION_TTL_MS).toISOString();
+    try { await run('update', storedKey, { client: 'app', expiresAt: sess.expiresAt }); } catch { /* best-effort */ }
+  }
   if (new Date(sess.expiresAt).getTime() <= Date.now()) {
     await run('remove', storedKey);
     return null;
@@ -256,7 +281,8 @@ async function get(token) {
      much absolute TTL remains. Activity is recorded via a best-effort
      touch, throttled per role so the common path stays one read;
      backends without touch (test fakes) simply skip it. */
-  const idleLimit = sess.role === 'student' ? STUDENT_IDLE_MS
+  const idleLimit = sess.client === 'app' ? null
+    : sess.role === 'student' ? STUDENT_IDLE_MS
     : (sess.role === 'admin' || sess.role === 'teacher') ? STAFF_IDLE_MS : null;
   if (idleLimit) {
     const touchAfter = sess.role === 'student' ? TOUCH_AFTER_MS : STAFF_TOUCH_AFTER_MS;
@@ -294,6 +320,7 @@ const listForUser = (role, actorId) => run('listForUser', role, actorId);
 
 module.exports = {
   SESSION_TTL_MS,
+  APP_SESSION_TTL_MS,
   STUDENT_IDLE_MS,
   STAFF_IDLE_MS,
   bindMongo,

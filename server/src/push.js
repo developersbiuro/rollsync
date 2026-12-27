@@ -68,14 +68,14 @@ async function sendPush(tokens, { title, body, data } = {}) {
         body: JSON.stringify({ message: {
           token,
           notification: { title, body },
-          data: Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v ?? '')])),
-          android: { priority: 'high', notification: { channel_id: 'rollsync_alerts' } },
+          data: Object.fromEntries(Object.entries({ title, body, ...(data || {}) }).map(([k, v]) => [k, String(v ?? '')])),
+          android: { priority: 'high', ttl: '86400s', notification: { channel_id: 'rollsync_alerts', visibility: 'PUBLIC', notification_priority: 'PRIORITY_HIGH', default_sound: true, default_vibrate_timings: true } },
         } }),
       });
       if (res.ok) { sent += 1; continue; }
       const text = await res.text().catch(() => '');
       if (/UNREGISTERED|INVALID_ARGUMENT|registration-token-not-registered/i.test(text)) dead.push(token);
-      else console.error(`[RollSync] fcm send failed (${res.status})`);
+      else { console.error(`[RollSync] fcm send failed (${res.status}): ${text.slice(0, 300)}`); return { sent, dead, error: `FCM ${res.status}` }; }
     } catch (err) { console.error(`[RollSync] push failed: ${err.message}`); }
   }
   return { sent, dead };

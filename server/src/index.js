@@ -1428,9 +1428,11 @@ function requireExportAccess(req, res) {
    handlers turn the null into a 500, so a login either yields a token
    that is durable in the real sessions store or fails loudly — never
    a phantom token stranded in one instance's memory. */
-async function issueSession(role, id, name) {
+async function issueSession(req, role, id, name) {
   try {
-    const sess = await sessions.create({ role, id, name });
+    const kind = cookieAuth.appKind(req);
+    const client = ['student', 'teacher', 'admin', 'staff'].includes(kind) ? 'app' : 'web';
+    const sess = await sessions.create({ role, id, name, client });
     return sess.token;
   } catch (err) {
     console.error(`[RollSync] could not create session (${err.message}).`);
@@ -1557,7 +1559,7 @@ async function requireAuth(req, res, next) {
   let sess = null;
   if (token) {
     try {
-      sess = await sessions.get(token);
+      sess = await sessions.get(token, { appClient: ['student', 'teacher', 'admin', 'staff'].includes(cookieAuth.appKind(req)) });
     } catch (err) {
       /* The session STORE failed (e.g. Mongo unreachable while
          MONGO_URI is set). That is a server problem, not a bad token:
@@ -1783,13 +1785,14 @@ function notifyStudent(student, payload) {
    close/reopen spam or a location-update retry never floods them;
    a genuine reopen after that window notifies again. */
 const LECTURE_OPEN_DEDUPE_MS = 15 * 60 * 1000;
-function notifyLectureOpen(lecture, { reopened = false } = {}) {
+async function notifyLectureOpen(lecture, { reopened = false } = {}) {
   if (!lecture) return 0;
   const time = lecture.startTime && lecture.endTime ? ` (${lecture.startTime}–${lecture.endTime})` : '';
   const title = reopened ? 'Lecture open again — tap Check In' : 'Lecture open — tap Check In';
   const message = `${lecture.subject} lecture is open${lecture.teacherName ? ` by ${lecture.teacherName}` : ''}${time}${lecture.room ? ` in Room ${lecture.room}` : ''}. Open RollSync and tap Check In inside the classroom.`;
   const cutoff = Date.now() - LECTURE_OPEN_DEDUPE_MS;
   let notified = 0;
+  const pushes = [];
   for (const st of (db().students || [])) {
     if (st.active === false || !stats.sameScope(lecture, st)) continue;
     const recent = notificationsList().some((n) => n.userId === st.id && n.userRole === 'student'
@@ -1797,12 +1800,13 @@ function notifyLectureOpen(lecture, { reopened = false } = {}) {
       && Date.parse(n.createdAt || '') > cutoff);
     if (recent) continue;
     notify({ userId: st.id, userRole: 'student', type: 'lecture-open', title, message, relatedId: lecture.id });
-    pushToUser(st.id, 'student', {
+    pushes.push(pushToUser(st.id, 'student', {
       title, body: message,
       data: { type: 'lecture-open', lectureId: lecture.id, url: '/#/student/checkin' },
-    });
+    }));
     notified++;
   }
+  await Promise.all(pushes);
   return notified;
 }
 /* The teachers Admin has assigned to this student's class scope —
@@ -2052,7 +2056,7 @@ app.post(['/api/auth/teacher-login', '/api/auth/teacher/login'], async (req, res
      sequential Atlas round trips. The session is still durable
      before the response (awaited), audit stays best-effort. */
   const [token] = await Promise.all([
-    issueSession('teacher', t.teacherId, t.name),
+    issueSession(req, 'teacher', t.teacherId, t.name),
     throttle.success(acctKey),
     auditAuth('login-success', 'teacher', t.teacherId, t.name, 'Teacher signed in'),
   ]);
@@ -2153,7 +2157,7 @@ app.post(['/api/auth/admin-login', '/api/auth/admin/login'], async (req, res) =>
   a.lastLogin = new Date().toISOString();
   store.persist();
   const [token] = await Promise.all([
-    issueSession('admin', a.id, a.name),
+    issueSession(req, 'admin', a.id, a.name),
     throttle.success(acctKey),
     auditAuth('login-success', 'admin', a.id, a.name, `${roleName} signed in`),
   ]);
@@ -2202,7 +2206,7 @@ app.post(['/api/auth/student-login', '/api/auth/student/login'], async (req, res
   if (boundRefusal) return res.status(boundRefusal.status).json(boundRefusal.body);
   maybeRehash(s, 'passwordHash', password);
   const [token] = await Promise.all([
-    issueSession('student', s.id, s.name),
+    issueSession(req, 'student', s.id, s.name),
     throttle.success(acctKey),
     auditAuth('login-success', 'student', roll, s.name, 'Student signed in'),
   ]);
@@ -2259,7 +2263,7 @@ app.post(['/api/auth/student-activate', '/api/auth/student/activate'], async (re
   });
   store.persist();
   await throttle.success(acctKey);
-  const token = await issueSession('student', s.id, s.name);
+  const token = await issueSession(req, 'student', s.id, s.name);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
   return respondWithSession(req, res, { student: safeStudent(s) }, token);
 });
@@ -4920,7 +4924,7 @@ app.post('/api/admin/reset-demo', async (req, res) => {
   // sessions collection — then hands back a fresh token for the same
   // Super Admin so his console keeps working.
   await sessions.clear();
-  const token = await issueSession('admin', adminRecord.id, adminRecord.name);
+  const token = await issueSession(req, 'admin', adminRecord.id, adminRecord.name);
   if (!token) return res.status(500).json(SESSION_CREATE_FAILED);
   // The wiped main document must be durable before the client starts
   // working against the fresh seed (the fresh session is already
@@ -7464,7 +7468,7 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
   /* Owner 2026-12-27: students ko lecture-open notification + push.
      Session creation already notified; dedupe makes this a no-op
      then, and covers digital-attendance-off mode. */
-  notifyLectureOpen(updated);
+  await notifyLectureOpen(updated);
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -7584,7 +7588,7 @@ app.post('/api/lectures/:id/reopen', ah(async (req, res) => {
     lectureId: lecture.id, ...lectureSnapshot(lecture), reason,
   });
   const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: radiusParsed.radiusM });
-  notifyLectureOpen(updated, { reopened: true });
+  await notifyLectureOpen(updated, { reopened: true });
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -8195,7 +8199,7 @@ async function findOrCreateLecture(fields) {
     closedBy: null, closedAt: null, closeSummary: null, cancelReason: null, reopenHistory: [],
   };
   const { lecture, created } = await records.createLecture(doc);
-  if (created) { await backfillLeaveForLecture(lecture); notifyLectureOpen(lecture); }
+  if (created) { await backfillLeaveForLecture(lecture); await notifyLectureOpen(lecture); }
   return lecture;
 }
 
@@ -10604,7 +10608,7 @@ async function daEnsureAutomaticSession(req, lecture, opts = {}) {
       await addAudit({ type: 'digital-attendance-wrong-place-flag', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
         reason: `Wrong-place centre flag (flag only, not blocked) for ${lecture.subject} (${lecture.date}): ${session.wrongPlaceFlag.distanceBand}, compared with ${session.wrongPlaceFlag.comparedCount} centre(s). No coordinates recorded.` });
     const state = daSessionGeofenceState(lecture, session);
-    const notified = notifyLectureOpen({ ...lecture, room: lecture.room || session.room }, { reopened: !!existing });
+    const notified = await notifyLectureOpen({ ...lecture, room: lecture.room || session.room }, { reopened: !!existing });
     if (!state.geofenceConfigured) {
       notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture classroom location pending',
         message: `${lecture.subject} (${lecture.date}) started without a reliable opener location and no classroom-centre fallback is configured — fallback-only QR/manual mode, classroom location not set yet. Ask the teacher (or an Admin/HOD in the room) to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
@@ -10757,7 +10761,7 @@ app.post('/api/digital-attendance/sessions/:id/centre-pairing', ah(async (req, r
   /* Real FCM push to the opener teacher's phone only (app closed
      too). Tap opens the Teacher app at the confirm-location card.
      No pairing code in the push — same-teacher login redeems. */
-  pushToUser(session.teacherId, 'teacher', {
+  await pushToUser(session.teacherId, 'teacher', {
     title: 'Set lecture location from this phone',
     body: `${session.subject} lecture is open on another device. Tap to set its location from this phone.`,
     data: { type: 'centre-pairing', url: '/teacher?setLocation=pending' },
@@ -13009,17 +13013,27 @@ function pushTokensList() {
   if (!Array.isArray(db().pushTokens)) db().pushTokens = [];
   return db().pushTokens;
 }
-function pushToUser(userId, userRole, payload) {
+/* Awaited by callers (owner 2026-12-27 closed-app push nahi aya):
+   fire-and-forget sends die when the serverless invocation freezes
+   after the response. Result is logged (never tokens) so a failed
+   send is visible in Vercel logs instead of silent. */
+async function pushToUser(userId, userRole, payload) {
   const rows = pushTokensList().filter((t) => t.userId === userId && t.userRole === userRole && t.active !== false);
-  if (!rows.length) return;
-  pushLib.sendPush(rows.map((t) => t.token), payload).then(({ dead }) => {
-    if (dead && dead.length) {
-      pushTokensList().forEach((t) => { if (dead.includes(t.token)) t.active = false; });
-      store.persist();
+  if (!rows.length) { console.warn(`[RollSync] push skipped: no device for ${userRole}`); return { sent: 0, skipped: 'no_devices' }; }
+  try {
+    const result = await pushLib.sendPush(rows.map((t) => t.token), payload);
+    if (result.dead && result.dead.length) {
+      pushTokensList().forEach((t) => { if (result.dead.includes(t.token)) t.active = false; });
+      await store.saveNow();
     }
-  }).catch(() => {});
+    console.log(`[RollSync] push ${userRole}: sent=${result.sent || 0} devices=${rows.length}${result.skipped ? ` skipped=${result.skipped}` : ''}${result.error ? ` error=${result.error}` : ''}`);
+    return result;
+  } catch (err) {
+    console.error(`[RollSync] push ${userRole} failed: ${err.message}`);
+    return { sent: 0, error: err.message };
+  }
 }
-app.post('/api/push/register', (req, res) => {
+app.post('/api/push/register', ah(async (req, res) => {
   const token = String((req.body || {}).token || '').trim();
   const appName = ['teacher', 'student', 'admin', 'staff'].includes((req.body || {}).app) ? req.body.app : 'staff';
   if (!token || token.length < 20 || token.length > 4096)
@@ -13034,9 +13048,20 @@ app.post('/api/push/register', (req, res) => {
       active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     if (list.length > 5000) db().pushTokens = list.slice(-5000);
   }
-  store.persist();
-  res.json({ ok: true, pushConfigured: pushLib.pushConfigured() });
-});
+  /* saveNow, not debounced persist: on serverless the invocation
+     freezes after the response and a scheduled write is lost —
+     that is why registered devices kept disappearing (0 devices
+     for the owner admin account, live-checked 2026-12-27). */
+  let saved = await store.saveNow();
+  if (saved && saved.stale) {
+    const list2 = pushTokensList();
+    const ex2 = list2.find((t) => t.token === token);
+    if (ex2) { ex2.userId = req.actor.id; ex2.userRole = req.actor.role; ex2.app = appName; ex2.active = true; ex2.updatedAt = new Date().toISOString(); }
+    else list2.push({ token, userId: req.actor.id, userRole: req.actor.role, app: appName, active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    saved = await store.saveNow();
+  }
+  res.json({ ok: true, pushConfigured: pushLib.pushConfigured(), saved: !saved || saved.ok !== false });
+}));
 /* Push self-check (owner 2026-12-27 "notification nahi aya"):
    signed-in user sees whether server push is configured and how
    many of his own devices are registered, and can send himself a
@@ -13046,23 +13071,23 @@ app.get('/api/push/status', (req, res) => {
   res.json({ ok: true, pushConfigured: pushLib.pushConfigured(), myDevices: mine.length,
     apps: [...new Set(mine.map((t) => t.app || 'staff'))] });
 });
-app.post('/api/push/test', (req, res) => {
+app.post('/api/push/test', ah(async (req, res) => {
   const mine = pushTokensList().filter((t) => t.userId === req.actor.id && t.userRole === req.actor.role && t.active !== false);
   if (!pushLib.pushConfigured()) return res.status(503).json({ ok: false, code: 'PUSH_NOT_CONFIGURED', error: 'Push is not configured on the server yet.' });
   if (!mine.length) return res.status(409).json({ ok: false, code: 'NO_PUSH_DEVICE', error: 'No phone is registered for push on this account yet. Open the RollSync app, sign in, allow notifications, then try again.' });
-  pushToUser(req.actor.id, req.actor.role, {
+  const result = await pushToUser(req.actor.id, req.actor.role, {
     title: 'RollSync test notification',
     body: 'Push notifications are working on this phone.',
     data: { type: 'push-test', url: req.actor.role === 'student' ? '/#/student/checkin' : req.actor.role === 'teacher' ? '/teacher' : '/admin' },
   });
-  res.json({ ok: true, devices: mine.length });
-});
-app.post('/api/push/unregister', (req, res) => {
+  res.json({ ok: true, devices: mine.length, sent: result.sent || 0, ...(result.error ? { pushError: result.error } : {}), ...(result.skipped ? { skipped: result.skipped } : {}) });
+}));
+app.post('/api/push/unregister', ah(async (req, res) => {
   const token = String((req.body || {}).token || '').trim();
   pushTokensList().forEach((t) => { if (t.token === token && t.userId === req.actor.id) t.active = false; });
-  store.persist();
+  await store.saveNow();
   res.json({ ok: true });
-});
+}));
 
 app.post('/api/notifications/:id/read', (req, res) => {
   const n = notificationsList().find((x) => x.id === req.params.id && x.userId === req.actor.id && x.userRole === req.actor.role && notificationVisible(x));
@@ -13117,14 +13142,16 @@ app.post('/api/notifications/announce', ah(async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Announcement expiry must be after its start date.' });
   }
   let sent = 0;
+  const pushes = [];
   if (audience === 'all' || audience === 'teachers') {
     (db().teachers || []).filter((t) => t.active !== false)
-      .forEach((t) => { notify({ userId: t.teacherId, userRole: 'teacher', type: 'admin-announcement', title, message, relatedId: null, visibleFrom, expiresAt }); sent++; });
+      .forEach((t) => { notify({ userId: t.teacherId, userRole: 'teacher', type: 'admin-announcement', title, message, relatedId: null, visibleFrom, expiresAt }); pushes.push(pushToUser(t.teacherId, 'teacher', { title, body: message, data: { type: 'admin-announcement', url: '/teacher' } })); sent++; });
   }
   if (audience === 'all' || audience === 'students') {
     (db().students || []).filter((s) => isActive(s))
-      .forEach((s) => { notify({ userId: s.id, userRole: 'student', type: 'admin-announcement', title, message, relatedId: null, visibleFrom, expiresAt }); sent++; });
+      .forEach((s) => { notify({ userId: s.id, userRole: 'student', type: 'admin-announcement', title, message, relatedId: null, visibleFrom, expiresAt }); pushes.push(pushToUser(s.id, 'student', { title, body: message, data: { type: 'admin-announcement', url: '/#/student/announcements' } })); sent++; });
   }
+  await Promise.all(pushes);
   /* Phase 7 (G-17): announcements are audited like every other
      sensitive write — audience + recipient count (the message text
      itself is not copied into the log). */
@@ -13257,25 +13284,27 @@ function newsFields(b, partial) {
 
 /* Publish alert fan-out, shared by immediate publish and the
    scheduled-publish sweep. Returns the recipient count. */
-function notifyNewsAudience(item) {
+async function notifyNewsAudience(item) {
   const excerpt = item.body.length > 140 ? `${item.body.slice(0, 140)}…` : item.body;
   const payload = { type: 'news', title: item.title, message: `${item.category} — ${excerpt}`, relatedId: item.id };
   let sent = 0;
   /* Owner 2026-12-27: announcement push bhi jay, sirf in-app nahi
      (push test me notification nahi aya — server bhej hi nahi raha tha). */
   const push = { title: item.title, body: payload.message, data: { type: 'news', url: '/#/student/announcements' } };
+  const pushes = [];
   if (item.audience === 'All' || item.audience === 'Students') {
     (db().students || []).filter((s) => isActive(s))
-      .forEach((s) => { notify({ ...payload, userId: s.id, userRole: 'student' }); pushToUser(s.id, 'student', push); sent++; });
+      .forEach((s) => { notify({ ...payload, userId: s.id, userRole: 'student' }); pushes.push(pushToUser(s.id, 'student', push)); sent++; });
   }
   if (item.audience === 'All' || item.audience === 'Teachers' || item.audience === 'Staff') {
     (db().teachers || []).filter((t) => t.active !== false)
-      .forEach((t) => { notify({ ...payload, userId: t.teacherId, userRole: 'teacher' }); pushToUser(t.teacherId, 'teacher', { ...push, data: { type: 'news', url: '/teacher' } }); sent++; });
+      .forEach((t) => { notify({ ...payload, userId: t.teacherId, userRole: 'teacher' }); pushes.push(pushToUser(t.teacherId, 'teacher', { ...push, data: { type: 'news', url: '/teacher' } })); sent++; });
   }
   if (item.audience === 'All' || item.audience === 'Staff') {
     (db().admins || []).filter((a) => a.active !== false && a.id !== item.authorId)
-      .forEach((a) => { notify({ ...payload, userId: a.id, userRole: 'admin' }); pushToUser(a.id, 'admin', { ...push, data: { type: 'news', url: '/admin' } }); sent++; });
+      .forEach((a) => { notify({ ...payload, userId: a.id, userRole: 'admin' }); pushes.push(pushToUser(a.id, 'admin', { ...push, data: { type: 'news', url: '/admin' } })); sent++; });
   }
+  await Promise.all(pushes);
   return sent;
 }
 
@@ -13297,7 +13326,7 @@ async function sweepNews() {
         reason: `News auto-archived after expiry: "${item.title}" (expired ${item.expiresAt})`,
       });
     } else if (!item.archived && item.startsAt && item.notifiedAt === null && newsStarted(item) && !newsExpired(item)) {
-      const sent = notifyNewsAudience(item);
+      const sent = await notifyNewsAudience(item);
       item.notifiedAt = new Date().toISOString();
       item.publishedAt = item.notifiedAt;
       item.updatedAt = item.notifiedAt;
@@ -13354,7 +13383,7 @@ app.post('/api/news', ah(async (req, res) => {
      reach EVERY active student (owner's instruction); internal
      'Teachers'/'Staff' items never alert students, who cannot open
      them. The author is not notified of his own post. */
-  const sent = scheduled ? 0 : notifyNewsAudience(item);
+  const sent = scheduled ? 0 : await notifyNewsAudience(item);
   await addAudit({
     type: 'news-create', ...auditActor(req), count: sent,
     reason: scheduled

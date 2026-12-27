@@ -287,7 +287,17 @@ export default function App() {
   }, []);
   /* Perf: reload renders instantly from the persisted bootstrap
      cache; the refresh below revalidates in the background. */
-  useEffect(() => { if (session) registerPushToken(); }, [session]);
+  useEffect(() => {
+    if (!session) return undefined;
+    registerPushToken();
+    /* Re-register whenever the app comes back to the front: a token
+       issued/rotated while closed, or a registration lost earlier,
+       is healed without needing a fresh login. */
+    const again = () => { if (!document.hidden) registerPushToken(true); };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
+    return () => { document.removeEventListener('visibilitychange', again); window.removeEventListener('focus', again); };
+  }, [session]);
   /* Theme restore from the account profile on EVERY load (owner
      2026-12-25: app refresh reverted to light). Stored session
      applies instantly; /api/auth/me then confirms the server copy

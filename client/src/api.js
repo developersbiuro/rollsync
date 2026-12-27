@@ -451,7 +451,8 @@ export function downloadCsv(filename, rows) {
    Register it against the logged-in actor; retry a few times
    because Firebase may deliver the token after first paint. */
 let pushRegisteredFor = null;
-export function registerPushToken() {
+export function registerPushToken(force = false) {
+  if (force) pushRegisteredFor = null;
   try {
     if (!isAppClient()) return;
     const bridge = window.RollSyncApp;
@@ -466,7 +467,7 @@ export function registerPushToken() {
       if (token && pushRegisteredFor !== token) {
         pushRegisteredFor = token;
         api.post('/api/push/register', { token, app: appKind() }).catch(() => { pushRegisteredFor = null; });
-      } else if (!token && tries < 6) {
+      } else if (!token && tries < 24) {
         setTimeout(attempt, 5000);
       }
     };
