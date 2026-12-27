@@ -534,6 +534,7 @@ export default function App() {
     const t = String(n.type || '');
     if ((t.startsWith('leave') || t === 'attendance-dispute') && session.type !== 'teacher') goTo(session.type === 'student' ? 'leave' : 'leaves');
     else if (t.startsWith('leave') || t === 'attendance-dispute' || t === 'proxy-alert') goTo('lectures');
+    else if ((t === 'lecture-open' || t === 'automatic-attendance') && session.type === 'student') goTo('digital-checkin');
     else if (t === 'lecture-generated') goTo('lectures');
     else if (t === 'centre-pairing') goTo('dashboard');
     else if (t === 'news') goTo(session.type === 'admin' ? 'news' : session.type === 'student' ? 'announcements' : 'notifications');

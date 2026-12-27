@@ -69,7 +69,7 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
 
   /* Enrolled student notified to tap Check In; Admin/HOD alerted. */
   const notifs = await req('GET', '/api/notifications?limit=50', { token: st });
-  assert.ok((notifs.json.notifications || []).some((n) => n.type === 'automatic-attendance' && /tap Check In/i.test(n.title + n.message)),
+  assert.ok((notifs.json.notifications || []).some((n) => n.type === 'lecture-open' && /tap Check In/i.test(n.title + n.message)),
     JSON.stringify(notifs.json).slice(0, 500));
   const adminNotifs = await req('GET', '/api/notifications?limit=50', { token: admin });
   assert.ok((adminNotifs.json.notifications || []).some((n) => n.type === 'geofence-not-configured'));
@@ -121,12 +121,12 @@ test('teacher start creates session + notifies; tap Check In verifies within tea
 
   /* Re-opening does not create a second session or re-notify. */
   const before2 = (await req('GET', '/api/notifications?limit=50', { token: st })).json.notifications
-    .filter((n) => n.type === 'automatic-attendance').length;
+    .filter((n) => n.type === 'lecture-open').length;
   const again = await req('POST', `/api/lectures/${lectureId}/open`, { token: teacher, body: {} });
   assert.equal(again.json.automaticAttendance.alreadyOpen, true);
   assert.equal(again.json.automaticAttendance.session.id, sessionId);
   const after2 = (await req('GET', '/api/notifications?limit=50', { token: st })).json.notifications
-    .filter((n) => n.type === 'automatic-attendance').length;
+    .filter((n) => n.type === 'lecture-open').length;
   assert.equal(after2, before2);
 
   /* One student <-> one bound mobile. */

@@ -13106,6 +13106,26 @@ app.post('/api/push/register', (req, res) => {
   store.persist();
   res.json({ ok: true, pushConfigured: pushLib.pushConfigured() });
 });
+/* Push self-check (owner 2026-12-27 "notification nahi aya"):
+   signed-in user sees whether server push is configured and how
+   many of his own devices are registered, and can send himself a
+   test push. No tokens are ever returned. */
+app.get('/api/push/status', (req, res) => {
+  const mine = pushTokensList().filter((t) => t.userId === req.actor.id && t.userRole === req.actor.role && t.active !== false);
+  res.json({ ok: true, pushConfigured: pushLib.pushConfigured(), myDevices: mine.length,
+    apps: [...new Set(mine.map((t) => t.app || 'staff'))] });
+});
+app.post('/api/push/test', (req, res) => {
+  const mine = pushTokensList().filter((t) => t.userId === req.actor.id && t.userRole === req.actor.role && t.active !== false);
+  if (!pushLib.pushConfigured()) return res.status(503).json({ ok: false, code: 'PUSH_NOT_CONFIGURED', error: 'Push is not configured on the server yet.' });
+  if (!mine.length) return res.status(409).json({ ok: false, code: 'NO_PUSH_DEVICE', error: 'No phone is registered for push on this account yet. Open the RollSync app, sign in, allow notifications, then try again.' });
+  pushToUser(req.actor.id, req.actor.role, {
+    title: 'RollSync test notification',
+    body: 'Push notifications are working on this phone.',
+    data: { type: 'push-test', url: req.actor.role === 'student' ? '/#/student/checkin' : req.actor.role === 'teacher' ? '/teacher' : '/admin' },
+  });
+  res.json({ ok: true, devices: mine.length });
+});
 app.post('/api/push/unregister', (req, res) => {
   const token = String((req.body || {}).token || '').trim();
   pushTokensList().forEach((t) => { if (t.token === token && t.userId === req.actor.id) t.active = false; });
@@ -13310,17 +13330,20 @@ function notifyNewsAudience(item) {
   const excerpt = item.body.length > 140 ? `${item.body.slice(0, 140)}…` : item.body;
   const payload = { type: 'news', title: item.title, message: `${item.category} — ${excerpt}`, relatedId: item.id };
   let sent = 0;
+  /* Owner 2026-12-27: announcement push bhi jay, sirf in-app nahi
+     (push test me notification nahi aya — server bhej hi nahi raha tha). */
+  const push = { title: item.title, body: payload.message, data: { type: 'news', url: '/#/student/announcements' } };
   if (item.audience === 'All' || item.audience === 'Students') {
     (db().students || []).filter((s) => isActive(s))
-      .forEach((s) => { notify({ ...payload, userId: s.id, userRole: 'student' }); sent++; });
+      .forEach((s) => { notify({ ...payload, userId: s.id, userRole: 'student' }); pushToUser(s.id, 'student', push); sent++; });
   }
   if (item.audience === 'All' || item.audience === 'Teachers' || item.audience === 'Staff') {
     (db().teachers || []).filter((t) => t.active !== false)
-      .forEach((t) => { notify({ ...payload, userId: t.teacherId, userRole: 'teacher' }); sent++; });
+      .forEach((t) => { notify({ ...payload, userId: t.teacherId, userRole: 'teacher' }); pushToUser(t.teacherId, 'teacher', { ...push, data: { type: 'news', url: '/teacher' } }); sent++; });
   }
   if (item.audience === 'All' || item.audience === 'Staff') {
     (db().admins || []).filter((a) => a.active !== false && a.id !== item.authorId)
-      .forEach((a) => { notify({ ...payload, userId: a.id, userRole: 'admin' }); sent++; });
+      .forEach((a) => { notify({ ...payload, userId: a.id, userRole: 'admin' }); pushToUser(a.id, 'admin', { ...push, data: { type: 'news', url: '/admin' } }); sent++; });
   }
   return sent;
 }
