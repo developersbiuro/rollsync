@@ -2797,3 +2797,60 @@ html[data-theme="dark"] .border-amber-300{border-color:#8A6D1F!important}
 html[data-theme="dark"] .bg-emerald-50{background-color:#0E3B2A!important}
 html[data-theme="dark"] .text-emerald-700{color:#7FE3B5!important}
 html[data-theme="dark"] .bg-slate-300{background-color:#33536B!important}
+
+/* RESPONSIVE FOUNDATION 2026-12-27 — owner spec pass. Settled rules
+   kept: role APKs, mobile no-sidebar (bottom nav + flat Profile),
+   topbar logo+theme+bell, v3 icons/logo, navy/teal/silver +
+   light/dark, LATER/UPDATE popup. Layout/CSS only. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:84px;scroll-padding-bottom:96px}
+body{overflow-x:clip}
+img,svg,video,canvas{height:auto}
+p,li,td,th,.card,.news-body{overflow-wrap:break-word}
+[dir="auto"]{unicode-bidi:plaintext}
+.news-body,.news-latest-title{line-height:1.65}
+.flex>*,.row>*,.grid>*,.lec-head>*{min-width:0}
+input,select,textarea{scroll-margin-top:96px;scroll-margin-bottom:120px}
+.side-item{min-height:44px}
+.btn.small{min-height:40px}
+.pw-toggle{width:44px;height:44px;justify-content:center}
+.theme-toggle{min-height:44px}
+.breadcrumb button{min-height:44px;padding-inline:6px}
+.tabs,.settings-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px}
+.tabs::-webkit-scrollbar,.settings-tabs::-webkit-scrollbar{display:none}
+.tabs button,.settings-tabs button{flex:0 0 auto;white-space:nowrap}
+.tbl-wrap,.table-wrap{position:relative}
+@media(pointer:coarse){
+  button,.btn,.btn.small,a[role="button"],.chip button{min-height:44px}
+  .lec-head .help-btn{width:44px;height:44px;min-height:44px}
+}
+@media(max-width:900px){
+  .page{padding-inline:clamp(12px,4vw,22px)}
+  .card,.dash-card{padding:clamp(12px,3.5vw,18px)}
+}
+@media(max-width:480px){
+  .lec-head{flex-wrap:wrap}
+  .lec-head h3{white-space:normal;font-size:19px}
+  .modal,.dialog,.help-modal{width:calc(100vw - 16px);max-height:calc(100dvh - 24px);border-radius:14px}
+  .row{gap:8px}
+  h1{font-size:clamp(20px,6vw,24px)}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .modal,.dialog,.help-modal{max-height:calc(100dvh - 16px)}
+  .login-wrap{padding:10px}
+  .bottom-nav button{min-height:44px;padding:3px 2px}
+  .shell .page{padding-bottom:68px}
+}
+@media(min-width:1920px){
+  .main .page,.content{max-width:1600px}
+  .public-wrap{max-width:1280px}
+}
+@media print{
+  .theme-toggle,.notif-panel,.filter-drawer,.update-popup{display:none!important}
+  .card,.dash-card{break-inside:avoid}
+  tr{break-inside:avoid}
+}
+.seg button,.tabs button,.settings-tabs button{min-height:40px}
+.link-btn{min-height:40px;padding-block:6px}
+@media(max-width:480px){
+  .bottom-nav button{font-size:10.5px;letter-spacing:-.02em;overflow-wrap:normal;word-break:normal;hyphens:none}
+}
