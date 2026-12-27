@@ -1776,6 +1776,35 @@ function notifySuperAdmins(payload) {
 function notifyStudent(student, payload) {
   if (student) notify({ ...payload, userId: student.id, userRole: 'student' });
 }
+/* Owner 2026-12-27: jab teacher lecture open kare to students ko
+   notification jay. Enrolled (same-scope, active) students get ONE
+   in-app notification + FCM push (tap opens Check In). Dedupe:
+   same student + same lecture within 15 minutes is skipped, so
+   close/reopen spam or a location-update retry never floods them;
+   a genuine reopen after that window notifies again. */
+const LECTURE_OPEN_DEDUPE_MS = 15 * 60 * 1000;
+function notifyLectureOpen(lecture, { reopened = false } = {}) {
+  if (!lecture) return 0;
+  const time = lecture.startTime && lecture.endTime ? ` (${lecture.startTime}–${lecture.endTime})` : '';
+  const title = reopened ? 'Lecture open again — tap Check In' : 'Lecture open — tap Check In';
+  const message = `${lecture.subject} lecture is open${lecture.teacherName ? ` by ${lecture.teacherName}` : ''}${time}${lecture.room ? ` in Room ${lecture.room}` : ''}. Open RollSync and tap Check In inside the classroom.`;
+  const cutoff = Date.now() - LECTURE_OPEN_DEDUPE_MS;
+  let notified = 0;
+  for (const st of (db().students || [])) {
+    if (st.active === false || !stats.sameScope(lecture, st)) continue;
+    const recent = notificationsList().some((n) => n.userId === st.id && n.userRole === 'student'
+      && n.type === 'lecture-open' && n.relatedId === lecture.id
+      && Date.parse(n.createdAt || '') > cutoff);
+    if (recent) continue;
+    notify({ userId: st.id, userRole: 'student', type: 'lecture-open', title, message, relatedId: lecture.id });
+    pushToUser(st.id, 'student', {
+      title, body: message,
+      data: { type: 'lecture-open', lectureId: lecture.id, url: '/#/student/checkin' },
+    });
+    notified++;
+  }
+  return notified;
+}
 /* The teachers Admin has assigned to this student's class scope —
    the same assignment rule that scopes their leave lists. */
 async function notifyAssignedTeachers(student, payload) {
@@ -1998,7 +2027,7 @@ const TEMP_BLOB_UPLOAD_PATHNAMES = new Set([
   'RollSync-Teacher-Setup-1.0.6.exe',
   'RollSync-Admin-Setup-1.0.7.exe',
 ]);
-app.post('/api/temp-blob-upload-token', (req, res) => {
+app.post('/api/temp-blob-upload-token', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const given = String(req.headers['x-temp-upload-secret'] || '');
   const givenHash = crypto.createHash('sha256').update(given).digest('hex');
@@ -2011,23 +2040,46 @@ app.post('/api/temp-blob-upload-token', (req, res) => {
   if (!TEMP_BLOB_UPLOAD_PATHNAMES.has(pathname)) {
     return res.status(400).json({ ok: false, error: 'Pathname not allowed' });
   }
-  const readWriteToken = process.env.BLOB_READ_WRITE_TOKEN || '';
-  const storeId = readWriteToken.split('_')[3] || '';
-  if (!readWriteToken || !storeId) {
-    return res.status(503).json({ ok: false, error: 'Blob token not configured' });
+  /* The store is OIDC-connected (BLOB_STORE_ID, no read-write
+     token), so mint a signed delegation token through the Blob API
+     with this deployment's OIDC token, scoped to this pathname. */
+  const oidcToken = process.env.VERCEL_OIDC_TOKEN || '';
+  const storeId = String(process.env.BLOB_STORE_ID || '').replace(/^store_/, '');
+  if (!oidcToken || !storeId) {
+    return res.status(503).json({ ok: false, error: 'Blob OIDC not configured' });
   }
-  const payload = Buffer.from(JSON.stringify({
-    pathname,
-    maximumSizeInBytes: 90 * 1024 * 1024,
-    allowedContentTypes: ['application/octet-stream', 'application/x-msdownload'],
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 31536000,
-    validUntil: Date.now() + 60 * 60 * 1000,
-  })).toString('base64');
-  const securedKey = crypto.createHmac('sha256', readWriteToken).update(payload).digest('hex');
-  const clientToken = `vercel_blob_client_${storeId}_${Buffer.from(`${securedKey}.${payload}`).toString('base64')}`;
-  return res.json({ ok: true, clientToken, pathname });
+  try {
+    const r = await fetch('https://vercel.com/api/blob/signed-token', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${oidcToken}`,
+        'x-vercel-blob-store-id': storeId,
+        'x-api-version': '13',
+        'x-api-blob-request-id': `${storeId}:${Date.now()}:temp-upload`,
+        'x-api-blob-request-attempt': '0',
+      },
+      body: JSON.stringify({
+        pathname,
+        operations: ['put'],
+        maximumSizeInBytes: 90 * 1024 * 1024,
+        allowedContentTypes: ['application/octet-stream', 'application/x-msdownload'],
+        validUntil: Date.now() + 60 * 60 * 1000,
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.clientSigningToken || !j.delegationToken) {
+      return res.status(502).json({ ok: false, error: `Blob signed-token failed (${r.status})` });
+    }
+    return res.json({
+      ok: true,
+      pathname,
+      clientSigningToken: j.clientSigningToken,
+      delegationToken: j.delegationToken,
+    });
+  } catch (err) {
+    return res.status(502).json({ ok: false, error: `Blob signed-token error: ${err.message}` });
+  }
 });
 
 /* Every login awaits issueSession() BEFORE responding: the session
@@ -7478,6 +7530,10 @@ app.post('/api/lectures/:id/open', ah(async (req, res) => {
      teacher's foreground location (10 m radius) and notifies the
      enrolled students. No separate teacher step. */
   const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: radiusParsed.radiusM });
+  /* Owner 2026-12-27: students ko lecture-open notification + push.
+     Session creation already notified; dedupe makes this a no-op
+     then, and covers digital-attendance-off mode. */
+  notifyLectureOpen(updated);
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -7597,6 +7653,7 @@ app.post('/api/lectures/:id/reopen', ah(async (req, res) => {
     lectureId: lecture.id, ...lectureSnapshot(lecture), reason,
   });
   const automaticAttendance = await daEnsureAutomaticSession(req, updated, { teacherLocation: (req.body || {}).teacherLocation || null, radiusM: radiusParsed.radiusM });
+  notifyLectureOpen(updated, { reopened: true });
   store.persist();
   res.json({ ok: true, lecture: updated, automaticAttendance });
 }));
@@ -8207,7 +8264,7 @@ async function findOrCreateLecture(fields) {
     closedBy: null, closedAt: null, closeSummary: null, cancelReason: null, reopenHistory: [],
   };
   const { lecture, created } = await records.createLecture(doc);
-  if (created) await backfillLeaveForLecture(lecture);
+  if (created) { await backfillLeaveForLecture(lecture); notifyLectureOpen(lecture); }
   return lecture;
 }
 
@@ -10616,9 +10673,7 @@ async function daEnsureAutomaticSession(req, lecture, opts = {}) {
       await addAudit({ type: 'digital-attendance-wrong-place-flag', ...auditActor(req), lectureId: lecture.id, ...lectureSnapshot(lecture),
         reason: `Wrong-place centre flag (flag only, not blocked) for ${lecture.subject} (${lecture.date}): ${session.wrongPlaceFlag.distanceBand}, compared with ${session.wrongPlaceFlag.comparedCount} centre(s). No coordinates recorded.` });
     const state = daSessionGeofenceState(lecture, session);
-    const notified = daNotifySessionStudents(lecture, session, { type: 'automatic-attendance',
-      title: 'Lecture started — tap Check In',
-      message: `${lecture.subject} lecture has started${session.room ? ` in Room ${session.room}` : ''}. Open the RollSync Student app inside the classroom and tap Check In. Your foreground location is read only for that tap (no background tracking) and attendance is recorded only after the server verifies your location within the ${session.radiusM} m radius plus capped indoor allowance.` });
+    const notified = notifyLectureOpen({ ...lecture, room: lecture.room || session.room }, { reopened: !!existing });
     if (!state.geofenceConfigured) {
       notifyAdmins({ type: 'geofence-not-configured', title: 'Lecture classroom location pending',
         message: `${lecture.subject} (${lecture.date}) started without a reliable opener location and no classroom-centre fallback is configured — fallback-only QR/manual mode, classroom location not set yet. Ask the teacher (or an Admin/HOD in the room) to retry/update the lecture location in Digital Check-in, or configure the classroom centre in Student Devices / Academic Setup.`,
