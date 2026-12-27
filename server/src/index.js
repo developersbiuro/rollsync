@@ -1984,6 +1984,52 @@ app.get('/api/app/version', (req, res) => {
   res.json({ ok: true, ...APP_RELEASE });
 });
 
+/* TEMPORARY (owner-approved 2026-12-27): one-time desktop release
+   upload. Vercel's dashboard upload control would not attach the
+   Teacher/Admin .exe files, so this route mints a short-lived,
+   pathname-scoped Vercel Blob client token (same HMAC scheme as
+   @vercel/blob generateClientTokenFromReadWriteToken) for exactly
+   the two desktop installer pathnames. Protected by a one-time
+   secret whose SHA-256 hash is below; the secret itself is never
+   stored in the repo. REMOVE this route in the same session once
+   the upload + pointer bump are verified live. */
+const TEMP_BLOB_UPLOAD_SECRET_SHA256 = '486cb7119393f91e0ba56c6ee8dcd5cef8d7add67fc8f32981d346cda1c7d9d8';
+const TEMP_BLOB_UPLOAD_PATHNAMES = new Set([
+  'RollSync-Teacher-Setup-1.0.6.exe',
+  'RollSync-Admin-Setup-1.0.7.exe',
+]);
+app.post('/api/temp-blob-upload-token', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const given = String(req.headers['x-temp-upload-secret'] || '');
+  const givenHash = crypto.createHash('sha256').update(given).digest('hex');
+  const a = Buffer.from(givenHash);
+  const b = Buffer.from(TEMP_BLOB_UPLOAD_SECRET_SHA256);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).json({ ok: false, error: 'Forbidden' });
+  }
+  const pathname = String((req.body || {}).pathname || '');
+  if (!TEMP_BLOB_UPLOAD_PATHNAMES.has(pathname)) {
+    return res.status(400).json({ ok: false, error: 'Pathname not allowed' });
+  }
+  const readWriteToken = process.env.BLOB_READ_WRITE_TOKEN || '';
+  const storeId = readWriteToken.split('_')[3] || '';
+  if (!readWriteToken || !storeId) {
+    return res.status(503).json({ ok: false, error: 'Blob token not configured' });
+  }
+  const payload = Buffer.from(JSON.stringify({
+    pathname,
+    maximumSizeInBytes: 90 * 1024 * 1024,
+    allowedContentTypes: ['application/octet-stream', 'application/x-msdownload'],
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    cacheControlMaxAge: 31536000,
+    validUntil: Date.now() + 60 * 60 * 1000,
+  })).toString('base64');
+  const securedKey = crypto.createHmac('sha256', readWriteToken).update(payload).digest('hex');
+  const clientToken = `vercel_blob_client_${storeId}_${Buffer.from(`${securedKey}.${payload}`).toString('base64')}`;
+  return res.json({ ok: true, clientToken, pathname });
+});
+
 /* Every login awaits issueSession() BEFORE responding: the session
    write to the sessions collection must be durable first, otherwise
    the client's very next request can hit an instance that has never
