@@ -2043,7 +2043,7 @@ app.post('/api/temp-blob-upload-token', async (req, res) => {
   /* The store is OIDC-connected (BLOB_STORE_ID, no read-write
      token), so mint a signed delegation token through the Blob API
      with this deployment's OIDC token, scoped to this pathname. */
-  const oidcToken = process.env.VERCEL_OIDC_TOKEN || '';
+  const oidcToken = String(req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN || '');
   const storeId = String(process.env.BLOB_STORE_ID || '').replace(/^store_/, '');
   if (!oidcToken || !storeId) {
     return res.status(503).json({ ok: false, error: 'Blob OIDC not configured' });
