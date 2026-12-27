@@ -1994,15 +1994,15 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktopTeacher: {
-    version: '1.0.4',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup-1.0.4.exe',
+    version: '1.0.6',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup-1.0.6.exe',
   },
   desktopAdmin: {
-    version: '1.0.5',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup-1.0.5.exe',
+    version: '1.0.7',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup-1.0.7.exe',
   },
   desktop: {
-    version: '1.0.5',
+    version: '1.0.7',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
   notes: 'Update available.',
@@ -2011,75 +2011,6 @@ const APP_RELEASE = {
 app.get('/api/app/version', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, ...APP_RELEASE });
-});
-
-/* TEMPORARY (owner-approved 2026-12-27): one-time desktop release
-   upload. Vercel's dashboard upload control would not attach the
-   Teacher/Admin .exe files, so this route mints a short-lived,
-   pathname-scoped Vercel Blob client token (same HMAC scheme as
-   @vercel/blob generateClientTokenFromReadWriteToken) for exactly
-   the two desktop installer pathnames. Protected by a one-time
-   secret whose SHA-256 hash is below; the secret itself is never
-   stored in the repo. REMOVE this route in the same session once
-   the upload + pointer bump are verified live. */
-const TEMP_BLOB_UPLOAD_SECRET_SHA256 = '486cb7119393f91e0ba56c6ee8dcd5cef8d7add67fc8f32981d346cda1c7d9d8';
-const TEMP_BLOB_UPLOAD_PATHNAMES = new Set([
-  'RollSync-Teacher-Setup-1.0.6.exe',
-  'RollSync-Admin-Setup-1.0.7.exe',
-]);
-app.post('/api/temp-blob-upload-token', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  const given = String(req.headers['x-temp-upload-secret'] || '');
-  const givenHash = crypto.createHash('sha256').update(given).digest('hex');
-  const a = Buffer.from(givenHash);
-  const b = Buffer.from(TEMP_BLOB_UPLOAD_SECRET_SHA256);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(403).json({ ok: false, error: 'Forbidden' });
-  }
-  const pathname = String((req.body || {}).pathname || '');
-  if (!TEMP_BLOB_UPLOAD_PATHNAMES.has(pathname)) {
-    return res.status(400).json({ ok: false, error: 'Pathname not allowed' });
-  }
-  /* The store is OIDC-connected (BLOB_STORE_ID, no read-write
-     token), so mint a signed delegation token through the Blob API
-     with this deployment's OIDC token, scoped to this pathname. */
-  const oidcToken = String(req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN || '');
-  const storeId = String(process.env.BLOB_STORE_ID || '').replace(/^store_/, '');
-  if (!oidcToken || !storeId) {
-    return res.status(503).json({ ok: false, error: 'Blob OIDC not configured' });
-  }
-  try {
-    const r = await fetch('https://vercel.com/api/blob/signed-token', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${oidcToken}`,
-        'x-vercel-blob-store-id': storeId,
-        'x-api-version': '13',
-        'x-api-blob-request-id': `${storeId}:${Date.now()}:temp-upload`,
-        'x-api-blob-request-attempt': '0',
-      },
-      body: JSON.stringify({
-        pathname,
-        operations: ['put'],
-        maximumSizeInBytes: 90 * 1024 * 1024,
-        allowedContentTypes: ['application/octet-stream', 'application/x-msdownload'],
-        validUntil: Date.now() + 60 * 60 * 1000,
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.clientSigningToken || !j.delegationToken) {
-      return res.status(502).json({ ok: false, error: `Blob signed-token failed (${r.status})` });
-    }
-    return res.json({
-      ok: true,
-      pathname,
-      clientSigningToken: j.clientSigningToken,
-      delegationToken: j.delegationToken,
-    });
-  } catch (err) {
-    return res.status(502).json({ ok: false, error: `Blob signed-token error: ${err.message}` });
-  }
 });
 
 /* Every login awaits issueSession() BEFORE responding: the session
