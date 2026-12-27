@@ -2250,7 +2250,8 @@ tbody tr:hover{background:#F4F8FB}
 .side-item{border-radius:6px}
 .side-item.active{background:#16324F;background-image:none;box-shadow:inset 3px 0 0 #19A7CE}
 .bottom-nav{background:#0C2239;border-top:1px solid #0A2E4F;box-shadow:none}
-.bottom-nav button{color:#B9C9D8}
+.bottom-nav button{color:#B9C9D8;min-width:0}
+.bottom-nav button>span:last-child{max-width:100%;overflow-wrap:anywhere;line-height:1.15}
 .bottom-nav button.active{color:#fff;background:rgba(25,167,206,.22)}
 html.phone-layout .bottom-nav{background:#0C2239}
 html.phone-layout .bottom-nav button.active{background:rgba(25,167,206,.22);color:#fff}

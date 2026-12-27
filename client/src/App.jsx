@@ -697,7 +697,7 @@ export default function App() {
     admin: [['details', 'My Details'], ['password-mfa', 'Password and Login Code']],
   }[session.type] || [['details', 'My Details']];
   const profileBottomTabs = {
-    admin: ['dashboard', 'students', 'teachers', 'profile'],
+    admin: ['dashboard', 'students', 'teachers', 'news', 'profile'],
     teacher: ['dashboard', 'lectures', 'timetable', 'classes', 'profile'],
     student: ['dashboard', 'digital-checkin', 'timetable', 'announcements', 'profile'],
   }[session.type] || ['profile'];
@@ -914,7 +914,7 @@ export default function App() {
       {!online && <div className="offline-bar no-print" role="status">No internet connection. Attendance and other actions will not be saved until you are back online.</div>}
       {session.type === 'admin' && (
         <nav className="bottom-nav no-print" aria-label="Admin">
-          {[['dashboard','Home','home'],['students','Students','userPlus'],['teachers','Teachers','users'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
+          {[['dashboard','Home','home'],['students','Students','userPlus'],['teachers','Teachers','users'],['news','Announcements','news'],['profile','Profile','idCard']].map(([tab,label,icon]) => (
             <button key={tab} className={nav.tab === tab ? 'active' : ''} aria-current={nav.tab === tab ? 'page' : undefined} onClick={() => goTo(tab)}>
               <span className="bn-ic">{I[icon](20)}</span>
               <span>{label}</span>
