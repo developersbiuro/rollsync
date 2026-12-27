@@ -93,7 +93,7 @@ async function fastChunk(file, start, end, seed) {
     const host = FAST_HOSTS[(seed + attempt) % FAST_HOSTS.length];
     const ctrl = new AbortController();
     try {
-      const res = await fetch(host + '/' + file, { headers: { Range: 'bytes=' + start + '-' + end }, signal: ctrl.signal });
+      const res = await fetch(host + '/' + file, { headers: { Range: 'bytes=' + start + '-' + end }, signal: ctrl.signal, credentials: 'omit', priority: 'high' });
       if (res.status !== 206) throw new Error('range ' + res.status);
       const reader = res.body.getReader();
       const parts = []; let got = 0;
@@ -118,7 +118,7 @@ async function fastChunk(file, start, end, seed) {
       const out = new Uint8Array(got); let off = 0;
       for (const part of parts) { out.set(part, off); off += part.length; }
       return out;
-    } catch (e) { lastErr = e; try { ctrl.abort(); } catch (_) {} }
+    } catch (e) { lastErr = e; try { ctrl.abort(); } catch (_) {} await new Promise((r) => setTimeout(r, 250 * (attempt + 1))); }
   }
   throw lastErr || new Error('chunk failed');
 }
@@ -136,7 +136,7 @@ async function fastDownloadResponse(req, file) {
     if (!m[1] && m[2]) { start = Math.max(0, total - parseInt(m[2], 10)); end = total - 1; }
     status = 206;
   }
-  const CHUNK = 262144, WINDOW = 24;
+  const CHUNK = 262144, WINDOW = 32;
   const count = Math.ceil((end - start + 1) / CHUNK);
   const pending = new Map();
   let nextStart = 0, nextSend = 0;
@@ -177,7 +177,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/__fast/')) {
     const file = decodeURIComponent(url.pathname.slice(8));
-    if (FAST_FILES.includes(file)) { event.respondWith(fastDownloadResponse(req, file)); return; }
+    if (FAST_FILES.includes(file) || /^RollSync-[A-Za-z0-9.-]+\.exe$/i.test(file)) { event.respondWith(fastDownloadResponse(req, file)); return; }
   }
   /* API + auth: network-only, never cached. Attendance, sessions and
      every record always come from the live server. */

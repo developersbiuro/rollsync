@@ -47,23 +47,38 @@ async function ensureFastWorker() {
   try {
     const reg = await navigator.serviceWorker.register('/sw.js');
     await reg.update().catch(() => {});
-    const waiting = reg.waiting || (reg.installing && await new Promise((res) => {
-      const w = reg.installing;
-      const t = setTimeout(() => res(null), 4000);
-      w.addEventListener('statechange', () => {
-        if (w.state === 'installed' || w.state === 'activated') { clearTimeout(t); res(w); }
+    let pending = reg.waiting || reg.installing;
+    if (pending && pending.state !== 'activated') {
+      /* Wait for the NEW worker to take control even when an old
+         worker already controls the page. The old code returned
+         at once in that case, so a click right after a release
+         ran under the old worker, whose file list did not know
+         the new .exe and fell back to the slow single-connection
+         route (owner 2026-12-27: 10 KB/s in Chrome). */
+      const controlled = new Promise((res) => {
+        const t = setTimeout(() => res(false), 8000);
+        navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); res(true); }, { once: true });
       });
-    }));
-    if (waiting && waiting.state !== 'activated') {
-      waiting.postMessage({ type: 'SKIP_WAITING' });
+      if (pending.state === 'installing') {
+        await Promise.race([
+          new Promise((res) => pending.addEventListener('statechange', () => {
+            if (pending.state === 'installed' || pending.state === 'activated') res();
+          })),
+          new Promise((res) => setTimeout(res, 8000)),
+        ]);
+        pending = reg.waiting || pending;
+      }
+      if (pending.state !== 'activated') pending.postMessage({ type: 'SKIP_WAITING' });
+      await controlled;
     }
     if (!navigator.serviceWorker.controller) {
       await Promise.race([
         new Promise((res) => navigator.serviceWorker.addEventListener('controllerchange', res, { once: true })),
-        new Promise((res) => setTimeout(res, 4000)),
+        new Promise((res) => setTimeout(res, 8000)),
       ]);
     }
-    return Boolean(navigator.serviceWorker.controller);
+    return Boolean(navigator.serviceWorker.controller)
+      && (!reg.active || navigator.serviceWorker.controller === reg.active);
   } catch { return false; }
 }
 
@@ -71,6 +86,7 @@ export default function RoleDownloadPage({ role }) {
   const cfg = ROLE[role] || ROLE.teacher;
   const [apkVersion, setApkVersion] = useState(cfg.apkFallback);
   const [desktopVersion, setDesktopVersion] = useState(cfg.desktopFallback);
+  const [dlState, setDlState] = useState('');
   useEffect(() => {
     document.title = `Download RollSync ${cfg.title} App`;
     fetch('/api/app/version', { cache: 'no-store' })
@@ -110,9 +126,12 @@ export default function RoleDownloadPage({ role }) {
               </a>
               <a className="login-download-btn" href={`/__fast/${cfg.exe}`} download={cfg.exe}
                 onClick={async (e) => {
-                  if (navigator.serviceWorker && navigator.serviceWorker.controller) return;
                   e.preventDefault();
-                  await ensureFastWorker();
+                  if (dlState === 'preparing') return;
+                  setDlState('preparing');
+                  const ok = await ensureFastWorker();
+                  if (!ok) { setDlState('failed'); return; }
+                  setDlState('');
                   const a = document.createElement('a');
                   a.href = `/__fast/${cfg.exe}`; a.download = cfg.exe;
                   document.body.appendChild(a); a.click(); a.remove();
@@ -122,9 +141,15 @@ export default function RoleDownloadPage({ role }) {
                 </span>
                 <span className="login-download-text">
                   <span className="login-download-main">Download {cfg.title} Desktop App</span>
-                  <span className="login-download-sub">Windows .exe · v{desktopVersion} · 72.0 MB · fast download · {cfg.title} login only</span>
+                  <span className="login-download-sub">{dlState === 'preparing' ? 'Preparing fast download…' : `Windows .exe · v${desktopVersion} · 72.0 MB · fast download · ${cfg.title} login only`}</span>
                 </span>
               </a>
+              {dlState === 'failed' && (
+                <p className="dl-login-link" role="alert">
+                  Fast download could not start. Tap the button again to retry, or{' '}
+                  <a href={`/${cfg.exe}`} download={cfg.exe}>download directly (may be slow)</a>.
+                </p>
+              )}
             </div>
 
             <p className="dl-login-link">
