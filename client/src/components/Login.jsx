@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { api, appKind } from '../api.js';
 import AppVersionLine, { isInstalledApp } from './AppVersionLine.jsx';
-import ForgotPassword from './ForgotPassword.jsx';
+/* Lazy: its two logo assets must not weigh down first load. */
+const ForgotPassword = React.lazy(() => import('./ForgotPassword.jsx'));
 import { ROLLSYNC_LOGO_HORIZONTAL } from '../assets/rollsyncLogoSide.js';
 import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from '../assets/rollsyncLogoSideDark.js';
 
@@ -211,7 +212,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
 
   if (showForgot) {
     return (
-      <ForgotPassword
+      <Suspense fallback={<div className="rs-loading" role="status" aria-label="Loading"><img src="/icons/icon-192.png" alt="" /><b>RollSync</b><span className="rs-loading-bar"><i /></span></div>}><ForgotPassword
         onBack={() => setShowForgot(false)}
         onSuccess={(message) => {
           setShowForgot(false);
@@ -223,7 +224,7 @@ export default function Login({ onLogin, notice, allowedModes, entrance }) {
           setShowForgot(false);
           switchView(mode === 'student' ? 'reset' : 'forgot');
         }}
-      />
+      /></Suspense>
     );
   }
 

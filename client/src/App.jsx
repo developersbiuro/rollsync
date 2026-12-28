@@ -35,7 +35,7 @@ const normalizePath = (pathname) => {
 const TeacherPortal = lazyWithRetry(() => import('./components/TeacherPortal.jsx'));
 const AdminPortal = lazyWithRetry(() => import('./components/AdminPortal.jsx'));
 const StudentPortal = lazyWithRetry(() => import('./components/StudentPortal.jsx'));
-import { I } from './components/Dashboard.jsx';
+import { I } from './components/icons.jsx';
 import { ROLLSYNC_LOGO_SIDEBAR } from './assets/rollsyncLogoSidebar.js';
 import { ROLLSYNC_LOGO_HORIZONTAL } from './assets/rollsyncLogoSide.js';
 import { ROLLSYNC_LOGO_HORIZONTAL_DARK } from './assets/rollsyncLogoSideDark.js';
@@ -226,14 +226,14 @@ export default function App() {
      (links to it are plain anchors), so this early return still
      only ever happens on a fresh page load. */
   if (path === '/download') {
-    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><DownloadPage /></Suspense></ToastProvider>);
+    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div className="rs-loading" role="status" aria-label="Loading RollSync"><img src="/icons/icon-192.png" alt="" /><b>RollSync</b><span className="rs-loading-bar"><i /></span></div>}><DownloadPage /></Suspense></ToastProvider>);
   }
   /* Owner 2026-12-23: download options login pages se khatam har
      jagah — alag pages /admin/download aur /teacher/download;
      student ka direct /download hi hai. No login required. */
   if (path === '/admin/download' || path === '/teacher/download') {
     const role = path.startsWith('/admin') ? 'admin' : 'teacher';
-    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a1f44' }} />}><RoleDownloadPage role={role} /></Suspense></ToastProvider>);
+    return (<ToastProvider><InstallPrompt /><ThemeToggle floating /><Suspense fallback={<div className="rs-loading" role="status" aria-label="Loading RollSync"><img src="/icons/icon-192.png" alt="" /><b>RollSync</b><span className="rs-loading-bar"><i /></span></div>}><RoleDownloadPage role={role} /></Suspense></ToastProvider>);
   }
 
   const [session, setSession] = useState(() => {
@@ -612,7 +612,7 @@ export default function App() {
       <ToastProvider>
         <InstallPrompt />
         <ThemeToggle floating />
-        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0D233B' }} />}>
+        <Suspense fallback={<div className="rs-loading" role="status" aria-label="Loading RollSync"><img src="/icons/icon-192.png" alt="" /><b>RollSync</b><span className="rs-loading-bar"><i /></span></div>}>
           <PublicSite page={PUBLIC_PAGES[path]} onNavigate={navigate} />
         </Suspense>
       </ToastProvider>
@@ -903,7 +903,7 @@ export default function App() {
             </div>
           )}
           <div className="profile-panel" hidden={nav.tab === 'profile' && !activeProfileTab}>
-          <Suspense fallback={<div className="card">Loading…</div>}>
+          <Suspense fallback={<div className="rs-loading rs-loading-inline" role="status" aria-label="Loading"><img src="/icons/icon-192.png" alt="" /><b>RollSync</b><span className="rs-loading-bar"><i /></span></div>}>
           {session.type === 'teacher' && (
             <TeacherPortal teacher={session.teacher} data={data} refresh={refresh}
               tab={nav.tab} preset={nav.preset} goTo={goTo} profileSection={activeProfileTab || 'details'} />

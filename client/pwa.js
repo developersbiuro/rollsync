@@ -31,7 +31,7 @@ export const PWA_MANIFEST = {
   ],
 };
 
-export function serviceWorkerSource(buildId) {
+export function serviceWorkerSource(buildId, assets = []) {
   return `/* RollSync service worker — build ${buildId}.
    Shell + hashed assets cached; /api/ is network-only, always. */
 const CACHE = 'rollsync-shell-${buildId}';
@@ -44,11 +44,21 @@ const SHELL = [
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
 ];
+/* Hashed JS/CSS chunks of THIS build, precached at install
+   (owner 2026-12-28: app blank/slow on open). Before this the
+   shell cache held only HTML+icons, so every deploy made the
+   next open re-download the whole bundle on a slow connection
+   before anything could paint. Precaching happens in the
+   background after first load; repeat opens then run entirely
+   from cache. Individual adds (not addAll) so one failed chunk
+   cannot abort the whole precache. */
+const ASSETS = ${JSON.stringify(assets)};
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(SHELL)
+        .then(() => Promise.allSettled(ASSETS.map((u) => cache.add(u)))))
       /* Do NOT skipWaiting here: the new worker must stay WAITING
          so the Refresh banner's one click activates it and reloads
          (owner 2026-12-22: Refresh felt broken / multi-click). */
@@ -188,17 +198,26 @@ self.addEventListener('fetch', (event) => {
      cache.put rejects 206 responses (owner 2026-12-22). */
   if (req.headers.has('range') || /\\.(exe|apk|zip)$/i.test(url.pathname)) return;
 
-  /* Page loads: fresh HTML first (new deploys show immediately),
-     cached shell only when the network is gone. */
+  /* Page loads: cached shell INSTANTLY, fresh HTML revalidated
+     in the background (owner 2026-12-28: blank screen while the
+     app loaded — network-first HTML made every open wait on the
+     connection before first paint). The cached HTML references
+     this build's hashed, precached chunks, so shell+assets stay
+     consistent; a new deploy arrives via the waiting-worker
+     Refresh banner as before. First ever visit (no cache) still
+     goes to the network. */
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('/index.html'))
+      caches.match('/index.html').then((hit) => {
+        const network = fetch(req)
+          .then((res) => {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+            return res;
+          })
+          .catch(() => hit);
+        return hit || network;
+      })
     );
     return;
   }

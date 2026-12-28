@@ -43,7 +43,7 @@ function rollsyncPwa() {
          directly; without the app they stay on the web page. */
       emit('.well-known/assetlinks.json', JSON.stringify(['com.rollsync.teacher','com.rollsync.admin','com.rollsync.student','com.rollsync.app'].map(package_name => ({ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name, sha256_cert_fingerprints: ['EA:64:09:40:8E:EA:D4:9E:24:56:64:70:D1:4B:D2:6F:2F:41:C2:2C:25:5A:B2:C5:86:E8:1B:8B:5C:E7:21:E3'] } })), null, 2));
       emit('manifest.webmanifest', JSON.stringify(PWA_MANIFEST, null, 2));
-      emit('sw.js', serviceWorkerSource(buildId));
+      emit('sw.js', serviceWorkerSource(buildId, Object.keys(bundle).filter((n) => /^assets\/.*\.(js|css)$/.test(n)).sort().map((n) => '/' + n)));
       emit('icons/icon-192.png', Buffer.from(PWA_ICONS.icon192, 'base64'));
       emit('icons/icon-512.png', Buffer.from(PWA_ICONS.icon512, 'base64'));
       emit('icons/icon-maskable-512.png', Buffer.from(PWA_ICONS.iconMaskable512, 'base64'));
