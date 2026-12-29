@@ -2399,6 +2399,11 @@ html[data-theme="dark"] ::selection{background:#0A7296;color:#fff}
 .logo-dark-theme{display:none!important}
 html[data-theme="dark"] .logo-light-theme{display:none!important}
 html[data-theme="dark"] .logo-dark-theme{display:block!important}
+/* Dark login/forgot: dark logo is transparent with white artwork,
+   so the light-theme white logo box must not sit behind it
+   (owner screenshot 2026-12-29: white box, washed-out logo). */
+html[data-theme="dark"] .login-card .logo{background:transparent}
+html[data-theme="dark"] .login-card .logo .muted{color:#A9BDD0}
 
 /* Owner 2026-12-24: page title beside horizontal logo in topbar */
 .topbar-title{display:inline-flex;align-items:center;margin-left:14px;padding-left:14px;border-left:1px solid var(--border,#d7e2ee);font-size:17px;color:#0C2239;white-space:nowrap}
