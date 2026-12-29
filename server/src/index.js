@@ -1998,15 +1998,15 @@ const APP_RELEASE = {
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
   desktopTeacher: {
-    version: '1.0.6',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup-1.0.6.exe',
+    version: '1.0.7',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup-1.0.7.exe',
   },
   desktopAdmin: {
-    version: '1.0.7',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup-1.0.7.exe',
+    version: '1.0.8',
+    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup-1.0.8.exe',
   },
   desktop: {
-    version: '1.0.7',
+    version: '1.0.8',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
   },
   notes: 'Update available.',
@@ -2015,21 +2015,6 @@ const APP_RELEASE = {
 app.get('/api/app/version', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, ...APP_RELEASE });
-});
-
-/* TEMPORARY one-time desktop-release upload helper (2026-12-29 icon fix).
-   Returns the deployment OIDC token + Blob store id ONLY to a caller
-   presenting the one-time secret (SHA-256 hash below; secret itself is
-   never in the repo) so the operator can upload the two new desktop
-   installers to Vercel Blob. Remove this route in the same push that
-   bumps the desktop pointers after upload. */
-app.post('/api/temp-blob-upload-token', (req, res) => {
-  const given = crypto.createHash('sha256').update(String(req.headers['x-temp-secret'] || '')).digest('hex');
-  if (given !== 'd9befb107dba5d1f64433d13d7ed0e4124e977a43d0d2f110d27092cc30a0fa7') return res.status(403).json({ error: 'forbidden' });
-  const oidc = req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN || '';
-  if (!oidc || !process.env.BLOB_STORE_ID) return res.status(503).json({ error: 'blob oidc unavailable' });
-  res.set('Cache-Control', 'no-store');
-  return res.json({ oidcToken: oidc, storeId: process.env.BLOB_STORE_ID });
 });
 
 /* Every login awaits issueSession() BEFORE responding: the session
