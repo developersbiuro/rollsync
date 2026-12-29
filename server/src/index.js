@@ -2005,35 +2005,23 @@ const APP_RELEASE = {
      show progress even if a proxy strips the header. Keep the
      filename/version here in step with vercel.json rewrites. */
   desktopTeacher: {
-    version: '1.0.7',
-    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.7.exe',
-    sizeBytes: 75063526,
+    version: '1.0.8',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.8.exe',
+    sizeBytes: 75082776,
   },
   desktopAdmin: {
-    version: '1.0.8',
-    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.8.exe',
-    sizeBytes: 75074922,
+    version: '1.0.9',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.9.exe',
+    sizeBytes: 75071033,
   },
   desktop: {
-    version: '1.0.8',
-    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.8.exe',
-    sizeBytes: 75074922,
+    version: '1.0.9',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.9.exe',
+    sizeBytes: 75071033,
   },
   notes: 'Update available.',
 };
 
-/* TEMPORARY (2026-12-29 desktop 1.0.8/1.0.9 Blob upload): one-time
-   secret (only its SHA-256 here) returns the deployment OIDC token +
-   store id so the release agent can presign Blob PUTs. Removed in
-   the same release's final push. */
-app.post('/api/temp-blob-upload-token', (req, res) => {
-  const given = crypto.createHash('sha256').update(String(req.headers['x-temp-secret'] || '')).digest('hex');
-  if (given !== '18e007179659a5aa32a1fbfc59c91090a58b86f37713b387a67b1d796dd960fe') return res.status(403).json({ error: 'forbidden' });
-  const oidc = req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN || '';
-  if (!oidc || !process.env.BLOB_STORE_ID) return res.status(503).json({ error: 'blob oidc unavailable' });
-  res.set('Cache-Control', 'no-store');
-  return res.json({ oidcToken: oidc, storeId: process.env.BLOB_STORE_ID });
-});
 
 app.get('/api/app/version', (req, res) => {
   res.set('Cache-Control', 'no-store');
