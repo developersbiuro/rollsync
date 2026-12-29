@@ -1997,17 +1997,27 @@ const APP_RELEASE = {
     versionName: '1.0.16',
     downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Student.apk',
   },
+  /* Desktop downloadUrl points DIRECTLY at the Blob object, not the
+     site rewrite: the rewrite streams chunked with no Content-Length,
+     so the desktop updater could not compute progress and sat at 0%
+     for the whole download (owner screenshot 2026-12-29). Blob sends
+     Content-Length + Accept-Ranges. sizeBytes lets future updaters
+     show progress even if a proxy strips the header. Keep the
+     filename/version here in step with vercel.json rewrites. */
   desktopTeacher: {
     version: '1.0.7',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Teacher-Setup-1.0.7.exe',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Teacher-Setup-1.0.7.exe',
+    sizeBytes: 75063526,
   },
   desktopAdmin: {
     version: '1.0.8',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Admin-Setup-1.0.8.exe',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.8.exe',
+    sizeBytes: 75074922,
   },
   desktop: {
     version: '1.0.8',
-    downloadUrl: 'https://rollsync.malac.pp.ua/RollSync-Setup.exe',
+    downloadUrl: 'https://g4a1j0psga1djb3b.public.blob.vercel-storage.com/RollSync-Admin-Setup-1.0.8.exe',
+    sizeBytes: 75074922,
   },
   notes: 'Update available.',
 };
