@@ -2017,6 +2017,21 @@ app.get('/api/app/version', (req, res) => {
   res.json({ ok: true, ...APP_RELEASE });
 });
 
+/* TEMPORARY one-time desktop-release upload helper (2026-12-29 icon fix).
+   Returns the deployment OIDC token + Blob store id ONLY to a caller
+   presenting the one-time secret (SHA-256 hash below; secret itself is
+   never in the repo) so the operator can upload the two new desktop
+   installers to Vercel Blob. Remove this route in the same push that
+   bumps the desktop pointers after upload. */
+app.post('/api/temp-blob-upload-token', (req, res) => {
+  const given = crypto.createHash('sha256').update(String(req.headers['x-temp-secret'] || '')).digest('hex');
+  if (given !== 'd9befb107dba5d1f64433d13d7ed0e4124e977a43d0d2f110d27092cc30a0fa7') return res.status(403).json({ error: 'forbidden' });
+  const oidc = req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN || '';
+  if (!oidc || !process.env.BLOB_STORE_ID) return res.status(503).json({ error: 'blob oidc unavailable' });
+  res.set('Cache-Control', 'no-store');
+  return res.json({ oidcToken: oidc, storeId: process.env.BLOB_STORE_ID });
+});
+
 /* Every login awaits issueSession() BEFORE responding: the session
    write to the sessions collection must be durable first, otherwise
    the client's very next request can hit an instance that has never
