@@ -53,13 +53,25 @@ export default function AppVersionLine({ style }) {
                 window.RollSyncApp.checkForUpdates();
                 return;
               }
-              /* Older installed build without the bridge: fetch the
-                 role APK directly; tapping the downloaded file opens
-                 the Android system installer. */
+              /* Older installed build without the bridge. Desktop
+                 (Electron) must download the role .exe — never the
+                 APK (owner 2026-12-29: "exe hi download ho"). Use
+                 the /__fast/ route so the service worker streams it
+                 in parallel chunks on slow connections. Android
+                 fetches the role APK; tapping it opens the system
+                 installer. */
               try {
                 const r = await fetch('/api/app/version', { cache: 'no-store' });
                 const v = await r.json();
                 const ua = window.navigator.userAgent || '';
+                if (/Electron\//.test(ua)) {
+                  const d = ua.includes('RollSyncAdmin/') ? v?.desktopAdmin : v?.desktopTeacher;
+                  if (d?.downloadUrl) {
+                    const file = d.downloadUrl.split('/').pop();
+                    window.location.href = `/__fast/${file}`;
+                  }
+                  return;
+                }
                 const key = ua.includes('RollSyncTeacher/') ? 'androidTeacher'
                   : ua.includes('RollSyncAdmin/') ? 'androidAdmin' : 'androidStudent';
                 if (v?.[key]?.downloadUrl) window.location.href = v[key].downloadUrl;
